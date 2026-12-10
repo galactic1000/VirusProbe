@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from common.tlds import parse_tlds  # noqa: E402
+from common.tlds import parse_tlds
 
 IANA_URL = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
 OUTPUT = ROOT / "common" / "data" / "tlds.txt"

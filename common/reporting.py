@@ -137,12 +137,9 @@ def write_report(results: Sequence[ScanResult], output_path: str, report_format:
     text = _RENDERERS[report_format](results, datetime.now().isoformat(timespec="seconds"))
     output = check_report_path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    # A unique temporary name, so two writers to one path can't trip over each other's file.
     fd, temp_name = tempfile.mkstemp(dir=output.parent, prefix=f".{output.name}.", suffix=".tmp")
     temp = Path(temp_name)
-    # CSV gets a byte-order mark: without one, Excel (opened by double-click) reads the file
-    # in the Windows code page and shows café.exe as cafÃ©.exe. Spreadsheets are what CSV is for;
-    # scripts should read the JSON report (or open the CSV with encoding="utf-8-sig").
+    # CSV gets a byte-order mark: without one, Excel reads it in the Windows code page (café → cafÃ©).
     encoding = "utf-8-sig" if report_format == "csv" else "utf-8"
     try:
         with open(fd, "w", encoding=encoding, newline="") as f:
@@ -153,9 +150,8 @@ def write_report(results: Sequence[ScanResult], output_path: str, report_format:
 
 
 def _replace(source: Path, target: Path, attempts: int = 4) -> None:
-    """Path.replace, retried for a moment: on Windows it is refused while anything has the target
-    open, and antivirus or OneDrive syncing hold a new file briefly. (A file open in Excel stays
-    locked, so this gives up within about half a second.)"""
+    """Path.replace, retried for about half a second: on Windows, antivirus or OneDrive can hold a
+    new file briefly."""
     for attempt in range(attempts):
         try:
             source.replace(target)

@@ -16,8 +16,7 @@ class BackgroundAsyncRunner:
         self._ready.wait()
 
     def _run(self) -> None:
-        # On exit, Runner cancels leftover tasks and shuts down async generators and the
-        # default executor (used by asyncio.to_thread) before closing the loop.
+        # On exit, Runner cancels leftover tasks and shuts down the loop cleanly.
         with asyncio.Runner() as runner:
             self._loop = runner.get_loop()
             self._ready.set()

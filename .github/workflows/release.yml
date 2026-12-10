@@ -16,9 +16,9 @@ jobs:
 
       - name: Tag matches the version in the code
         run: |
-          version=$(sed -n 's/^TOOL_VERSION = "\(.*\)"/\1/p' cli/display.py)
+          version=$(sed -n 's/^TOOL_VERSION = "\([^"]*\)".*/\1/p' common/__init__.py)
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match TOOL_VERSION $version in cli/display.py"
+            echo "::error::Tag $GITHUB_REF_NAME does not match TOOL_VERSION $version in common/__init__.py"
             exit 1
           fi
 
@@ -63,14 +63,12 @@ jobs:
         with:
           python-version: '3.14'
           cache: 'pip'
-          cache-dependency-path: |
-            **/requirements*.txt
-            .github/constraints.txt
+          cache-dependency-path: '**/requirements*.txt'
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-cli.txt -r requirements-gui.txt -r .github/requirements-build.txt -c .github/constraints.txt
+          pip install -r requirements-cli.txt -r requirements-gui.txt -r .github/requirements-build.txt
 
       - name: Refresh the list of top-level domains
         # Ship IANA's current list; if IANA can't be reached, the committed copy is used.
@@ -92,11 +90,15 @@ jobs:
           echo "$output"
           [ "$output" = "VirusProbe ${GITHUB_REF_NAME#v}" ]
 
+      - name: Ship only the icon the platform uses
+        # Windows uses icon.ico, for the window, the .exe and the notice; elsewhere it's icon.png.
+        shell: bash
+        run: rm gui/assets/${{ runner.os == 'Windows' && 'icon.png' || 'icon.ico' }}
+
       - name: Build GUI executable
         run: >-
           pyinstaller ${{ matrix.gui_mode }} --name VirusProbe-GUI --windowed
           ${{ matrix.strip }} ${{ matrix.gui_icon }}
-          --additional-hooks-dir=.github/pyinstaller_hooks
           --add-data "gui/assets:gui/assets"
           --add-data "common/data:common/data"
           --exclude-module PIL._avif --exclude-module PIL._webp

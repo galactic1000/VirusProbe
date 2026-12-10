@@ -20,8 +20,7 @@ _SUBMITTABLE_KINDS = (ScanTargetKind.FILE, ScanTargetKind.URL)
 
 
 def virustotal_link(kind: ScanTargetKind, value: str, file_hash: str = "") -> str | None:
-    """The item's page on virustotal.com. None for a file not hashed yet: its page is found by its
-    hash, and its path (user name, folders) mustn't go in the address instead."""
+    """The item's page on virustotal.com. None for a file not hashed yet: its path mustn't go in the URL."""
     base = "https://www.virustotal.com/gui"
     if kind is ScanTargetKind.FILE:
         return f"{base}/file/{file_hash}" if file_hash else None
@@ -130,8 +129,7 @@ class ItemList:
         self._iid_by_key.clear()
 
     def pending(self) -> list[Row]:
-        """What Scan checks: new items, and ones whose last check or upload failed (a network
-        blip, a timeout), which could otherwise only be retried by removing and re-adding them."""
+        """What Scan checks: new items, and ones whose last check or upload failed."""
         return [
             row for row in self._rows.values()
             if row.status == PENDING or (row.result is not None and row.result.status is ResultStatus.ERROR)
@@ -142,8 +140,7 @@ class ItemList:
             row.status = status
 
     def apply(self, iid: str, result: ScanResult) -> Row | None:
-        """Record a result. A cancelled item goes back to how it was before the run (an earlier
-        verdict, e.g. Undetected for a cancelled upload, or the queue) rather than showing "Cancelled"."""
+        """Record a result. A cancelled item goes back to how it was before the run."""
         row = self._rows.get(iid)
         if row is None:  # removed while it was being scanned
             return None
@@ -170,8 +167,7 @@ class ItemList:
         return [row for row in rows if row.can_submit]
 
 
-# The order the first click on a column sorts in: names A to Z, the most hits and the worst verdict
-# first. A second click reverses it.
+# The first click's order (A to Z, most hits, worst verdict first); a second click reverses it.
 SORT_COLUMNS = ("item", "type", "hits", "verdict")
 _SEVERITY = {
     level: rank
@@ -184,8 +180,7 @@ SortKeys = dict[str, tuple]
 
 
 def sort_keys(row: Row) -> SortKeys:
-    """What each column sorts by. Rows not checked yet go after the rest in the first direction
-    (▼), and so before them when reversed (▲)."""
+    """What each column sorts by. Rows not checked yet go last in the first direction."""
     result = row.result
     checked = result is not None and result.status is ResultStatus.OK
     hits = (0, -result.malicious, -sum(result.stats)) if checked else (1, 0, 0)
@@ -207,8 +202,7 @@ class _Reversed:
 
 
 class TableRows:
-    """Which rows the table shows (all, or only one verdict) and in what order: the order they were
-    added in, or sorted by a column. Rows that sort alike keep the order they were added in."""
+    """Which rows the table shows (all, or one verdict), in the order added or sorted by a column."""
 
     def __init__(self) -> None:
         self.level: ThreatLevel | None = None  # None shows everything

@@ -354,7 +354,7 @@ def test_open_link_for_single_selection(app_stub, mocker) -> None:
 
 
 def test_report_without_results(app_stub, mocker) -> None:
-    dialog = mocker.patch.object(app_module.filedialog, "asksaveasfilename")
+    dialog = mocker.patch.object(app_module.Querybox, "get_save_filename")
     app_stub.on_report()
     dialog.assert_not_called()
 
@@ -363,7 +363,7 @@ def test_report_without_results(app_stub, mocker) -> None:
 def test_report_format_follows_extension(app_stub, mocker, tmp_path, chosen, written) -> None:
     [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.items.apply(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 1, 0)))
-    mocker.patch.object(app_module.filedialog, "asksaveasfilename", return_value=str(tmp_path / chosen))
+    mocker.patch.object(app_module.Querybox, "get_save_filename", return_value=str(tmp_path / chosen))
     mocker.patch.object(app_module.Messagebox, "yesno", return_value="Not now")
     app_stub.on_report()
     text = (tmp_path / written).read_text(encoding="utf-8-sig")  # the CSV starts with a byte-order mark for Excel
@@ -383,8 +383,7 @@ def test_settings_saved_and_theme_applied(app_stub, mocker) -> None:
     app_stub.on_settings()
     assert app_stub.settings is new
     save.assert_called_once()
-    apply.assert_called_once_with(app_stub, "dark")
-    app_stub.view.refresh_theme.assert_called_once()
+    apply.assert_called_once_with("dark")
 
 
 def test_settings_cancelled(app_stub, mocker) -> None:
@@ -407,7 +406,7 @@ def test_clear_cache_message(app_stub) -> None:
     assert app_stub._clear_cache() == "Removed 1 saved result"
 
 
-# -- found in the full-codebase review ------------------------------------------------
+# -- edge cases ----------------------------------------------------------------
 
 
 def test_settings_that_cannot_be_saved_still_apply_and_the_scan_starts(app_stub, mocker, started) -> None:
@@ -422,6 +421,21 @@ def test_settings_that_cannot_be_saved_still_apply_and_the_scan_starts(app_stub,
     warning.assert_called_once()
     assert app_stub.settings.api_key == "b" * 64
     assert app_stub.busy == SCANNING
+
+
+def test_quitting_during_the_settings_not_saved_warning_stops_there(app_stub, mocker) -> None:
+    def quit_from_the_mac_menu(*_args, **_kwargs) -> None:
+        app_stub.closing = True
+
+    mocker.patch.object(app_module.Messagebox, "show_warning", side_effect=quit_from_the_mac_menu)
+    dialog = mocker.patch.object(app_module, "SettingsDialog")
+    dialog.return_value.result = Settings(api_key="b" * 64, theme_mode="dark")
+    mocker.patch.object(Settings, "save", side_effect=PermissionError(13, "Permission denied"))
+    apply = mocker.patch.object(app_module, "apply_theme")
+    refresh = mocker.patch.object(app_stub, "_refresh")
+    app_stub.on_settings()
+    apply.assert_not_called()
+    refresh.assert_not_called()
 
 
 def test_a_failed_check_can_be_scanned_again(app_stub, started) -> None:
@@ -463,10 +477,16 @@ def test_a_folder_that_cannot_be_read_is_reported(app_stub, mocker, tmp_path) ->
     app_stub.view.status_var.set.assert_called_with(f"Couldn't read {tmp_path}: Access is denied (and 1 other problem)")
 
 
+def test_cancelling_the_files_dialog_adds_nothing(app_stub, mocker) -> None:
+    mocker.patch.object(app_module.Querybox, "get_open_filenames", return_value=None)  # what a cancel returns
+    app_stub.on_add_files()
+    assert list(app_stub.items) == []
+
+
 def test_a_list_with_a_byte_order_mark_is_imported(app_stub, mocker, tmp_path) -> None:
     iocs = tmp_path / "iocs.txt"
     iocs.write_text("1.1.1.1\nexample.com\n", encoding="utf-8-sig")
-    mocker.patch.object(app_module.filedialog, "askopenfilename", return_value=str(iocs))
+    mocker.patch.object(app_module.Querybox, "get_open_filename", return_value=str(iocs))
     app_stub.on_import_list()
     assert [row.target.value for row in app_stub.items] == ["1.1.1.1", "example.com"]
 
@@ -474,7 +494,7 @@ def test_a_list_with_a_byte_order_mark_is_imported(app_stub, mocker, tmp_path) -
 def test_a_list_that_is_not_utf8_is_reported(app_stub, mocker, tmp_path) -> None:
     iocs = tmp_path / "iocs.txt"
     iocs.write_text("1.1.1.1\n", encoding="utf-16")
-    mocker.patch.object(app_module.filedialog, "askopenfilename", return_value=str(iocs))
+    mocker.patch.object(app_module.Querybox, "get_open_filename", return_value=str(iocs))
     error = mocker.patch.object(app_module.Messagebox, "show_error")
     app_stub.on_import_list()
     assert list(app_stub.items) == []
@@ -484,7 +504,8 @@ def test_a_list_that_is_not_utf8_is_reported(app_stub, mocker, tmp_path) -> None
 def test_a_typed_file_name_gets_a_hint(app_stub) -> None:
     assert app_stub.add_text("invoice.pdf") == ["invoice.pdf"]
     app_stub.view.status_var.set.assert_called_with(
-        "Added 0; skipped invoice.pdf: not a hash, URL, domain or IP. To scan a file, use + Files or drop it here"
+        "Added 0; skipped invoice.pdf: not a hash, URL, domain or IP. "
+        "To scan a file, use the Files button or drop it here"
     )
 
 
@@ -501,7 +522,7 @@ def test_skipped_lines_are_named_with_a_hint_for_each_kind() -> None:
     assert message == (
         "Added 4; skipped a@example.com, invoice.pdf: not a hash, URL, domain or IP. "
         "VirusTotal can't check email addresses; to check the domain, use example.com. "
-        "To scan a file, use + Files or drop it here"
+        "To scan a file, use the Files button or drop it here"
     )
 
 
@@ -535,3 +556,57 @@ def test_scan_stops_when_typed_text_is_not_recognised(app_stub, started) -> None
     app_stub.on_scan()
     assert app_stub.busy is None  # left for the user to fix, with the reason in the status line
     app_stub.view.entry_var.set.assert_called_with("invoice.pdf")
+
+
+# -- the Mac menu bar -------------------------------------------------------------
+
+
+@pytest.fixture
+def mac_window(tk_root, mocker):
+    """A window that ttkbootstrap's menu helpers, and add_mac_menu, take for one on a Mac."""
+    import tkinter as tk
+
+    mocker.patch("gui.app.windowing_system", return_value="aqua")
+    mocker.patch("ttkbootstrap.menu.windowing_system", return_value="aqua")
+    window = tk.Toplevel(tk_root)
+    yield window
+    window.destroy()
+    for command in ("::tk::mac::ShowPreferences", "::tk::mac::Quit"):
+        if tk_root.tk.call("info", "commands", command):
+            tk_root.tk.call("rename", command, "")
+
+
+def test_mac_menu_has_about_settings_and_quit(mac_window, mocker) -> None:
+    about, settings, quit_ = mocker.Mock(), mocker.Mock(), mocker.Mock()
+    app_module.add_mac_menu(mac_window, on_about=about, on_settings=settings, on_quit=quit_)
+    menubar = mac_window.nametowidget(mac_window.cget("menu"))
+    app_menu, window_menu = menubar.children["apple"], menubar.children["window"]
+    assert app_menu.entrycget("About*", "label") == "About VirusProbe" and window_menu
+
+    app_menu.invoke("About*")  # Tk adds a tear-off line off a Mac
+    mac_window.tk.call("::tk::mac::ShowPreferences")  # what Settings… and Cmd+, run
+    mac_window.tk.call("::tk::mac::Quit")  # what Quit and Cmd+Q run
+    about.assert_called_once()
+    settings.assert_called_once()
+    quit_.assert_called_once()
+
+
+def test_mac_menu_opens_nothing_over_a_dialog(mac_window, mocker) -> None:
+    about, settings = mocker.Mock(), mocker.Mock()
+    app_module.add_mac_menu(mac_window, on_about=about, on_settings=settings, on_quit=mocker.Mock())
+    mocker.patch.object(mac_window, "grab_current", return_value=mac_window)  # a dialog is open
+    mac_window.nametowidget(mac_window.cget("menu")).children["apple"].invoke("About*")
+    mac_window.tk.call("::tk::mac::ShowPreferences")
+    about.assert_not_called()
+    settings.assert_not_called()
+
+
+def test_no_menu_bar_off_a_mac(tk_root, mocker) -> None:
+    import tkinter as tk
+
+    window = tk.Toplevel(tk_root)
+    try:
+        app_module.add_mac_menu(window, on_about=mocker.Mock(), on_settings=mocker.Mock(), on_quit=mocker.Mock())
+        assert window.cget("menu") == ""
+    finally:
+        window.destroy()

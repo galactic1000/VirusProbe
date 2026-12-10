@@ -1,7 +1,7 @@
 """Building ScanResults from VirusTotal objects. The verdict rule itself is in verdicts.py."""
 
 from collections.abc import Mapping
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from .models import ResultStatus, ScanResult, ScanTargetKind, Stats, ThreatLevel
@@ -108,7 +108,7 @@ def extract_details(kind: ScanTargetKind, obj: Any) -> dict[str, str]:
         try:
             text = _detail_text(attribute, value)
         except (TypeError, ValueError, OverflowError):
-            continue  # one unreadable field (e.g. a date in milliseconds) is just left out
+            continue  # one unreadable field is just left out
         if text:
             details[label] = text
     return details

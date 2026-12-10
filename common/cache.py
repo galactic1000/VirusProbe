@@ -27,10 +27,7 @@ class CacheEntry(NamedTuple):
 class ScanCache:
     """Maps a lookup key (e.g. "file:<sha256>", "domain:example.com") to its last result.
 
-    Safe to use from several threads at once: the scanner calls it from worker threads via
-    asyncio.to_thread. Each thread gets its own connection, made the first time it uses the cache,
-    and in WAL mode a read never waits for another thread's write; two writes take turns, with
-    SQLite waiting up to _BUSY_TIMEOUT for the other to finish.
+    Thread-safe: each thread gets its own connection, and in WAL mode reads don't wait for writes.
     """
 
     def __init__(
@@ -63,7 +60,7 @@ class ScanCache:
             except sqlite3.OperationalError:
                 raise  # e.g. locked or read-only: the file itself is fine
             except sqlite3.DatabaseError:
-                # Damaged (e.g. by a sync tool): it only holds a cache, so start afresh.
+                # Damaged: it only holds a cache, so start afresh.
                 self._delete_files()
                 conn = self._connect(set_up=True)
             self._adopt(conn)
@@ -154,8 +151,7 @@ class ScanCache:
         conn = self._connection()
         with conn:
             deleted = conn.execute("DELETE FROM lookups").rowcount
-        # Shrink the WAL file too. If another thread is reading, SQLite does what it can and says so,
-        # rather than failing.
+        # Shrink the WAL file too.
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return deleted
 

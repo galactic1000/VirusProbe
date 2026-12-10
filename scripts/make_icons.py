@@ -1,9 +1,9 @@
 """Draw the VirusProbe icons into gui/assets: python scripts/make_icons.py
 
 A red shield with a white tick, on a charcoal rounded square: the app's own dark grey and red.
-One drawing, made large and scaled down so the edges stay smooth, saved twice: icon.png (macOS,
-Linux, and PyInstaller's --icon on macOS) and icon.ico, which holds the sizes Windows picks from
-for the title bar, taskbar and the .exe in Explorer.
+One drawing, made large and scaled down so the edges stay smooth, saved twice: icon.png (macOS
+and Linux, including PyInstaller's --icon on macOS) and icon.ico, which holds the sizes Windows
+picks from for the title bar, taskbar and the .exe in Explorer. Each also makes the notice's icon.
 """
 
 from pathlib import Path

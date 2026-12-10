@@ -1,4 +1,5 @@
 import asyncio
+
 import pytest
 
 from gui.async_runner import BackgroundAsyncRunner
@@ -11,9 +12,7 @@ def runner():
     r.close()
 
 
-# ---------------------------------------------------------------------------
-# submit
-# ---------------------------------------------------------------------------
+# -- submit ----------------------------------------------------------------------
 
 
 def test_submit_returns_result(runner) -> None:
@@ -47,9 +46,7 @@ def test_submit_runs_concurrently(runner) -> None:
     assert result == "b_done"
 
 
-# ---------------------------------------------------------------------------
-# close
-# ---------------------------------------------------------------------------
+# -- close -----------------------------------------------------------------------
 
 
 def test_close_stops_thread(runner) -> None:
@@ -83,9 +80,7 @@ def test_submit_after_close_raises() -> None:
     coro.close()
 
 
-# ---------------------------------------------------------------------------
-# pending task cancellation on close
-# ---------------------------------------------------------------------------
+# -- pending task cancellation on close ------------------------------------------
 
 
 def test_close_cancels_pending_tasks() -> None:
@@ -108,8 +103,7 @@ def test_close_cancels_pending_tasks() -> None:
 
     r.close()
 
-    # After close, the task should have been cancelled
-    # loop is gone after close; check via the shared event set before loop stopped
+    # The loop is gone, so check the event the task set when cancelled.
     assert cancelled.is_set()
 
 

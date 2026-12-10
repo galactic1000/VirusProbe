@@ -16,11 +16,7 @@ def _first_error(group: BaseExceptionGroup) -> BaseException:
 
 @asynccontextmanager
 async def task_group() -> AsyncIterator[asyncio.TaskGroup]:
-    """A TaskGroup that re-raises the first underlying error.
-
-    A plain TaskGroup wraps failures in an ExceptionGroup whose message is just
-    "unhandled errors in a TaskGroup", which hides errors like a rejected API key.
-    """
+    """A TaskGroup that re-raises the first error, rather than an ExceptionGroup that hides it."""
     try:
         async with asyncio.TaskGroup() as tg:
             yield tg
@@ -29,11 +25,7 @@ async def task_group() -> AsyncIterator[asyncio.TaskGroup]:
 
 
 async def run_bounded[T](items: Iterable[T], worker: Callable[[T], Awaitable[None]], limit: int) -> None:
-    """Run `worker` over `items`, at most `limit` at a time.
-
-    Uses a fixed pool of tasks pulling from one iterator rather than a task per item,
-    so scanning a folder of 100k files doesn't create 100k tasks up front.
-    """
+    """Run `worker` over `items`, at most `limit` at a time, with a fixed pool, not a task per item."""
     iterator = iter(items)
 
     async def drain() -> None:
@@ -65,9 +57,8 @@ def list_directory(
             raise exc
         on_error(exc)
 
-    # Path.walk doesn't descend into symlinked folders or NTFS junctions (rglob follows
-    # junctions), so a link back up the tree can't repeat files and one elsewhere can't
-    # pull in, and upload, files from outside the chosen folder.
+    # Path.walk doesn't follow symlinks or NTFS junctions (rglob follows junctions), so a link
+    # can't repeat files or pull in, and upload, files from outside the chosen folder.
     files = []
     for folder, _dirs, names in root.walk(on_error=unreadable):
         check_cancel(cancel_event)  # a big tree takes a while: don't make Ctrl+C wait for it

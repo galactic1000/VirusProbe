@@ -145,7 +145,7 @@ def _remove_env(var: str) -> bool:
     """Take a setting out of .env (deleting the file once it's empty) and out of this process."""
     removed = False
     if DOTENV_PATH.exists():
-        _drop_byte_order_mark()  # otherwise a setting on the first line wouldn't be found, and would stay on disk
+        _drop_byte_order_mark()  # or a setting on the first line isn't found
         if var in dotenv.dotenv_values(DOTENV_PATH):
             removed, _ = dotenv.unset_key(DOTENV_PATH, var)
         if not DOTENV_PATH.read_text(encoding="utf-8").strip():

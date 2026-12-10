@@ -12,14 +12,15 @@ import webbrowser
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog
 
 import ttkbootstrap as ttk
 from tkinterdnd2 import TkinterDnD
-from ttkbootstrap.dialogs import Messagebox
+from ttkbootstrap.dialogs import Messagebox, Querybox  # Querybox: the OS file dialogs; themed ones on Linux
+from ttkbootstrap.utils import scale_size, windowing_system
 
 from common import (
     CACHE_DB,
+    TOOL_VERSION,
     UPLOAD_AUTO,
     UPLOAD_MANUAL,
     ResultStatus,
@@ -39,13 +40,33 @@ from common.targets import hash_type, unrecognised_hint
 from .async_runner import BackgroundAsyncRunner
 from .dialogs import SettingsDialog
 from .model import Scanners, Settings
-from .state import SCANNING, SUBMITTING, ItemList, Row
-from .style import apply_theme, apply_titlebar_theme, theme_name
 from .popup import Toast
+from .state import SCANNING, SUBMITTING, ItemList, Row
+from .style import THEME, apply_theme, apply_titlebar_theme, light_or_dark
 from .view import ASSETS, MainWindow
 from .workflows import run_batch
 
 _REPORT_TYPES = [("JSON", "*.json"), ("CSV", "*.csv"), ("Markdown", "*.md"), ("Text", "*.txt")]
+
+
+def add_mac_menu(
+    window: tk.Tk, *, on_about: Callable[[], object], on_settings: Callable[[], object], on_quit: Callable[[], object]
+) -> None:
+    """On a Mac, the app menu (About, Settings…, Quit) and Window menu. Elsewhere, no menu bar."""
+    if windowing_system(window) != "aqua":
+        return
+
+    def unless_in_a_dialog(command: Callable[[], object]) -> Callable[[], object]:
+        return lambda: None if window.grab_current() else command()
+
+    menubar = ttk.Menu(window)
+    app_menu = menubar.add_application_menu()
+    app_menu.add_command(label="About VirusProbe", command=unless_in_a_dialog(on_about))
+    app_menu.add_separator()
+    app_menu.on_preferences(unless_in_a_dialog(on_settings))
+    app_menu.on_quit(on_quit)  # instead of Tk's default, which exits mid-scan
+    menubar.add_window_menu()
+    window.configure(menu=menubar)
 
 
 def _plural(count: int, word: str) -> str:
@@ -53,11 +74,11 @@ def _plural(count: int, word: str) -> str:
 
 
 def skipped_message(added: int, rejected: list[str]) -> str:
-    """Status after adding text: which lines were skipped (the first few), and what they were likely meant as."""
+    """Status after adding text: the first few lines skipped, and what they were likely meant as."""
     names = ", ".join(line if len(line) <= 40 else line[:39] + "…" for line in rejected[:3])
     if len(rejected) > 3:
         names += f" and {len(rejected) - 3} more"
-    hints = (unrecognised_hint(line, "to scan a file, use + Files or drop it here") for line in rejected)
+    hints = (unrecognised_hint(line, "to scan a file, use the Files button or drop it here") for line in rejected)
     unique_hints = list(dict.fromkeys(filter(None, hints)))[:2]
     message = f"Added {added}; skipped {names}: not a hash, URL, domain or IP"
     return ". ".join([message, *(hint[0].upper() + hint[1:] for hint in unique_hints)])
@@ -100,13 +121,14 @@ class VirusProbeGUI(ttk.Window):
 
     def __init__(self) -> None:
         self.settings, bad_saved_key = Settings.load()
-        super().__init__(title="VirusProbe", themename=theme_name(self.settings.theme_mode), iconphoto=None)
-        self._set_window_icon()
+        theme = f"{THEME}-{light_or_dark(self.settings.theme_mode)}"
+        # On Windows the .ico, whose ready-made small sizes stay sharp.
+        icon = ASSETS / ("icon.ico" if sys.platform == "win32" else "icon.png")
+        super().__init__(title="VirusProbe", themename=theme, iconphoto=str(icon))
         self.withdraw()
-        scale = self.winfo_fpixels("1i") / 96
-        self.geometry("{}x{}".format(*(int(n * scale) for n in self._SIZE)))
-        self.minsize(*(int(n * scale) for n in self._MIN_SIZE))
-        TkinterDnD._require(self)
+        self.geometry("{}x{}".format(*scale_size(self, self._SIZE)))
+        self.minsize(*scale_size(self, self._MIN_SIZE))
+        TkinterDnD.require(self)  # drag and drop
 
         self.items = ItemList()
         self.scanners = Scanners(CACHE_DB)
@@ -119,25 +141,17 @@ class VirusProbeGUI(ttk.Window):
         self._report_dir = str(Path.home())
 
         self.view = MainWindow(self)
-        self.toast = Toast(self, ASSETS / "icon.png")
+        self.toast = Toast(self, icon)
         self._refresh()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
+        add_mac_menu(self, on_about=self._show_about, on_settings=self.on_settings, on_quit=self.on_close)
         self.bind_all("<Map>", self._style_new_window, add=True)
         self.place_window_center()
-        apply_titlebar_theme(self)
+        self.style.on_theme_change(lambda _style: apply_titlebar_theme(self))
         self.deiconify()
         self.after(50, self._drain_inbox)
         if bad_saved_key:
             self.after(200, self._warn_bad_saved_key)
-
-    def _set_window_icon(self) -> None:
-        """Title bar, taskbar and Alt+Tab icon, for this window and every dialog. On Windows the .ico,
-        which holds ready-made small sizes, so they stay sharp; elsewhere the PNG."""
-        if sys.platform == "win32":
-            self.iconbitmap(default=str(ASSETS / "icon.ico"))
-        else:
-            self._icon = tk.PhotoImage(file=ASSETS / "icon.png", master=self)
-            self.iconphoto(True, self._icon)
 
     # -- adding items ----------------------------------------------------------
 
@@ -157,7 +171,7 @@ class VirusProbeGUI(ttk.Window):
         return rejected
 
     def on_paste(self) -> str | None:
-        """Pasting several lines adds them all at once instead of squashing them into the box."""
+        """Pasting several lines adds them all, rather than squashing them into the box."""
         try:
             text = self.clipboard_get()
         except tk.TclError:
@@ -169,7 +183,7 @@ class VirusProbeGUI(ttk.Window):
 
     def add_text(self, text: str) -> list[str]:
         """Add every recognised line of `text`; return the lines that weren't recognised."""
-        if self.busy:  # e.g. Ctrl+V still reaches the entry box while it's disabled for a run
+        if self.busy:
             return []
         targets, rejected = [], []
         for line in indicator_lines(text):
@@ -184,23 +198,23 @@ class VirusProbeGUI(ttk.Window):
         return rejected
 
     def on_add_files(self) -> None:
-        self.add_paths(filedialog.askopenfilenames(parent=self, title="Choose files to scan"))
+        self.add_paths(Querybox.get_open_filenames(self, title="Choose files to scan") or ())
 
     def on_add_folder(self) -> None:
-        folder = filedialog.askdirectory(parent=self, title="Choose a folder to scan", mustexist=True)
+        folder = Querybox.get_directory(self, title="Choose a folder to scan", mustexist=True)
         if folder:
             self.add_paths([folder])
 
     def on_import_list(self) -> None:
-        path = filedialog.askopenfilename(
-            parent=self,
+        path = Querybox.get_open_filename(
+            self,
             title="Import a list of hashes, URLs, domains or IPs",
             filetypes=[("Text files", "*.txt *.csv *.ioc"), ("All files", "*.*")],
         )
         if not path:
             return
         try:
-            text = Path(path).read_text(encoding="utf-8-sig")  # UTF-8, with or without a byte-order mark
+            text = Path(path).read_text(encoding="utf-8-sig")
         except OSError as exc:
             Messagebox.show_error(f"Couldn't read {path}:\n{exc.strerror or exc}", title="Import list", parent=self)
             return
@@ -301,7 +315,7 @@ class VirusProbeGUI(ttk.Window):
         if self.busy:
             self._cancel()
             return
-        if self.on_add():  # Scan also takes what's typed; stop if some of it wasn't recognised, so it's seen
+        if self.on_add():  # Scan takes what's typed too; stop if some wasn't recognised
             return
         rows = {row.iid: row for row in self.items.pending()}
         if self.settings.upload_mode == UPLOAD_AUTO:
@@ -381,7 +395,7 @@ class VirusProbeGUI(ttk.Window):
             Messagebox.show_error(describe_error(error), title=f"{action} stopped", parent=self)
         elif self.cancel_event.is_set():
             done, total = self._progress
-            skipped = total - done  # each row is done, reported cancelled, or left over
+            skipped = total - done
             self._set_status(
                 f"{action} cancelled; {_plural(skipped, 'item')} not {'scanned' if kind == SCANNING else 'uploaded'}"
             )
@@ -390,7 +404,7 @@ class VirusProbeGUI(ttk.Window):
             summary = summarize(counts)
             retry = " · press Scan to retry the errors" if counts.get(ThreatLevel.ERROR) else ""
             self._set_status(f"{action} complete: {summary}{retry}")
-            if self.focus_displayof() is None:  # pop up a toast only when the window is in the background
+            if self.focus_displayof() is None:  # only when the window is in the background
                 self.toast.show(f"{action} complete", summary)
 
     def _drain_inbox(self) -> None:
@@ -402,7 +416,7 @@ class VirusProbeGUI(ttk.Window):
                 break
             try:
                 callback(*args)
-            except Exception:  # one failed update mustn't stop the rest, the end of the scan included
+            except Exception:  # noqa: BLE001  # one failed update mustn't stop the rest
                 self.report_callback_exception(*sys.exc_info())
             if self.closing and not self.busy:
                 return  # the window is gone
@@ -415,8 +429,8 @@ class VirusProbeGUI(ttk.Window):
         if not results:
             self._set_status("Nothing to report yet. Run a scan first.")
             return
-        path = filedialog.asksaveasfilename(
-            parent=self,
+        path = Querybox.get_save_filename(
+            self,
             title="Save report",
             initialdir=self._report_dir,
             initialfile=f"virusprobe_report_{datetime.now():%Y%m%d_%H%M%S}.json",
@@ -438,13 +452,13 @@ class VirusProbeGUI(ttk.Window):
             f"Saved {Path(path).name}. Open it now?",
             title="Report saved",
             parent=self,
-            buttons=["Not now:secondary", "Open:primary"],
+            buttons=["Not now:neutral-outline", "Open:primary"],
         )
         if answer == "Open":
             open_path(path)
 
     def on_settings(self) -> None:
-        if self.busy:  # its button is disabled then; this is for the key/rate line, which opens it too
+        if self.busy:  # the key/rate line opens it too, and isn't disabled
             return
         dialog = SettingsDialog(self, self.settings, self._clear_cache)
         dialog.show()
@@ -454,17 +468,21 @@ class VirusProbeGUI(ttk.Window):
         old, self.settings = self.settings, new
         try:
             new.save()
-        except (OSError, UnicodeDecodeError) as exc:  # e.g. a read-only .env, or one that isn't UTF-8
+        except (OSError, UnicodeDecodeError) as exc:
             reason = "the .env file isn't UTF-8 text" if isinstance(exc, UnicodeDecodeError) else exc.strerror or exc
             Messagebox.show_warning(
                 f"These settings will be used until VirusProbe closes, but couldn't be saved:\n{reason}",
                 title="Settings not saved",
                 parent=self,
             )
+            if self.closing:
+                return
         if new.theme_mode != old.theme_mode:
-            apply_theme(self, new.theme_mode)
-            self.view.refresh_theme()
+            apply_theme(new.theme_mode)
         self._refresh()
+
+    def _show_about(self) -> None:
+        Messagebox.show_info(f"VirusProbe {TOOL_VERSION}\nA VirusTotal scanner", title="About VirusProbe", parent=self)
 
     def _clear_cache(self) -> str:
         try:

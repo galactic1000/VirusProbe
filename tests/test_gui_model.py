@@ -90,6 +90,41 @@ def test_parallel_lookups_set_by_hand_stay(dialog) -> None:
     assert dialog(Settings(requests_per_minute=500, workers=20))._workers.get() == "20"
 
 
+@pytest.fixture
+def built(dialog):
+    """The dialog with its window built (not shown), closed after the test."""
+    boxes = []
+
+    def build(settings):
+        box = dialog(settings)
+        box.build()
+        boxes.append(box)
+        return box
+
+    yield build
+    for box in boxes:
+        box._toplevel.destroy()
+
+
+def test_wait_for_results_only_matters_when_uploading(built) -> None:
+    box = built(Settings(upload_mode="never"))
+    assert all(widget.instate(["disabled"]) for widget in box._wait_row)
+    for mode in ("manual", "auto"):
+        box._upload_mode.set(mode)
+        assert not any(widget.instate(["disabled"]) for widget in box._wait_row)
+    box._upload_mode.set("never")
+    assert all(widget.instate(["disabled"]) for widget in box._wait_row)
+
+
+def test_error_line_takes_no_room_until_there_is_an_error(built) -> None:
+    box = built(Settings())
+    assert not box._error_label.grid_info()
+    box._key.set("not a key")
+    box._on_save()
+    assert box._error_label.grid_info()
+    assert "API key" in box._error.get()
+
+
 def test_scanner_config_follows_upload_mode() -> None:
     assert Settings(upload_mode="auto").scanner_config().upload_undetected
     assert not Settings(upload_mode="manual").scanner_config().upload_undetected
@@ -120,7 +155,7 @@ def test_clear_cache(tmp_path) -> None:
 def _read(**overrides) -> Settings:
     fields = {
         "api_key": "", "requests_per_minute": "4", "workers": "4", "upload_timeout_minutes": "20",
-        "upload_mode": "never", "theme_label": "Match system",
+        "upload_mode": "never", "theme_label": "System",
     }
     return read_settings(Settings(), **{**fields, **overrides})
 
@@ -139,4 +174,9 @@ def test_read_settings() -> None:
 ])
 def test_read_settings_rejects(overrides, message) -> None:
     with pytest.raises(ValueError, match=message):
-        _read(**overrides)
+        _read(upload_mode="manual", **overrides)
+
+
+def test_a_greyed_out_wait_doesnt_block_saving() -> None:
+    assert _read(upload_timeout_minutes="").upload_timeout_minutes == Settings().upload_timeout_minutes
+    assert _read(upload_timeout_minutes="5").upload_timeout_minutes == 5

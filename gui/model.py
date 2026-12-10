@@ -66,8 +66,7 @@ class Settings:
         else:
             remove_api_key_from_env()
         save_requests_per_minute_to_env(self.requests_per_minute)
-        # At the default, save nothing: the number then keeps following the requests per minute
-        # when that changes later, as the docs say, instead of staying at today's value.
+        # At the default, save nothing, so it keeps following requests per minute.
         save_workers_to_env(None if self.workers == default_workers(self.requests_per_minute) else self.workers)
         save_upload_timeout_minutes_to_env(self.upload_timeout_minutes)
         save_upload_mode_to_env(self.upload_mode)

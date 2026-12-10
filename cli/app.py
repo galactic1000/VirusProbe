@@ -23,6 +23,7 @@ from common import (
     DEFAULT_SCAN_WORKERS,
     DEFAULT_UPLOAD_TIMEOUT_MINUTES,
     REPORT_FORMATS,
+    TOOL_VERSION,
     ResultStatus,
     ScannerConfig,
     ScannerService,
@@ -49,7 +50,6 @@ from common.reporting import check_report_path
 from common.targets import unrecognised_hint
 
 from .display import (
-    TOOL_VERSION,
     format_colored,
     print_banner,
     print_input_warnings,
@@ -71,8 +71,7 @@ _FAIL_ON_LEVELS = {
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    # How to run it, for the usage line and the examples: the built program by its own name
-    # (VirusProbe-CLI, VirusProbe-CLI-linux), without .exe, which Windows adds by itself.
+    # How to run it, for the usage line and the examples: the built program by its own name.
     prog = Path(sys.executable).stem if getattr(sys, "frozen", False) else "python cli.py"
     parser = argparse.ArgumentParser(
         prog=prog,
@@ -234,7 +233,7 @@ def _validate_and_fill_defaults(parser: argparse.ArgumentParser, args: argparse.
         parser.error("--recursive can only be used with --directory")
     if args.upload_filter and not args.upload:
         parser.error("--upload-filter requires --upload")
-    if args.output is not None and not args.output.strip():  # e.g. -o "$REPORT" with $REPORT empty
+    if args.output is not None and not args.output.strip():
         parser.error("--output needs a file name")
     if args.format and not args.output:
         parser.error("--format requires --output")
@@ -260,7 +259,7 @@ def _handle_admin_actions(
         if args.clear_api_key:
             removed = remove_api_key_from_env()
             print("Removed saved API key from .env" if removed else "No saved API key found")
-    except (OSError, UnicodeDecodeError) as exc:  # e.g. installed in a read-only folder
+    except (OSError, UnicodeDecodeError) as exc:
         reason = "it isn't UTF-8 text" if isinstance(exc, UnicodeDecodeError) else exc.strerror or exc
         print(format_colored(f"Couldn't update .env: {reason}", Fore.RED), file=sys.stderr)
         sys.exit(_EXIT_ERROR)
@@ -361,7 +360,7 @@ def _run_scan(
         asyncio.run(_scan())
     except KeyboardInterrupt:
         return True, None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # handed back to the caller, which reports it
         return cancel_event.is_set(), exc
     finally:
         signal.signal(signal.SIGINT, original_sigint)
@@ -369,10 +368,8 @@ def _run_scan(
 
 
 def _tolerate_unprintable_text() -> None:
-    """Website titles can contain characters the console's code page can't show. Print a
-    replacement character instead of crashing. Output piped or redirected to a file is UTF-8, as
-    other tools expect (Python's default there on Windows is the ANSI code page, which turns · into
-    ?). colorama wraps sys.stdout, so change the real streams underneath."""
+    """Print characters the console can't show as a replacement, not crash; piped output is UTF-8.
+    colorama wraps sys.stdout, so change the real streams underneath."""
     for stream in (sys.__stdout__, sys.__stderr__):
         if isinstance(stream, io.TextIOWrapper):
             if stream.isatty():
@@ -389,7 +386,7 @@ def _check_output_path(parser: argparse.ArgumentParser, output: str) -> None:
         fd, probe = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
         os.close(fd)
         Path(probe).unlink()
-        if path.exists():  # a report from an earlier run: read-only, or open in Excel (which locks it)?
+        if path.exists():  # an earlier report: read-only, or open in Excel?
             with path.open("ab"):  # changes nothing
                 pass
     except OSError as exc:
@@ -408,7 +405,7 @@ def _save_report(results: list[ScanResult], output: str, report_format: str) -> 
 def main() -> None:
     try:
         _main()
-    except KeyboardInterrupt:  # Ctrl+C outside the scan itself, e.g. while a long --input list is read
+    except KeyboardInterrupt:  # Ctrl+C outside the scan itself
         print(format_colored("\nCancelled.", Fore.YELLOW), file=sys.stderr)
         sys.exit(_EXIT_CANCELLED)
     except BrokenPipeError:

@@ -8,7 +8,7 @@ import threading
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Self, cast
 
 import vt
 
@@ -74,12 +74,8 @@ def _sha256_file(path: str, cancel_event: threading.Event | None) -> str:
 def _expand(
     targets: Iterable[ScanTarget], cancel_event: threading.Event | None = None
 ) -> list[ScanTarget | ScanResult]:
-    """Replace directories with their files and drop repeated inputs.
-
-    Bad directories, unreadable subfolders and folders with no files become error results
-    straight away, so a report never looks complete when it isn't. Runs in a thread: listing a
-    big tree is slow.
-    """
+    """Replace directories with their files and drop repeats. Unreadable or empty folders become
+    error results, so a report never looks complete when it isn't."""
     errors: list[ScanResult] = []
     expanded: list[ScanTarget] = []
     for target in targets:
@@ -146,7 +142,7 @@ class ScannerService:
         self._cache.close()
         self._cache_ready = False
 
-    async def __aenter__(self) -> ScannerService:
+    async def __aenter__(self) -> Self:
         if not self._cache_ready:
             await asyncio.to_thread(self.init_cache)
         self._client = self._client_factory(self.api_key)
@@ -189,11 +185,8 @@ class ScannerService:
         on_result: ResultCallback | None = None,
         cancel_event: threading.Event | None = None,
     ) -> list[ScanResult]:
-        """Scan files, folders, hashes, URLs, domains and IPs. Results come back in input order.
-
-        Errors on one item become an error result for that item. Errors that would fail
-        every item (rejected API key, quota used up) stop the scan and are raised.
-        """
+        """Scan files, folders, hashes, URLs, domains and IPs; results in input order. An error on
+        one item is its result; one that would fail every item (bad key, no quota) is raised."""
         self._session_client()
         jobs = await asyncio.to_thread(_expand, targets, cancel_event)
         in_flight: dict[str, asyncio.Future[ScanResult]] = {}
@@ -321,7 +314,7 @@ class ScannerService:
                 return await self._submit_and_wait(kind, value, file_path, cancel_event)
             await self._cache_put(key, None)
             return undetected_result(kind, value)
-        except Exception as exc:  # e.g. network failure: report it on this item and carry on
+        except Exception as exc:  # noqa: BLE001  # e.g. network failure: report it on this item and carry on
             return error_result(kind, value, describe_error(exc))
 
         stats = extract_stats(obj.get("last_analysis_stats") or {})
@@ -358,7 +351,7 @@ class ScannerService:
                 analysis_id = await submit_url_async(client, self._limiter, value, cancel_event)
         except ScanCancelledError:
             return cancelled_result(kind, value)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # reported on this item
             return self._failed(kind, value, f"{action} failed", exc)
         try:
             stats = await poll_analysis_async(
@@ -375,11 +368,10 @@ class ScannerService:
             minutes = self.config.upload_timeout_minutes
             message = f"{submitted}, but VirusTotal had no verdict after {minutes} minute(s): scan it again later"
             return error_result(kind, value, message)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # reported on this item
             return self._failed(kind, value, f"{submitted}, but getting the verdict failed", exc)
-        # The analysis gives the engine counts but none of the details (threat name, file type...), so
-        # rather than keep this verdict for a week, drop any saved "not found": the next scan looks
-        # it up properly.
+        # The analysis has the counts but no details: drop any saved "not found" rather than save
+        # this, so the next scan looks it up properly.
         await self._cache_delete(_cache_key(kind, value))
         return found_result(kind, value, stats, uploaded=True)
 

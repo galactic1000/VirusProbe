@@ -74,15 +74,12 @@ def normalize_domain(text: str) -> str | None:
         except UnicodeError:  # idna.IDNAError included
             return None
     if not _DOMAIN_RE.match(value) or value.rpartition(".")[2] not in TLDS:
-        return None  # e.g. invoice.pdf: no such top-level domain (but archive.zip is real)
+        return None  # e.g. invoice.pdf: no such top-level domain
     return value
 
 
 def email_domain(text: str) -> str | None:
-    """For a hint when an entry isn't recognised: a@example.com or mailto:a@example.com gives example.com.
-
-    VirusTotal can't look up an email address, but it can look up the domain it belongs to.
-    """
+    """For a hint: a@example.com or mailto:a@example.com gives example.com, which can be looked up."""
     value = refang(text)
     if value[:7].lower() == "mailto:":
         value = value[7:].removeprefix("//").partition("?")[0]
@@ -98,22 +95,15 @@ def looks_like_file_name(text: str) -> bool:
 
 
 def unrecognised_hint(text: str, file_advice: str) -> str:
-    """What an entry that isn't a hash, URL, domain or IP was probably meant as, or "".
-
-    `file_advice` says how to scan a file in the CLI or GUI, for entries like invoice.pdf.
-    """
+    """What an unrecognised entry was probably meant as, or "". `file_advice` is for ones like invoice.pdf."""
     if domain := email_domain(text):
         return f"VirusTotal can't check email addresses; to check the domain, use {domain}"
     return file_advice if looks_like_file_name(text) else ""
 
 
 def _is_email_address(value: str) -> bool:
-    """Tell a@example.com (no lookup possible) from user:pw@example.com/x (a URL with a login).
-
-    Only asked of text without a scheme, where "http://" in front would turn an email address
-    into a login. An email address has no password, path or port, so any of those means a URL;
-    so does an "@" after the host (example.com/@user).
-    """
+    """Tell a@example.com from user:pw@example.com/x (a URL with a login), in text with no scheme.
+    A password, path, port, or an "@" after the host means a URL."""
     host_part = _HOST_PART_RE.match(value)[0]
     if "@" not in host_part:
         return False
