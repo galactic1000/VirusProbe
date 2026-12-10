@@ -5,8 +5,28 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: read
+
 jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tag matches the version in the code
+        run: |
+          version=$(sed -n 's/^TOOL_VERSION = "\(.*\)"/\1/p' cli/display.py)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match TOOL_VERSION $version in cli/display.py"
+            exit 1
+          fi
+
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   build:
+    needs: [check-version, tests]
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
@@ -16,8 +36,8 @@ jobs:
             cli_name: VirusProbe-CLI.exe
             gui_name: VirusProbe-GUI.exe
             gui_mode: --onefile
-            cli_icon: --icon gui/assets/icon.png
-            gui_icon: --icon gui/assets/icon.png
+            cli_icon: --icon gui/assets/icon.ico
+            gui_icon: --icon gui/assets/icon.ico
           - os: ubuntu-latest
             artifact_suffix: linux
             cli_name: VirusProbe-CLI
@@ -36,50 +56,70 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.x'
+          python-version: '3.14'
           cache: 'pip'
-          cache-dependency-path: '**/requirements*.txt'
+          cache-dependency-path: |
+            **/requirements*.txt
+            .github/constraints.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-cli.txt -r requirements-gui.txt -r .github/requirements-build.txt
+          pip install -r requirements-cli.txt -r requirements-gui.txt -r .github/requirements-build.txt -c .github/constraints.txt
+
+      - name: Refresh the list of top-level domains
+        # Ship IANA's current list; if IANA can't be reached, the committed copy is used.
+        continue-on-error: true
+        run: python scripts/update_tlds.py
 
       - name: Build CLI executable
         run: >-
           pyinstaller --onefile --name ${{ matrix.cli_name }}
           ${{ matrix.strip }} ${{ matrix.cli_icon }}
+          --add-data "common/data:common/data"
           cli.py
+
+      - name: Check the CLI executable runs
+        # Also proves the domain list was bundled: without it the CLI stops at startup.
+        shell: bash
+        run: |
+          output=$(dist/${{ matrix.cli_name }} --version | tr -d '\r')
+          echo "$output"
+          [ "$output" = "VirusProbe ${GITHUB_REF_NAME#v}" ]
 
       - name: Build GUI executable
         run: >-
           pyinstaller ${{ matrix.gui_mode }} --name VirusProbe-GUI --windowed
           ${{ matrix.strip }} ${{ matrix.gui_icon }}
           --additional-hooks-dir=.github/pyinstaller_hooks
-          --add-data "gui/assets/icon.png:gui/assets"
+          --add-data "gui/assets:gui/assets"
+          --add-data "common/data:common/data"
           --exclude-module PIL._avif --exclude-module PIL._webp
           gui.py
 
       - name: Zip macOS GUI app bundle
-        if: matrix.os == 'macos-latest'
-        run: cd dist && zip -r ${{ matrix.gui_name }} VirusProbe-GUI.app
+        if: runner.os == 'macOS'
+        # ditto keeps the bundle's symlinks and metadata, which plain zip -r would break.
+        run: cd dist && ditto -c -k --keepParent VirusProbe-GUI.app ${{ matrix.gui_name }}
 
       - name: Upload CLI artifact
         uses: actions/upload-artifact@v7
         with:
           name: cli-${{ matrix.artifact_suffix }}
           path: dist/${{ matrix.cli_name }}
+          if-no-files-found: error
 
       - name: Upload GUI artifact
         uses: actions/upload-artifact@v7
         with:
           name: gui-${{ matrix.artifact_suffix }}
           path: dist/${{ matrix.gui_name }}
+          if-no-files-found: error
 
   release:
     needs: build
@@ -88,16 +128,10 @@ jobs:
       contents: write
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-
       - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
           path: artifacts
-
-      - name: Display structure
-        run: ls -R artifacts
 
       - name: Prepare release files
         run: |
@@ -108,13 +142,12 @@ jobs:
           cp artifacts/gui-linux/VirusProbe-GUI release/VirusProbe-GUI-linux
           cp artifacts/cli-macos/VirusProbe-CLI release/VirusProbe-CLI-macos
           cp artifacts/gui-macos/VirusProbe-GUI.zip release/VirusProbe-GUI-macos.zip
+          ls -l release
 
       - name: Create Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: release/*
           draft: false
           prerelease: false
           generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

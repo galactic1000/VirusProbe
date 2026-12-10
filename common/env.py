@@ -1,8 +1,9 @@
 """Shared .env and API key helpers used by both CLI and GUI."""
 
-from __future__ import annotations
-
+import codecs
+import io
 import os
+import string
 import sys
 from pathlib import Path
 
@@ -30,15 +31,35 @@ THEME_AUTO = "auto"
 THEME_DARK = "dark"
 THEME_LIGHT = "light"
 
-dotenv.load_dotenv(DOTENV_PATH, override=False)
+
+def _drop_byte_order_mark() -> None:
+    """Before python-dotenv edits the file: it reads plain UTF-8, where the byte-order mark some
+    Windows editors add would hide the first key."""
+    try:
+        data = DOTENV_PATH.read_bytes()
+    except FileNotFoundError:
+        return
+    if data.startswith(codecs.BOM_UTF8):
+        DOTENV_PATH.write_bytes(data.removeprefix(codecs.BOM_UTF8))
 
 
-_VT_API_KEY_LENGTH = 64
-HEX_CHARS: frozenset[str] = frozenset("0123456789abcdefABCDEF")
+def load_env_file() -> None:
+    try:
+        text = DOTENV_PATH.read_text(encoding="utf-8-sig")  # UTF-8, with or without a byte-order mark
+    except (OSError, UnicodeDecodeError):
+        return  # missing, unreadable or not UTF-8: run on what's in the environment
+    dotenv.load_dotenv(stream=io.StringIO(text), override=False)
+
+
+load_env_file()
+
+
+_HEX = frozenset(string.hexdigits)
+API_KEY_RULE = "64 characters, each 0-9 or a-f"  # for messages about a malformed key
 
 
 def is_valid_api_key(key: str) -> bool:
-    return len(key) == _VT_API_KEY_LENGTH and all(c in HEX_CHARS for c in key)
+    return len(key) == 64 and _HEX.issuperset(key)
 
 
 def _get_int_env(var: str, minimum: int = 0) -> int | None:
@@ -54,6 +75,7 @@ def _get_enum_env(var: str, valid: tuple[str, ...], default: str) -> str:
 
 
 def _save_env(var: str, value: str, *, quote_mode: str = "never") -> None:
+    _drop_byte_order_mark()
     dotenv.set_key(DOTENV_PATH, var, value, quote_mode=quote_mode)
     os.environ[var] = value
 
@@ -79,8 +101,12 @@ def get_workers() -> int | None:
     return _get_int_env(WORKERS_ENV_VAR, minimum=1)
 
 
-def save_workers_to_env(workers: int) -> None:
-    _save_env(WORKERS_ENV_VAR, str(workers))
+def save_workers_to_env(workers: int | None) -> None:
+    """None removes the setting, so the number follows the requests per minute again."""
+    if workers is None:
+        _remove_env(WORKERS_ENV_VAR)
+    else:
+        _save_env(WORKERS_ENV_VAR, str(workers))
 
 
 def get_upload_timeout_minutes() -> int | None:
@@ -112,14 +138,17 @@ def save_theme_mode_to_env(mode: str) -> None:
 
 
 def remove_api_key_from_env() -> bool:
+    return _remove_env(API_KEY_ENV_VAR)
+
+
+def _remove_env(var: str) -> bool:
+    """Take a setting out of .env (deleting the file once it's empty) and out of this process."""
     removed = False
     if DOTENV_PATH.exists():
-        existing = dotenv.dotenv_values(DOTENV_PATH)
-        if API_KEY_ENV_VAR in existing:
-            success, _ = dotenv.unset_key(DOTENV_PATH, API_KEY_ENV_VAR)
-            if success:
-                removed = True
-    os.environ.pop(API_KEY_ENV_VAR, None)
-    if DOTENV_PATH.exists() and not DOTENV_PATH.read_text(encoding="utf-8").strip():
-        DOTENV_PATH.unlink()
-    return removed
+        _drop_byte_order_mark()  # otherwise a setting on the first line wouldn't be found, and would stay on disk
+        if var in dotenv.dotenv_values(DOTENV_PATH):
+            removed, _ = dotenv.unset_key(DOTENV_PATH, var)
+        if not DOTENV_PATH.read_text(encoding="utf-8").strip():
+            DOTENV_PATH.unlink()
+    os.environ.pop(var, None)
+    return bool(removed)

@@ -1,6 +1,4 @@
-"""Shared dataclasses used across VirusProbe internals."""
-
-from __future__ import annotations
+"""Data types shared by the scanner, CLI and GUI."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -10,14 +8,28 @@ from typing import Any, NamedTuple
 from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_MINUTES
 
 
-# ---------------------------------------------------------------------------
-# Enums
-# ---------------------------------------------------------------------------
-
 class ScanTargetKind(StrEnum):
-    HASH = "hash"
     FILE = "file"
+    HASH = "hash"
+    URL = "url"
+    DOMAIN = "domain"
+    IP = "ip"
     DIRECTORY = "directory"
+
+    @property
+    def label(self) -> str:
+        """How the CLI and GUI name it: "URL", "Folder"."""
+        return _KIND_LABELS[self]
+
+
+_KIND_LABELS = {
+    ScanTargetKind.FILE: "File",
+    ScanTargetKind.HASH: "Hash",
+    ScanTargetKind.URL: "URL",
+    ScanTargetKind.DOMAIN: "Domain",
+    ScanTargetKind.IP: "IP",
+    ScanTargetKind.DIRECTORY: "Folder",
+}
 
 
 class ResultStatus(StrEnum):
@@ -36,57 +48,39 @@ class ThreatLevel(StrEnum):
     CANCELLED = "Cancelled"
 
 
-# ---------------------------------------------------------------------------
-# Public dataclasses
-# ---------------------------------------------------------------------------
+class Stats(NamedTuple):
+    """Engine verdict counts from VirusTotal's last_analysis_stats."""
+
+    malicious: int = 0
+    suspicious: int = 0
+    harmless: int = 0
+    undetected: int = 0
+
 
 @dataclass(frozen=True)
 class ScanTarget:
     kind: ScanTargetKind
     value: str
-    file_hash: str | None = None
-    recursive: bool = False
-
-    @property
-    def hash(self) -> str:
-        if self.kind is ScanTargetKind.HASH:
-            return self.value
-        return self.file_hash or ""
-
-    @property
-    def file_path(self) -> str | None:
-        if self.kind is ScanTargetKind.FILE:
-            return self.value
-        return None
-
-    @property
-    def directory_path(self) -> str | None:
-        if self.kind is ScanTargetKind.DIRECTORY:
-            return self.value
-        return None
+    recursive: bool = False  # directories only
 
     @classmethod
-    def from_hash(cls, hash_value: str) -> ScanTarget:
-        return cls(kind=ScanTargetKind.HASH, value=hash_value)
+    def from_file_path(cls, path: str) -> ScanTarget:
+        return cls(ScanTargetKind.FILE, path)
 
     @classmethod
-    def from_file(cls, hash_value: str, file_path: str) -> ScanTarget:
-        return cls(kind=ScanTargetKind.FILE, value=file_path, file_hash=hash_value)
+    def from_hash(cls, value: str) -> ScanTarget:
+        return cls(ScanTargetKind.HASH, value)
 
     @classmethod
-    def from_file_path(cls, file_path: str) -> ScanTarget:
-        return cls(kind=ScanTargetKind.FILE, value=file_path)
-
-    @classmethod
-    def from_directory(cls, directory: str, recursive: bool = False) -> ScanTarget:
-        return cls(kind=ScanTargetKind.DIRECTORY, value=directory, recursive=recursive)
+    def from_directory(cls, path: str, recursive: bool = False) -> ScanTarget:
+        return cls(ScanTargetKind.DIRECTORY, path, recursive)
 
 
 @dataclass(frozen=True)
 class ScanResult:
-    item: str
+    item: str  # file path, or the normalised hash / URL / domain / IP
     kind: ScanTargetKind
-    file_hash: str
+    file_hash: str = ""  # SHA-256 for files, the hash itself for hash lookups
     malicious: int = 0
     suspicious: int = 0
     harmless: int = 0
@@ -94,12 +88,19 @@ class ScanResult:
     threat_level: ThreatLevel = ThreatLevel.CLEAN
     status: ResultStatus = ResultStatus.OK
     message: str = ""
+    reason: str = ""  # why it got its verdict, e.g. "3 of 92 engines flag it as malicious; ..."
     was_cached: bool = False
     was_uploaded: bool = False
+    details: dict[str, str] = field(default_factory=dict, compare=False)
 
     @property
-    def type(self) -> str:
-        return self.kind.value
+    def stats(self) -> Stats:
+        return Stats(self.malicious, self.suspicious, self.harmless, self.undetected)
+
+    @property
+    def hits(self) -> str:
+        """Like VirusTotal's own "x/y": engines calling it malicious, out of all that answered."""
+        return f"{self.malicious}/{sum(self.stats)}"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -113,33 +114,18 @@ class ScanResult:
             "threat_level": self.threat_level,
             "status": self.status,
             "message": self.message,
+            "reason": self.reason,
             "was_cached": self.was_cached,
             "was_uploaded": self.was_uploaded,
+            "details": dict(self.details),
         }
-
-
-@dataclass(frozen=True)
-class UploadTarget:
-    file_path: str
-    file_hash: str
 
 
 @dataclass(frozen=True)
 class ScannerConfig:
     requests_per_minute: int = DEFAULT_REQUESTS_PER_MINUTE
-    max_workers: int | None = None
+    max_workers: int | None = None  # None: match requests_per_minute
     upload_timeout_minutes: int = DEFAULT_UPLOAD_TIMEOUT_MINUTES
+    # Upload unknown files / submit unknown URLs for analysis instead of reporting "Undetected".
     upload_undetected: bool = False
-    upload_filter: Callable[[str], bool] | None = field(default=None, hash=False, compare=False)
-    cache_expiry_days: int = 7
-    cache_max_rows: int = 10000
-    memory_cache_max_entries: int = 512
-
-
-# ---------------------------------------------------------------------------
-# Internal
-# ---------------------------------------------------------------------------
-
-class CacheEntry(NamedTuple):
-    stats: tuple[int, int, int, int]
-    is_not_found: bool
+    upload_filter: Callable[[str], bool] | None = field(default=None, compare=False)

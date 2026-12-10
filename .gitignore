@@ -29,3 +29,4 @@ htmlcov/
 
 # Cache files
 .cache/
+.pytest-tmp/

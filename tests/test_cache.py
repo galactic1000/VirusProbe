@@ -1,232 +1,190 @@
-from __future__ import annotations
-
 import sqlite3
-import threading
 import time
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import pytest
 
 from common.cache import ScanCache
-from common.models import CacheEntry
+from common.models import Stats
+
+STATS = Stats(5, 1, 50, 10)
 
 
-def _row_count(db_path: Path) -> int:
-    with sqlite3.connect(str(db_path)) as conn:
-        cur = conn.cursor()
-        cur.execute("SELECT COUNT(*) FROM scans")
-        return int(cur.fetchone()[0])
+@pytest.fixture
+def make_cache(tmp_path):
+    caches = []
+
+    def _make(**kwargs) -> ScanCache:
+        cache = ScanCache(tmp_path / "vt_cache.db", **kwargs)
+        cache.open()
+        caches.append(cache)
+        return cache
+
+    yield _make
+    for cache in caches:
+        cache.close()
 
 
-def test_roundtrip(cache_factory) -> None:
-    cache = cache_factory()
-    cache.save("a" * 64, (1, 2, 3, 4))
-    result = cache.get("a" * 64)
-    assert result == (1, 2, 3, 4)
+@pytest.fixture
+def clock(monkeypatch):
+    """Controllable time.time() for expiry tests."""
+    now = [1_000_000.0]
+    monkeypatch.setattr("common.cache.time.time", lambda: now[0])
+    return now
 
 
-def test_stale_row_deleted_on_read(cache_factory) -> None:
-    cache = cache_factory()
-    file_hash = "b" * 64
-    cache.save(file_hash, (0, 0, 0, 0))
-    conn = cache._get_conn()  # noqa: SLF001
-    conn.execute("UPDATE scans SET timestamp = 0 WHERE hash = ?", (bytes.fromhex(file_hash),))
+def test_roundtrip(make_cache) -> None:
+    cache = make_cache()
+    cache.put("file:abc", STATS, {"threat_label": "trojan"})
+    entry = cache.get("file:abc")
+    assert entry.stats == STATS
+    assert entry.details == {"threat_label": "trojan"}
+
+
+def test_missing_key(make_cache) -> None:
+    assert make_cache().get("file:nope") is None
+
+
+def test_not_found_roundtrip(make_cache) -> None:
+    cache = make_cache()
+    cache.put("domain:example.com", None)
+    entry = cache.get("domain:example.com")
+    assert entry.stats is None and entry.details == {}
+
+
+def test_put_overwrites(make_cache) -> None:
+    cache = make_cache()
+    cache.put("file:abc", None)
+    cache.put("file:abc", STATS)
+    assert cache.get("file:abc").stats == STATS
+
+
+def test_persists_across_instances(make_cache) -> None:
+    make_cache().put("ip:1.2.3.4", STATS)
+    assert make_cache().get("ip:1.2.3.4").stats == STATS
+
+
+def test_found_entries_expire(make_cache, clock) -> None:
+    cache = make_cache(found_ttl=100)
+    cache.put("file:abc", STATS)
+    clock[0] += 99
+    assert cache.get("file:abc") is not None
+    clock[0] += 2
+    assert cache.get("file:abc") is None
+
+
+def test_not_found_entries_expire_sooner(make_cache, clock) -> None:
+    cache = make_cache(found_ttl=1000, not_found_ttl=10)
+    cache.put("file:found", STATS)
+    cache.put("file:missing", None)
+    clock[0] += 11
+    assert cache.get("file:found") is not None
+    assert cache.get("file:missing") is None
+
+
+def test_open_prunes_expired_rows(make_cache, clock, tmp_path) -> None:
+    make_cache(found_ttl=10).put("file:old", STATS)
+    clock[0] += 11
+    make_cache(found_ttl=10)
+    with closing(sqlite3.connect(tmp_path / "vt_cache.db")) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM lookups").fetchone()[0] == 0
+
+
+def test_row_cap_keeps_newest(make_cache, clock, tmp_path) -> None:
+    cache = make_cache(max_rows=3)
+    for i in range(5):
+        clock[0] += 1
+        cache.put(f"file:{i}", STATS)
+    make_cache(max_rows=3)  # pruning happens on open and every 50 writes
+    assert [cache.get(f"file:{i}") is not None for i in range(5)] == [False, False, True, True, True]
+
+
+def test_delete(make_cache) -> None:
+    cache = make_cache()
+    cache.put("file:a", STATS)
+    cache.put("file:b", STATS)
+    cache.delete("file:a")
+    cache.delete("file:missing")  # nothing to delete is fine
+    assert cache.get("file:a") is None and cache.get("file:b") is not None
+
+
+def test_clear(make_cache) -> None:
+    cache = make_cache()
+    cache.put("file:a", STATS)
+    cache.put("file:b", None)
+    assert cache.clear() == 2
+    assert cache.get("file:a") is None
+
+
+def test_replaces_old_schema(tmp_path) -> None:
+    conn = sqlite3.connect(tmp_path / "vt_cache.db")
+    conn.execute("CREATE TABLE scans (hash BLOB PRIMARY KEY, stats BLOB)")
     conn.commit()
-    cache._memory.clear()  # noqa: SLF001
-
-    assert cache.get(file_hash) is None
-
-    cur = conn.cursor()
-    cur.execute("SELECT COUNT(*) FROM scans WHERE hash = ?", (bytes.fromhex(file_hash),))
-    assert int(cur.fetchone()[0]) == 0
-
-
-def test_row_cap_enforced_on_save(cache_factory, tmp_path) -> None:
-    cache = cache_factory(cache_max_rows=2)
-    cache.save("0" * 64, (0, 0, 0, 0))
-    cache.save("1" * 64, (1, 0, 0, 0))
-    cache.save("2" * 64, (2, 0, 0, 0))
-    assert _row_count(tmp_path / "vt_cache.db") == 2
-
-
-def test_init_prunes_expired(tmp_path) -> None:
-    db = tmp_path / "vt_cache.db"
-    cache = ScanCache(cache_db=db)
-    cache.init()
-    file_hash = "c" * 64
-    cache.save(file_hash, (0, 0, 0, 0))
-    conn = cache._get_conn()  # noqa: SLF001
-    conn.execute("UPDATE scans SET timestamp = 0 WHERE hash = ?", (bytes.fromhex(file_hash),))
-    conn.commit()
+    conn.close()
+    cache = ScanCache(tmp_path / "vt_cache.db")
+    cache.open()
+    cache.put("file:abc", STATS)
+    assert cache.get("file:abc").stats == STATS
     cache.close()
 
-    cache2 = ScanCache(cache_db=db)
-    cache2.init()
-    assert _row_count(db) == 0
-    cache2.close()
+
+def test_use_before_open_is_an_error(tmp_path) -> None:
+    with pytest.raises(RuntimeError, match="open"):
+        ScanCache(tmp_path / "db").get("file:abc")
 
 
-def test_init_enforces_row_cap(tmp_path) -> None:
-    db = tmp_path / "vt_cache.db"
-    cache = ScanCache(cache_db=db, cache_max_rows=5)
-    cache.init()
-    for index in range(5):
-        cache.save(f"{index:064x}", (index, 0, 0, 0))
-    cache.close()
-
-    with sqlite3.connect(str(db)) as conn:
-        conn.execute(
-            "INSERT INTO scans (hash, stats, timestamp) VALUES (?, ?, ?)",
-            (bytes.fromhex("f" * 64), sqlite3.Binary(b"\x00" * 16), int(time.time())),
-        )
-        conn.commit()
-
-    cache2 = ScanCache(cache_db=db, cache_max_rows=5)
-    cache2.init()
-    assert _row_count(db) == 5
-    cache2.close()
+def test_a_corrupt_cache_file_is_rebuilt(tmp_path) -> None:
+    path = tmp_path / "vt_cache.db"
+    path.write_bytes(b"not a database" * 100)
+    cache = ScanCache(path)
+    cache.open()
+    try:
+        cache.put("file:abc", Stats(1, 0, 0, 0))
+        assert cache.get("file:abc").stats == Stats(1, 0, 0, 0)
+    finally:
+        cache.close()
 
 
-def test_memory_lru_eviction(cache_factory) -> None:
-    cache = cache_factory(memory_cache_max_entries=2)
-    cache.save("1" * 64, (1, 0, 0, 0))
-    cache.save("2" * 64, (2, 0, 0, 0))
-    cache.save("3" * 64, (3, 0, 0, 0))
-    memory_keys = list(cache._memory.keys())  # noqa: SLF001
-    assert len(memory_keys) == 2
-    assert "1" * 64 not in memory_keys
+def test_threads_see_each_others_writes(make_cache) -> None:
+    cache = make_cache()
+    with ThreadPoolExecutor(1) as writer, ThreadPoolExecutor(1) as reader:
+        writer.submit(cache.put, "file:abc", STATS).result()
+        assert reader.submit(cache.get, "file:abc").result().stats == STATS
 
 
-def test_memory_entry_expires(cache_factory) -> None:
-    cache = cache_factory(cache_expiry_days=1)
-    file_hash = "d" * 64
-    cache.save(file_hash, (4, 3, 2, 1))
-    conn = cache._get_conn()  # noqa: SLF001
-    conn.execute("UPDATE scans SET timestamp = 0 WHERE hash = ?", (bytes.fromhex(file_hash),))
-    conn.commit()
-    cache._memory[file_hash] = ((4, 3, 2, 1), 0, ScanCache._RESULT_TYPE_STATS)  # noqa: SLF001
-
-    assert cache.get(file_hash) is None
-    assert file_hash not in cache._memory  # noqa: SLF001
+def test_many_threads_write_at_once(make_cache) -> None:
+    cache = make_cache()
+    keys = [f"file:{i}" for i in range(400)]
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda key: cache.put(key, STATS), keys))  # .map re-raises any error
+        found = list(pool.map(cache.get, keys))
+    assert all(entry is not None and entry.stats == STATS for entry in found)
 
 
-def test_not_found_roundtrip(cache_factory) -> None:
-    cache = cache_factory()
-    file_hash = "9" * 64
-    cache.save_not_found(file_hash)
-    entry = cache.get_entry(file_hash)
-    assert entry == CacheEntry(stats=(0, 0, 0, 0), is_not_found=True)
-
-    conn = cache._get_conn()  # noqa: SLF001
-    conn.execute("UPDATE scans SET timestamp = 0 WHERE hash = ?", (bytes.fromhex(file_hash),))
-    conn.commit()
-    cache._memory.clear()  # noqa: SLF001
-
-    assert cache.get_entry(file_hash) is None
+def test_a_read_does_not_wait_for_a_write_in_progress(make_cache, tmp_path) -> None:
+    cache = make_cache()
+    cache.put("file:abc", STATS)
+    with closing(sqlite3.connect(tmp_path / "vt_cache.db")) as other:
+        other.execute("BEGIN IMMEDIATE")  # another connection is part-way through a write
+        other.execute("DELETE FROM lookups")
+        started = time.monotonic()
+        assert cache.get("file:abc").stats == STATS  # the last committed state, at once
+        assert time.monotonic() - started < 1  # rather than waiting out the busy timeout
+        other.rollback()
 
 
-def test_save_skips_memory_on_commit_failure(mocker, tmp_path) -> None:
-    class _FakeCursor:
-        rowcount = 1
-
-        def execute(self, _sql, _params=None) -> None:
-            return None
-
-        def fetchone(self):
-            return None
-
-    class _FakeConnection:
-        def __init__(self) -> None:
-            self._cursor = _FakeCursor()
-            self.rollback_called = False
-
-        def cursor(self) -> _FakeCursor:
-            return self._cursor
-
-        def commit(self) -> None:
-            raise sqlite3.OperationalError("commit failed")
-
-        def rollback(self) -> None:
-            self.rollback_called = True
-
-    cache = ScanCache(cache_db=tmp_path / "vt_cache.db")
-    fake_conn = _FakeConnection()
-    cache._row_count = 4  # noqa: SLF001
-    cache._writes_since_trim = 7  # noqa: SLF001
-    mocker.patch.object(cache, "_get_conn", return_value=fake_conn)
-
-    with pytest.raises(sqlite3.OperationalError, match="commit failed"):
-        cache.save("e" * 64, (1, 2, 3, 4))
-
-    assert fake_conn.rollback_called is True
-    assert cache._row_count == 4  # noqa: SLF001
-    assert cache._writes_since_trim == 7  # noqa: SLF001
-    assert "e" * 64 not in cache._memory  # noqa: SLF001
-
-
-def test_get_restores_row_count_on_commit_failure(mocker, tmp_path) -> None:
-    class _FakeCursor:
-        def __init__(self) -> None:
-            self.rowcount = 0
-
-        def execute(self, sql, _params=None):
-            if sql.startswith("SELECT stats, timestamp"):
-                self.rowcount = 0
-            elif sql.startswith("DELETE FROM scans WHERE hash"):
-                self.rowcount = 1
-            return None
-
-        def fetchone(self):
-            return (sqlite3.Binary(b"\x00" * 16), 0, ScanCache._RESULT_TYPE_STATS)
-
-    class _FakeConnection:
-        def __init__(self) -> None:
-            self._cursor = _FakeCursor()
-            self.rollback_called = False
-
-        def cursor(self) -> _FakeCursor:
-            return self._cursor
-
-        def commit(self) -> None:
-            raise sqlite3.OperationalError("commit failed")
-
-        def rollback(self) -> None:
-            self.rollback_called = True
-
-    cache = ScanCache(cache_db=tmp_path / "vt_cache.db")
-    fake_conn = _FakeConnection()
-    cache._row_count = 9  # noqa: SLF001
-    mocker.patch.object(cache, "_get_conn", return_value=fake_conn)
-
-    with pytest.raises(sqlite3.OperationalError, match="commit failed"):
-        cache.get("f" * 64)
-
-    assert fake_conn.rollback_called is True
-    assert cache._row_count == 9  # noqa: SLF001
-
-
-def test_close_drains_executor(service_factory) -> None:
-    service = service_factory()
-    started = threading.Event()
-    release = threading.Event()
-    original_get = service._cache.get  # noqa: SLF001
-    call_count = {"value": 0}
-
-    def _blocking_get(file_hash: str):
-        call_count["value"] += 1
-        started.set()
-        if call_count["value"] == 1:
-            release.wait(timeout=1.0)
-        return original_get(file_hash)
-
-    service._cache.get = _blocking_get  # type: ignore[method-assign]  # noqa: SLF001
-    future = service._cache_executor.submit(service._cache.get, "a" * 64)  # noqa: SLF001
-    assert started.wait(timeout=1.0) is True
-    service._cache_executor.submit(service._cache.get, "a" * 64)  # noqa: SLF001
-    release.set()
-    future.result(timeout=1.0)
-
-    service.close()
-
-    assert service._cache._conn is None  # noqa: SLF001
-    assert call_count["value"] == 2
+def test_close_reaches_every_threads_connection(make_cache) -> None:
+    cache = make_cache()
+    with ThreadPoolExecutor(1) as worker:  # one thread, reused, like the scanner's helper threads
+        worker.submit(cache.put, "file:abc", STATS).result()
+        connections = list(cache._connections)
+        assert len(connections) == 2  # open()'s and the worker's
+        cache.close()
+        for conn in connections:
+            with pytest.raises(sqlite3.ProgrammingError):
+                conn.execute("SELECT 1")
+        with pytest.raises(RuntimeError, match="open"):
+            worker.submit(cache.get, "file:abc").result()
+        cache.open()  # the worker makes a fresh connection rather than reusing its closed one
+        assert worker.submit(cache.get, "file:abc").result().stats == STATS

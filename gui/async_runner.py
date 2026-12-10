@@ -1,6 +1,4 @@
-"""Background asyncio runner."""
-
-from __future__ import annotations
+"""Runs coroutines on an event loop in a background thread, so the Tk thread never blocks."""
 
 import asyncio
 import concurrent.futures
@@ -18,19 +16,12 @@ class BackgroundAsyncRunner:
         self._ready.wait()
 
     def _run(self) -> None:
-        loop = asyncio.new_event_loop()
-        self._loop = loop
-        asyncio.set_event_loop(loop)
-        self._ready.set()
-        try:
-            loop.run_forever()
-        finally:
-            pending = asyncio.all_tasks(loop)
-            for task in pending:
-                task.cancel()
-            if pending:
-                loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
-            loop.close()
+        # On exit, Runner cancels leftover tasks and shuts down async generators and the
+        # default executor (used by asyncio.to_thread) before closing the loop.
+        with asyncio.Runner() as runner:
+            self._loop = runner.get_loop()
+            self._ready.set()
+            self._loop.run_forever()
 
     def submit(self, coro: Coroutine[Any, Any, Any]) -> concurrent.futures.Future[Any]:
         if self._loop is None:

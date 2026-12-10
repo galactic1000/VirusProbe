@@ -1,215 +1,168 @@
-"""Terminal display helpers for the VirusProbe CLI."""
+"""Terminal output for the VirusProbe CLI: one compact block per item, verdict first.
 
-from __future__ import annotations
+    [2/4] IP      1.1.1.1  (cached)
+          Clean   1/92  Only 1 of 92 engines flags it as malicious; ...
+                  Network owner: Cloudflare, Inc. · Network: 1.1.1.0/24
+"""
 
+import re
 import shutil
+import textwrap
 
 from colorama import Fore, Style
 
-from common import (
-    ResultStatus,
-    ScanResult,
-    ScanTargetKind,
-    ThreatLevel,
-    build_summary,
-    format_hash,
-)
+from common import ResultStatus, ScanResult, ScanTargetKind, ThreatLevel, build_summary, detail_label
+from common.targets import hash_type, normalize_hash
 
 TOOL_NAME = "VirusProbe"
-TOOL_VERSION = "1.0.0"
-TOOL_TAGLINE = "Malware Scanner Powered by VirusTotal"
-BANNER_BORDER_CHAR = "#"
-HEADER_BORDER_CHAR = "="
-SUBSECTION_BORDER_CHAR = "-"
+TOOL_VERSION = "1.1.0"
 
-
-def _default_separator_width() -> int:
-    width = shutil.get_terminal_size(fallback=(95, 24)).columns
-    return max(80, min(110, width))
-
-
-SEPARATOR_WIDTH = _default_separator_width()
+_COLOR = {
+    ThreatLevel.MALICIOUS: Fore.RED,
+    ThreatLevel.SUSPICIOUS: Fore.YELLOW,
+    ThreatLevel.CLEAN: Fore.GREEN,
+    ThreatLevel.UNDETECTED: Fore.CYAN,
+    ThreatLevel.ERROR: Fore.RED,
+    ThreatLevel.CANCELLED: Fore.MAGENTA,
+}
+# Order of the "needs attention" list under the summary. Cancelled items aren't listed: after
+# Ctrl+C on a big folder that would be every file not reached; the counts line has their number.
+_ATTENTION = (ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.UNDETECTED, ThreatLevel.ERROR)
+# Control characters (escape sequences could move the cursor and overwrite a verdict) and
+# bidi overrides (which can show "exe.txt" as "txt.exe"). Page titles and names come from outside.
+_UNSAFE_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_INDENT = " " * 6  # lines under an item start below its kind
+_VERDICT_WIDTH = max(map(len, ThreatLevel))
+_DETAIL_INDENT = _INDENT + " " * (_VERDICT_WIDTH + 2)
 
 
 def format_colored(text: str, color: str) -> str:
     return f"{color}{text}{Style.RESET_ALL}"
 
 
-def _line(char: str) -> str:
-    return char * SEPARATOR_WIDTH
+def _safe(text: object) -> str:
+    return _UNSAFE_CHARS.sub("?", str(text))
 
 
-def _hash_frame_line() -> str:
-    return "##" + (BANNER_BORDER_CHAR * max(SEPARATOR_WIDTH - 2, 0))
+def _dim(text: str) -> str:
+    return format_colored(text, Style.DIM)
 
 
-def _center_text(text: str, width: int) -> str:
-    if len(text) >= width:
-        return text
-    left = (width - len(text)) // 2
-    right = width - len(text) - left
-    return (" " * left) + text + (" " * right)
+def _width() -> int:
+    return max(60, min(120, shutil.get_terminal_size((100, 24)).columns))
 
 
-def print_header(title: str, color: str = Fore.CYAN) -> None:
-    print("\n" + _line(HEADER_BORDER_CHAR))
-    print(format_colored(title, color))
-    print(_line(HEADER_BORDER_CHAR))
+def _wrap(text: str, indent: str, *, highlight: str = "", color: str = "") -> str:
+    """Wrap plain text to the terminal (continuation lines start at `indent`), then colour the
+    first occurrence of `highlight`. Colouring after wrapping keeps escape codes out of the widths."""
+    wrapped = textwrap.fill(
+        text, _width() - 1, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False
+    )
+    return wrapped.replace(highlight, format_colored(highlight, color), 1) if highlight else wrapped
 
 
-def print_subsection(title: str, color: str = Fore.CYAN, leading_newline: bool = True) -> None:
-    if leading_newline:
-        print()
-    print(_line(SUBSECTION_BORDER_CHAR))
-    print(format_colored(title, color))
-    print(_line(SUBSECTION_BORDER_CHAR))
+def _join_lines(parts: list[str], indent: str, separator: str = " · ") -> str:
+    """Join parts on as few lines as fit, breaking only between parts (a part longer than a
+    line gets one to itself)."""
+    lines, line = [], ""
+    for part in parts:
+        if line and len(indent + line + separator + part) >= _width():
+            lines.append(line)
+            line = part
+        else:
+            line = f"{line}{separator}{part}" if line else part
+    lines.append(line)
+    return "\n".join(indent + text for text in lines)
 
 
-def print_input_warnings(warnings: list[str]) -> None:
-    if not warnings:
-        return
-    print_header("INPUT WARNINGS", Fore.YELLOW)
-    for warning in warnings:
-        print(format_colored(f"  - {warning}", Fore.YELLOW))
+def item_label(result: ScanResult) -> str:
+    if result.kind is ScanTargetKind.HASH:
+        value = result.file_hash or result.item
+        if normalize_hash(value) is not None:  # an invalid entry isn't a "SHA-256"
+            return f"{hash_type(value)} {value}"
+        return _safe(value)
+    return _safe(result.item)
+
+
+def _source(result: ScanResult) -> str:
+    if result.was_uploaded:
+        return "submitted" if result.kind is ScanTargetKind.URL else "uploaded"
+    return "cached" if result.was_cached else ""
 
 
 def print_banner() -> None:
-    inner_width = max(SEPARATOR_WIDTH - 4, 0)
-    title = _center_text(f"{TOOL_NAME} v{TOOL_VERSION}", inner_width)
-    tagline = _center_text(f"[ {TOOL_TAGLINE} ]", inner_width)
+    print(format_colored(f"{TOOL_NAME} {TOOL_VERSION}", Style.BRIGHT + Fore.CYAN) + _dim(" · VirusTotal scanner"))
     print()
-    print(_hash_frame_line())
-    print(format_colored(f"##{title}##", Fore.CYAN))
-    print(format_colored(f"##{tagline}##", Fore.WHITE))
-    print(_hash_frame_line())
 
 
-def _verdict_color(threat_level: ThreatLevel) -> str:
-    match threat_level:
-        case ThreatLevel.CANCELLED:
-            return Fore.MAGENTA
-        case ThreatLevel.MALICIOUS:
-            return Fore.RED
-        case ThreatLevel.SUSPICIOUS:
-            return Fore.YELLOW
-        case ThreatLevel.UNDETECTED:
-            return Fore.CYAN
-        case _:
-            return Fore.GREEN
-
-
-def _item_label(result: ScanResult) -> str:
-    item = result.item
-    if result.kind is ScanTargetKind.FILE:
-        return f"File path: {item}"
-    elif result.kind is ScanTargetKind.HASH:
-        return format_hash(result.file_hash) if result.file_hash else item
-    return item
+def print_input_warnings(warnings: list[str]) -> None:
+    for warning in warnings:
+        print(format_colored(f"! {warning}", Fore.YELLOW))
+    if warnings:
+        print()
 
 
 def print_result(result: ScanResult, index: int | None = None, total: int | None = None) -> None:
-    scan_type = "HASH SCAN" if result.kind is ScanTargetKind.HASH else "FILE SCAN"
-    if index is not None and total is not None:
-        print_header(f"ITEM {index}/{total} - {scan_type}", Fore.BLUE)
-    elif index is not None:
-        print_header(f"ITEM {index} - {scan_type}", Fore.BLUE)
-    else:
-        print_header(scan_type, Fore.BLUE)
-    if result.kind is ScanTargetKind.FILE:
-        print(f"File path: {result.item}")
-        if result.file_hash:
-            print(format_hash(result.file_hash))
-    else:
-        print(format_hash(result.file_hash))
+    counter = "" if index is None else f"[{index}/{total}]" if total else f"[{index}]"
+    source = _source(result)
+    print(
+        f"{counter:<{len(_INDENT) - 1}} {result.kind.label:<7} {item_label(result)}"
+        + (_dim(f"  ({source})") if source else "")
+    )
 
+    level = result.threat_level
     match result.status:
+        case ResultStatus.OK:
+            explanation = f"{result.hits}  {result.reason}" if result.reason else result.hits
         case ResultStatus.UNDETECTED:
-            if result.was_cached:
-                print("\n" + format_colored(result.message or "Using cached result", Fore.CYAN))
-                print()
-            else:
-                print()
-            print(format_colored("Undetected: No VirusTotal record found", Fore.YELLOW))
-            return
-        case ResultStatus.CANCELLED:
-            print("\n" + format_colored("Cancelled by user", Fore.MAGENTA))
-            return
-        case ResultStatus.ERROR:
-            print("\n" + format_colored(f"Error: {result.message or 'Unexpected error'}", Fore.RED))
-            return
+            explanation = "No VirusTotal record found"
+        case _:
+            explanation = _safe(result.message or "Unexpected error")
+    # Highlight the bare word: a wrap straight after the verdict would drop its padding.
+    line = f"{_INDENT}{level:<{_VERDICT_WIDTH}}  {explanation}"
+    print(_wrap(line, _DETAIL_INDENT, highlight=str(level), color=Style.BRIGHT + _COLOR[level]))
 
-    if result.was_uploaded:
-        msg_color = Fore.MAGENTA
-    elif result.was_cached:
-        msg_color = Fore.CYAN
-    else:
-        msg_color = Fore.BLUE
-    print("\n" + format_colored(result.message, msg_color))
-    detection_total = result.malicious + result.suspicious + result.harmless + result.undetected
-    print_subsection("DETECTION RESULTS", Fore.WHITE)
-    print(f"   Malicious:  {format_colored(str(result.malicious), Fore.RED)}")
-    print(f"   Suspicious: {format_colored(str(result.suspicious), Fore.YELLOW)}")
-    print(f"   Harmless:   {format_colored(str(result.harmless), Fore.GREEN)}")
-    print(f"   Undetected: {result.undetected}")
-    print(f"   Total:      {detection_total}")
-    threat = result.threat_level
-    print(f"\nVerdict: {format_colored(threat, _verdict_color(threat))}")
+    details = dict(result.details)
+    if result.kind is ScanTargetKind.FILE and result.file_hash:
+        details = {"sha256": result.file_hash, **details}
+    if details:
+        lines = [f"{detail_label(key)}: {_safe(value)}" for key, value in details.items()]
+        print(_dim(_join_lines(lines, _DETAIL_INDENT)))
+    print()
 
 
 def print_scan_summary(results: list[ScanResult]) -> None:
     if not results:
         return
     summary = build_summary(results)
-    buckets: dict[ThreatLevel, list[ScanResult]] = {ThreatLevel.ERROR: [], ThreatLevel.CANCELLED: [], ThreatLevel.UNDETECTED: [], ThreatLevel.SUSPICIOUS: [], ThreatLevel.MALICIOUS: []}
-    for r in results:
-        if r.threat_level in buckets:
-            buckets[r.threat_level].append(r)
-    error_items = buckets[ThreatLevel.ERROR]
-    cancelled_items = buckets[ThreatLevel.CANCELLED]
-    undetected_items = buckets[ThreatLevel.UNDETECTED]
-    suspicious_items = buckets[ThreatLevel.SUSPICIOUS]
-    malicious_items = buckets[ThreatLevel.MALICIOUS]
-
-    print()
-    print(_line(HEADER_BORDER_CHAR))
-    print(format_colored("FINAL SCAN SUMMARY", Fore.CYAN))
-    print(_line(HEADER_BORDER_CHAR))
-    parts = [
-        f"Total: {summary['total']}",
-        format_colored(f"Malicious: {summary['malicious']}", Fore.RED),
-        format_colored(f"Suspicious: {summary['suspicious']}", Fore.YELLOW),
-        format_colored(f"Clean: {summary['clean']}", Fore.GREEN),
-        format_colored(f"Undetected: {summary['undetected']}", Fore.CYAN),
+    counts = [
+        (summary["malicious"], "malicious", Fore.RED),
+        (summary["suspicious"], "suspicious", Fore.YELLOW),
+        (summary["clean"], "clean", Fore.GREEN),
+        (summary["undetected"], "undetected", Fore.CYAN),
     ]
-    if summary["cancelled"]:
-        parts.append(format_colored(f"Cancelled: {summary['cancelled']}", Fore.MAGENTA))
     if summary["errors"]:
-        parts.append(format_colored(f"Errors: {summary['errors']}", Fore.RED))
-    print(" | ".join(parts))
-    if malicious_items or suspicious_items or undetected_items or cancelled_items or error_items:
-        print()
+        counts.append((summary["errors"], "failed", Fore.RED))
+    if summary["cancelled"]:
+        counts.append((summary["cancelled"], "cancelled", Fore.MAGENTA))
+    total = summary["total"]
+    parts = [format_colored(f"{total} item{'' if total == 1 else 's'}", Style.BRIGHT)]
+    parts += [
+        format_colored(f"{count} {label}", color) if count else _dim(f"0 {label}") for count, label, color in counts
+    ]
+    print(" · ".join(parts))
 
-    if malicious_items:
-        print_subsection("MALICIOUS ITEMS", Fore.RED, leading_newline=False)
-        for item in malicious_items:
-            print(f"  - {_item_label(item)} ({item.malicious} detections)")
-    if suspicious_items:
-        print_subsection("SUSPICIOUS ITEMS", Fore.YELLOW, leading_newline=False)
-        for item in suspicious_items:
-            detections = item.malicious + item.suspicious
-            print(f"  - {_item_label(item)} ({detections} detections)")
-    if undetected_items:
-        print_subsection("UNDETECTED ITEMS", Fore.CYAN, leading_newline=False)
-        for item in undetected_items:
-            print(f"  - {_item_label(item)} (No VirusTotal record found)")
-    if cancelled_items:
-        print_subsection("CANCELLED ITEMS", Fore.MAGENTA, leading_newline=False)
-        for item in cancelled_items:
-            print(f"  - {_item_label(item)}")
-    if error_items:
-        print_subsection("ERRORS", Fore.RED, leading_newline=False)
-        for item in error_items:
-            print(f"  - {_item_label(item)} ({item.message or 'Unexpected error'})")
-
-    print()
-    print(HEADER_BORDER_CHAR * SEPARATOR_WIDTH + "\n")
+    flagged = sorted(
+        (r for r in results if r.threat_level in _ATTENTION), key=lambda r: _ATTENTION.index(r.threat_level)
+    )
+    for result in flagged:
+        level = result.threat_level
+        note = result.hits if result.status is ResultStatus.OK else _safe(result.message)
+        print(
+            _wrap(
+                f"  {level:<{_VERDICT_WIDTH}}  {result.kind.label} {item_label(result)}  {note}",
+                " " * (_VERDICT_WIDTH + 4),
+                highlight=str(level),
+                color=_COLOR[level],
+            )
+        )

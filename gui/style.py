@@ -1,133 +1,103 @@
-"""Theme and dark-mode helpers for the GUI."""
-
-from __future__ import annotations
+"""Light and dark themes, including following the system setting."""
 
 import re
 import subprocess
+import sys
 import tkinter as tk
 
 from ttkbootstrap import Style
 
-from .os_detect import IS_WINDOWS, IS_MACOS, IS_LINUX
+from common import THEME_DARK, THEME_LIGHT
 
-if IS_WINDOWS:
-    import ctypes
-    import winreg
-
-
-_LIGHT_THEME = "flatly"
-_DARK_THEME = "darkly"
+LIGHT_THEME = "flatly"
+DARK_THEME = "darkly"
 _DWMWA_USE_IMMERSIVE_DARK_MODE = 20
-_LINUX_COLOR_SCHEME_RE = re.compile(r"uint32\s+(\d+)")
+_DWMWA_WINDOW_CORNER_PREFERENCE = 33
+_DWMWCP_ROUNDSMALL = 3  # the radius Windows 11 gives its own menus
+_GNOME_COLOR_SCHEME = re.compile(r"uint32\s+(\d+)")
 
 
 def theme_name(theme_mode: str) -> str:
-    mode = (theme_mode or "auto").strip().lower()
-    if mode == "dark":
-        return _DARK_THEME
-    elif mode == "light":
-        return _LIGHT_THEME
-    return _DARK_THEME if _system_prefers_dark_mode() else _LIGHT_THEME
+    if theme_mode == THEME_DARK:
+        return DARK_THEME
+    if theme_mode == THEME_LIGHT:
+        return LIGHT_THEME
+    return DARK_THEME if system_prefers_dark() else LIGHT_THEME
 
 
-def apply_theme(root: tk.Tk, theme_mode: str = "auto") -> None:
-    dark_mode = _apply_bootstrap_theme(theme_mode)
-    _apply_windows_titlebar_mode(root, dark_mode)
+def apply_theme(root: tk.Misc, theme_mode: str) -> None:
+    Style.get_instance().theme_use(theme_name(theme_mode))
+    apply_titlebar_theme(root)
 
 
-def apply_titlebar_theme(widget: tk.Misc) -> None:
-    style = Style.get_instance()
-    if style is None:
+def apply_titlebar_theme(window: tk.Misc) -> None:
+    """Windows draws title bars itself; tell it to match the app's theme."""
+    if sys.platform != "win32":
         return
-    theme = getattr(style, "theme", None)
-    dark_mode = getattr(theme, "name", "") == _DARK_THEME
-    _apply_windows_titlebar_mode(widget, dark_mode)
+    import ctypes
+
+    style = Style.get_instance()
+    dark = style is not None and style.theme.type == "dark"
+    window.update_idletasks()
+    hwnd = ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
+    value = ctypes.c_int(int(dark))
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(
+        ctypes.c_void_p(hwnd), _DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(value), ctypes.sizeof(value)
+    )
 
 
-def _apply_bootstrap_theme(theme_mode: str) -> bool:
-    theme = theme_name(theme_mode)
-    try:
-        Style.get_instance().theme_use(theme) # type: ignore[union-attr]
-    except Exception:
-        return False
-    return theme == _DARK_THEME
+def round_corners(window: tk.Misc) -> None:
+    """Small rounded corners, like Windows 11's own menus; older Windows ignores it."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    window.update_idletasks()
+    hwnd = ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
+    value = ctypes.c_int(_DWMWCP_ROUNDSMALL)
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(
+        ctypes.c_void_p(hwnd), _DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(value), ctypes.sizeof(value)
+    )
 
 
-def _system_prefers_dark_mode() -> bool:
-    if IS_WINDOWS:
-        return _windows_prefers_dark_mode()
-    elif IS_MACOS:
-        return _macos_prefers_dark_mode()
-    elif IS_LINUX:
-        return _linux_prefers_dark_mode()
+def system_prefers_dark() -> bool:
+    if sys.platform == "win32":
+        return _windows_prefers_dark()
+    if sys.platform == "darwin":
+        return _run(["defaults", "read", "-g", "AppleInterfaceStyle"]).strip().lower() == "dark"
+    if sys.platform.startswith("linux"):
+        return _gnome_prefers_dark()
     return False
 
 
-def _windows_prefers_dark_mode() -> bool:
+def _windows_prefers_dark() -> bool:
+    import winreg
+
     try:
-        with winreg.OpenKey( # type: ignore[attr-defined]
-            winreg.HKEY_CURRENT_USER, # type: ignore[attr-defined]
-            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
         ) as key:
-            apps_value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme") # type: ignore[attr-defined]
-            return int(apps_value) == 0
-    except Exception:
+            return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
+    except OSError:
         return False
 
 
-def _macos_prefers_dark_mode() -> bool:
+def _gnome_prefers_dark() -> bool:
+    output = _run([
+        "gdbus", "call", "--session",
+        "--dest", "org.freedesktop.portal.Desktop",
+        "--object-path", "/org/freedesktop/portal/desktop",
+        "--method", "org.freedesktop.portal.Settings.Read",
+        "org.freedesktop.appearance", "color-scheme",
+    ])
+    match = _GNOME_COLOR_SCHEME.search(output)
+    return match is not None and match.group(1) == "1"
+
+
+def _run(command: list[str]) -> str:
+    """Run a command and return its output, or "" if it's missing or fails."""
     try:
-        proc = subprocess.run(
-            ["defaults", "read", "-g", "AppleInterfaceStyle"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        return proc.returncode == 0 and proc.stdout.strip().lower() == "dark"
-    except Exception:
-        return False
-
-
-def _linux_prefers_dark_mode() -> bool:
-    try:
-        proc = subprocess.run(
-            [
-                "gdbus",
-                "call",
-                "--session",
-                "--dest",
-                "org.freedesktop.portal.Desktop",
-                "--object-path",
-                "/org/freedesktop/portal/desktop",
-                "--method",
-                "org.freedesktop.portal.Settings.Read",
-                "org.freedesktop.appearance",
-                "color-scheme",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            return False
-        m = _LINUX_COLOR_SCHEME_RE.search(proc.stdout)
-        if not m:
-            return False
-        return int(m.group(1)) == 1
-    except Exception:
-        return False
-
-
-def _apply_windows_titlebar_mode(root: tk.Misc, dark_mode: bool) -> None:
-    if not IS_WINDOWS:
-        return
-    try:
-        root.update_idletasks()
-        hwnd = root.winfo_id()
-        top_hwnd = ctypes.windll.user32.GetParent(hwnd) or hwnd  # type: ignore[possibly-undefined]
-        value = ctypes.c_int(1 if dark_mode else 0)  # type: ignore[possibly-undefined]
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(  # type: ignore[possibly-undefined]
-            ctypes.c_void_p(top_hwnd), _DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(value), ctypes.sizeof(value)  # type: ignore[possibly-undefined]
-        )
-    except Exception:
-        pass
+        proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return proc.stdout if proc.returncode == 0 else ""

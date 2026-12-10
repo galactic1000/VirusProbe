@@ -1,7 +1,9 @@
 """Shared scanning backend for CLI and GUI."""
 
+from .api_errors import describe_error
 from .cache import CACHE_DB
 from .env import (
+    API_KEY_RULE,
     BASE_DIR,
     THEME_AUTO,
     THEME_DARK,
@@ -24,48 +26,58 @@ from .env import (
     save_upload_mode_to_env,
     save_workers_to_env,
 )
-from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_SCAN_WORKERS, DEFAULT_UPLOAD_TIMEOUT_MINUTES
-from .models import ResultStatus, ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, ThreatLevel, UploadTarget
-from .reporting import build_summary, write_report
-from .service_results import format_hash, is_valid_hash
+from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_SCAN_WORKERS, DEFAULT_UPLOAD_TIMEOUT_MINUTES, default_workers
+from .models import ResultStatus, ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, Stats, ThreatLevel
+from .reporting import REPORT_FORMATS, build_summary, format_for_path, write_report
+from .service_results import detail_label
 from .service import ScannerService
+from .targets import detect, indicator_lines, normalize, refang, unique
 
 __all__ = [
+    "API_KEY_RULE",
     "BASE_DIR",
     "CACHE_DB",
-    "ResultStatus",
-    "ScannerConfig",
-    "ScannerService",
-    "ScanResult",
-    "ScanTarget",
-    "ScanTargetKind",
-    "ThreatLevel",
-    "UploadTarget",
-    "build_summary",
-    "write_report",
-    "format_hash",
-    "is_valid_hash",
-    "get_api_key",
-    "is_valid_api_key",
-    "save_api_key_to_env",
-    "remove_api_key_from_env",
-    "get_requests_per_minute",
-    "save_requests_per_minute_to_env",
-    "get_workers",
-    "save_workers_to_env",
-    "get_upload_timeout_minutes",
-    "save_upload_timeout_minutes_to_env",
-    "get_theme_mode",
-    "save_theme_mode_to_env",
-    "get_upload_mode",
-    "save_upload_mode_to_env",
-    "THEME_AUTO",
-    "THEME_DARK",
-    "THEME_LIGHT",
-    "UPLOAD_NEVER",
-    "UPLOAD_MANUAL",
-    "UPLOAD_AUTO",
     "DEFAULT_REQUESTS_PER_MINUTE",
     "DEFAULT_SCAN_WORKERS",
     "DEFAULT_UPLOAD_TIMEOUT_MINUTES",
+    "REPORT_FORMATS",
+    "THEME_AUTO",
+    "THEME_DARK",
+    "THEME_LIGHT",
+    "UPLOAD_AUTO",
+    "UPLOAD_MANUAL",
+    "UPLOAD_NEVER",
+    "ResultStatus",
+    "ScanResult",
+    "ScanTarget",
+    "ScanTargetKind",
+    "ScannerConfig",
+    "ScannerService",
+    "Stats",
+    "ThreatLevel",
+    "build_summary",
+    "default_workers",
+    "describe_error",
+    "detail_label",
+    "detect",
+    "format_for_path",
+    "get_api_key",
+    "get_requests_per_minute",
+    "get_theme_mode",
+    "get_upload_mode",
+    "get_upload_timeout_minutes",
+    "get_workers",
+    "indicator_lines",
+    "is_valid_api_key",
+    "normalize",
+    "refang",
+    "remove_api_key_from_env",
+    "save_api_key_to_env",
+    "save_requests_per_minute_to_env",
+    "save_theme_mode_to_env",
+    "save_upload_mode_to_env",
+    "save_upload_timeout_minutes_to_env",
+    "save_workers_to_env",
+    "unique",
+    "write_report",
 ]

@@ -1,468 +1,537 @@
-from __future__ import annotations
+"""Controller behaviour of VirusProbeGUI, with a mock view and no window."""
 
-from pathlib import Path
+import concurrent.futures
+import json
+from dataclasses import replace
 
-from common.models import ResultStatus, ScannerConfig, ScanResult, ScanTargetKind
-from gui.app import VirusProbeGUI
-from gui.model import AppModel
-from gui.presenter import AppPresenter
-from gui.style import _DARK_THEME, _LIGHT_THEME, theme_name
-from gui.view import MainWindow
-from gui.workflows import PendingScanEntry, ReportRequest
+import pytest
+import vt
 
+from common import UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
+from common.models import ScanTarget, ScanTargetKind, Stats, ThreatLevel
+from common.service_results import cancelled_result, error_result, found_result, undetected_result
+from gui import app as app_module
+from gui.app import describe_input, skipped_message, summarize
+from gui.model import Settings
+from gui.state import PENDING, SCANNING, SUBMITTING
 
-class _RecorderButton:
-    def __init__(self) -> None:
-        self.calls = []
-
-    def configure(self, **kwargs: object) -> None:
-        self.calls.append(kwargs)
-
-
-class _FakeScanner:
-    def __init__(self) -> None:
-        self.close_called = False
-
-    def close(self) -> None:
-        self.close_called = True
+K = ScanTargetKind
 
 
-class _RecorderView:
-    def __init__(self) -> None:
-        self.controls_enabled = []
-        self.scan_button_states = []
-        self.upload_button_visible = []
-        self.upload_button_enabled = []
-        self.api_status_var = type("Var", (), {"set": lambda self, value: None})()
-        self.upload_indicator_var = type("Var", (), {"set": lambda self, value: None})()
-        self.progress_var = type("Var", (), {"set": lambda self, value: None})()
+@pytest.fixture
+def started(app_stub, mocker):
+    """Make runner.submit close the coroutine it's given and hand back a future the test controls."""
+    future = concurrent.futures.Future()
 
-    def set_controls_enabled(self, enabled: bool) -> None:
-        self.controls_enabled.append(enabled)
+    def submit(coro):
+        coro.close()
+        return future
 
-    def set_scan_button_cancel(self, on_cancel) -> None:
-        self.scan_button_states.append(("cancel", on_cancel))
-
-    def set_scan_button_scan(self, on_scan) -> None:
-        self.scan_button_states.append(("scan", on_scan))
-
-    def set_progress(self, completed: int, total: int) -> None:
-        self.last_progress = (completed, total)
-
-    def show_upload_button(self, visible: bool) -> None:
-        self.upload_button_visible.append(visible)
-
-    def set_upload_button_enabled(self, enabled: bool) -> None:
-        self.upload_button_enabled.append(enabled)
+    app_stub.runner.submit.side_effect = submit
+    return future
 
 
-class _ReportView:
-    def __init__(self) -> None:
-        self.controls_enabled = []
-        self.scan_btn = _RecorderButton()
-        self.report_button = _RecorderButton()
-        self.separator_width = 95
-        self._result_keys = []
-
-    def set_controls_enabled(self, enabled: bool) -> None:
-        self.controls_enabled.append(enabled)
-
-    def result_keys_in_order(self) -> list[tuple[str, str]]:
-        return list(self._result_keys)
+def _add(app, *targets: ScanTarget):
+    return [app.items.add(target) for target in targets]
 
 
-class _ReportModel:
-    def __init__(self, results: list[ScanResult], default_report_dir: str) -> None:
-        self._results = results
-        self.default_report_dir = default_report_dir
-
-    def results_snapshot(self) -> list[ScanResult]:
-        return list(self._results)
-
-    def results_for_keys(self, keys: list[tuple[str, str]]) -> list[ScanResult]:
-        index = {
-            ("hash" if result.kind is ScanTargetKind.HASH else "file", result.file_hash if result.kind is ScanTargetKind.HASH else result.item): result
-            for result in self._results
-        }
-        return [index[key] for key in keys if key in index]
+# -- input box -------------------------------------------------------------------
 
 
-class _ScanModel:
-    def __init__(self, api_key: str) -> None:
-        self.api_key = api_key
-        self.had_invalid_loaded_api_key = False
+@pytest.mark.parametrize("text,expected", [
+    ("", None),
+    ("   ", None),
+    ("a" * 64, "SHA-256 hash"),
+    ("d41d8cd98f00b204e9800998ecf8427e", "MD5 hash"),
+    ("hxxp://evil[.]example[.]com/x", "URL detected"),
+    ("evil.example.com", "Domain detected"),
+    ("10.0.0.1", "IP detected"),
+    ("hello there", "Not recognised"),
+    ("a.example.com\n# note\nb.example.com\n", "2 lines"),
+])
+def test_describe_input(text, expected) -> None:
+    assert describe_input(text) == expected
 
 
-class _UploadModel:
-    def __init__(self, api_key: str) -> None:
-        self.api_key = api_key
-        self.had_invalid_loaded_api_key = False
-
-    def get_file_hash(self, file_path: str) -> str:
-        return f"hash-for-{Path(file_path).name}"
+def test_summarize() -> None:
+    counts = {ThreatLevel.CLEAN: 3, ThreatLevel.MALICIOUS: 1, ThreatLevel.SUSPICIOUS: 0}
+    assert summarize(counts) == "1 malicious, 3 clean"
+    assert summarize({}) == "nothing checked"
 
 
-class _ScanStartView:
-    def __init__(self, entries: list[PendingScanEntry]) -> None:
-        self._entries = entries
-        self.progress_calls = []
-        self.status_updates = []
-        self.report_button = _RecorderButton()
-
-    def item_count(self) -> int:
-        return len(self._entries)
-
-    def collect_pending_entries(self) -> list[PendingScanEntry]:
-        return list(self._entries)
-
-    def set_progress(self, completed: int, total: int) -> None:
-        self.progress_calls.append((completed, total))
-
-    def set_row_status(self, iid: str, status: str) -> None:
-        self.status_updates.append((iid, status))
+def test_add_text_adds_recognised_lines(app_stub) -> None:
+    rejected = app_stub.add_text("# feed\nevil[.]example[.]com\n8.8.8.8\nnonsense here\n8.8.8.8\n")
+    assert rejected == ["nonsense here"]
+    assert [row.target for row in app_stub.items] == [
+        ScanTarget(K.DOMAIN, "evil.example.com"),
+        ScanTarget(K.IP, "8.8.8.8"),
+    ]
+    [shown] = app_stub.view.show_rows.call_args.args
+    assert [row.target for row in shown] == [row.target for row in app_stub.items]
+    app_stub.view.status_var.set.assert_called_with(
+        "Added 2; skipped nonsense here: not a hash, URL, domain or IP"
+    )
 
 
-class _UploadSelectionTable:
-    def __init__(self, selected: bool) -> None:
-        self._selected = selected
-
-    def get_rows(self, selected: bool = False):
-        if selected and self._selected:
-            return [object()]
-        return []
-
-
-class _UploadStartView:
-    def __init__(self, file_entries: list[tuple[str, str]], selected: bool = False) -> None:
-        self.table = _UploadSelectionTable(selected)
-        self._file_entries = file_entries
-        self.status_updates = []
-        self.progress_calls = []
-
-    def undetected_files(self, selected_only: bool = False) -> list[tuple[str, str]]:
-        return list(self._file_entries)
-
-    def set_row_status(self, iid: str, status: str) -> None:
-        self.status_updates.append((iid, status))
-
-    def set_progress(self, completed: int, total: int) -> None:
-        self.progress_calls.append((completed, total))
+@pytest.mark.parametrize(
+    "text,left_in_box", [("a.example.com", ""), ("not valid", "not valid"), ("a.example.com\nnot valid", "")]
+)
+def test_on_add(app_stub, text, left_in_box) -> None:
+    app_stub.view.entry_var.get.return_value = text
+    app_stub.on_add()
+    app_stub.view.entry_var.set.assert_called_once_with(left_in_box)
 
 
-class _RemoveSelectedView:
-    def __init__(self, removed_keys: list[tuple[str, str]]) -> None:
-        self._removed_keys = removed_keys
-        self.remove_selected_calls = 0
-
-    def remove_selected(self) -> list[tuple[str, str]]:
-        self.remove_selected_calls += 1
-        return list(self._removed_keys)
+def test_on_add_does_nothing_while_busy(app_stub) -> None:
+    app_stub.busy = SCANNING
+    app_stub.view.entry_var.get.return_value = "a.example.com"
+    app_stub.on_add()
+    assert len(app_stub.items) == 0
 
 
-class _RemoveSelectedModel:
-    def __init__(self, remove_results) -> None:
-        self.remove_results = remove_results
+def test_multi_line_paste_adds_every_line(app_stub, mocker) -> None:
+    mocker.patch.object(app_stub, "clipboard_get", return_value="a.example.com\nb.example.com\n", create=True)
+    assert app_stub.on_paste() == "break"
+    assert len(app_stub.items) == 2
 
 
-class _BusyGuardView:
-    def __init__(self) -> None:
-        self.remove_selected_calls = 0
-
-    def remove_selected(self) -> list[tuple[str, str]]:
-        self.remove_selected_calls += 1
-        return []
+def test_single_line_paste_goes_into_the_box(app_stub, mocker) -> None:
+    mocker.patch.object(app_stub, "clipboard_get", return_value="a.example.com\n", create=True)
+    assert app_stub.on_paste() is None
+    assert len(app_stub.items) == 0
 
 
-def test_advanced_invalidates_scanner(tmp_path, mocker) -> None:
-    mocker.patch("gui.model.save_requests_per_minute_to_env")
-    mocker.patch("gui.model.save_workers_to_env")
-    mocker.patch("gui.model.save_upload_timeout_minutes_to_env")
-    mocker.patch("gui.model.save_upload_mode_to_env")
-    mocker.patch("gui.model.save_theme_mode_to_env")
-
-    model = AppModel(cache_db=tmp_path / "vt_cache.db")
-    fake_scanner = _FakeScanner()
-    model._scanner = fake_scanner  # type: ignore[attr-defined]
-    model._scanner_config = ("key", ScannerConfig(requests_per_minute=4, max_workers=4, upload_timeout_minutes=20))
-
-    model.set_advanced(10, 2, 30, model.upload_mode, model.theme_mode)
-
-    assert model._scanner is fake_scanner  # noqa: SLF001
-    assert model._scanner_config is None  # noqa: SLF001
-    assert fake_scanner.close_called is False
+def test_add_paths_expands_folders(app_stub, file_factory, tmp_path) -> None:
+    single = file_factory("single.bin")
+    file_factory("folder/one.bin")
+    file_factory("folder/nested/two.bin")
+    app_stub.add_paths([str(single), str(tmp_path / "folder"), str(tmp_path / "missing")])
+    assert sorted(row.name for row in app_stub.items) == ["one.bin", "single.bin", "two.bin"]
+    assert all(row.kind is K.FILE for row in app_stub.items)
 
 
-async def test_clear_cache_uses_temp_service(tmp_path, mocker) -> None:
-    monkeypatches = {
-        "gui.model.get_api_key": lambda: None,
-        "gui.model.get_upload_mode": lambda: "never",
-        "gui.model.get_theme_mode": lambda: "auto",
-        "gui.model.get_requests_per_minute": lambda: None,
-        "gui.model.get_workers": lambda: None,
-        "gui.model.get_upload_timeout_minutes": lambda: None,
-    }
-    for path, value in monkeypatches.items():
-        mocker.patch(path, side_effect=value if callable(value) else None)
+# -- scanning --------------------------------------------------------------------
 
+
+def test_scan_starts_pending_rows(app_stub, started) -> None:
+    rows = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"), ScanTarget(K.IP, "8.8.8.8"))
+    app_stub.on_scan()
+    assert app_stub.busy == SCANNING
+    assert [row.status for row in rows] == [SCANNING, SCANNING]
+    app_stub.view.set_busy.assert_called_once_with(True)
+    app_stub.scanners.get.assert_called_once_with("a" * 64, app_stub.settings.scanner_config())
+
+
+def test_scan_with_nothing_queued_only_sets_status(app_stub) -> None:
+    app_stub.on_scan()
+    app_stub.runner.submit.assert_not_called()
+    app_stub.view.status_var.set.assert_called_with("Add some items first.")
+
+
+def test_scan_without_key_asks_for_one(app_stub, mocker) -> None:
+    app_stub.settings = Settings()
+    info = mocker.patch.object(app_module.Messagebox, "show_info")
+    settings = mocker.patch.object(app_stub, "on_settings")
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_scan()
+    info.assert_called_once()
+    settings.assert_called_once()
+    assert app_stub.busy is None
+
+
+def test_scan_button_cancels_a_running_scan(app_stub, started) -> None:
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_scan()
+    app_stub.on_scan()
+    assert app_stub.cancel_event.is_set()
+    app_stub.view.set_cancelling.assert_called_once()
+
+
+def test_results_update_rows_and_progress(app_stub, started) -> None:
+    [row, _] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"), ScanTarget(K.DOMAIN, "b.example.com"))
+    app_stub.on_scan()
+    app_stub._apply_result(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 9, 0)))
+    assert row.status == "Clean"
+    assert app_stub._progress == [1, 2]
+    app_stub.view.set_progress.assert_called_with(1, 2)
+    app_stub.view.status_var.set.assert_called_with("Scanning 1 of 2…")
+
+
+def test_finish_reports_summary(app_stub, started, mocker) -> None:
+    mocker.patch.object(app_stub, "focus_displayof", return_value=object(), create=True)
+    [row] = _add(app_stub, ScanTarget(K.HASH, "a" * 64))
+    app_stub.on_scan()
+    app_stub._apply_result(row.iid, found_result(K.HASH, "a" * 64, Stats(20, 0, 0, 0)))
+    started.set_result(None)
+    app_stub._finish(started)
+    assert app_stub.busy is None
+    app_stub.view.set_busy.assert_called_with(False)
+    app_stub.view.status_var.set.assert_called_with("Scan complete: 1 malicious")
+
+
+@pytest.mark.parametrize("focused,shown", [(None, True), ("entry", False)])
+def test_toast_only_when_window_is_in_background(app_stub, started, mocker, focused, shown) -> None:
+    mocker.patch.object(app_stub, "focus_displayof", return_value=focused, create=True)
+    app_stub.toast = mocker.MagicMock()
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_scan()
+    started.set_result(None)
+    app_stub._finish(started)
+    assert app_stub.toast.show.called is shown
+    if shown:
+        assert app_stub.toast.show.call_args.args[0] == "Scan complete"
+
+
+def test_finish_after_fatal_error(app_stub, started, mocker) -> None:
+    error = mocker.patch.object(app_module.Messagebox, "show_error")
+    rows = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"), ScanTarget(K.DOMAIN, "b.example.com"))
+    app_stub.on_scan()
+    started.set_exception(vt.APIError("QuotaExceededError", "Quota exceeded"))
+    app_stub._finish(started)
+    assert [row.status for row in rows] == [PENDING, PENDING]
+    error.assert_called_once()
+    assert error.call_args.args[0] == "Quota exceeded (QuotaExceededError)"
+
+
+def test_cancelled_scan_requeues_items(app_stub, started) -> None:
+    [done, cancelled, never_started] = _add(
+        app_stub, *(ScanTarget(K.DOMAIN, f"{name}.example.com") for name in ("done", "cancelled", "never"))
+    )
+    app_stub.on_scan()
+    app_stub._apply_result(done.iid, found_result(K.DOMAIN, "done.example.com", Stats(0, 0, 1, 0)))
+    app_stub.on_scan()  # cancel
+    app_stub._apply_result(cancelled.iid, cancelled_result(K.DOMAIN, "cancelled.example.com"))
+    assert app_stub._progress == [1, 3]  # a cancelled item isn't "done"
+    started.set_result(None)
+    app_stub._finish(started)
+    assert [row.status for row in (done, cancelled, never_started)] == ["Clean", PENDING, PENDING]
+    app_stub.view.status_var.set.assert_called_with("Scan cancelled; 2 items not scanned")
+
+
+def test_closing_during_scan_waits_for_it(app_stub, started, mocker) -> None:
+    destroy = mocker.patch.object(app_stub, "destroy", create=True)
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_scan()
+    app_stub.on_close()
+    assert app_stub.cancel_event.is_set()
+    destroy.assert_not_called()
+    started.set_result(None)
+    app_stub._finish(started)
+    app_stub.runner.close.assert_called_once()
+    app_stub.scanners.close.assert_called_once()
+    destroy.assert_called_once()
+
+
+def test_drain_inbox_runs_queued_callbacks(app_stub, mocker) -> None:
+    after = mocker.patch.object(app_stub, "after", create=True)
     calls = []
-
-    class _FakeService:
-        def __init__(self, api_key: str, cache_db: Path) -> None:
-            calls.append("init_service")
-
-        async def init_cache_async(self) -> None:
-            calls.append("init_cache_async")
-
-        async def clear_cache_async(self) -> int:
-            calls.append("clear_cache_async")
-            return 7
-
-        def close(self) -> None:
-            calls.append("close")
-
-    mocker.patch("gui.model.ScannerService", _FakeService)
-    model = AppModel(cache_db=tmp_path / "vt_cache.db")
-
-    deleted = await model.clear_cache_async()
-
-    assert deleted == 7
-    assert calls == ["init_service", "init_cache_async", "clear_cache_async", "close"]
+    app_stub._inbox.put((calls.append, ("first",)))
+    app_stub._inbox.put((calls.append, ("second",)))
+    app_stub._drain_inbox()
+    assert calls == ["first", "second"]
+    after.assert_called_once_with(50, app_stub._drain_inbox)
 
 
-def test_hash_result_key_is_file_hash(tmp_path, mocker) -> None:
-    mocker.patch("gui.model.get_api_key", return_value=None)
-    mocker.patch("gui.model.get_upload_mode", return_value="never")
-    mocker.patch("gui.model.get_theme_mode", return_value="auto")
-    mocker.patch("gui.model.get_requests_per_minute", return_value=None)
-    mocker.patch("gui.model.get_workers", return_value=None)
-    mocker.patch("gui.model.get_upload_timeout_minutes", return_value=None)
-    model = AppModel(cache_db=tmp_path / "vt_cache.db")
+def test_a_failing_callback_does_not_stop_the_inbox(app_stub, mocker) -> None:
+    after = mocker.patch.object(app_stub, "after", create=True)
+    reported = mocker.patch.object(app_stub, "report_callback_exception", create=True)
+    calls = []
+    app_stub._inbox.put((lambda: 1 / 0, ()))
+    app_stub._inbox.put((calls.append, ("after the failure",)))
+    app_stub._drain_inbox()
+    assert calls == ["after the failure"]
+    assert reported.call_args.args[0] is ZeroDivisionError
+    after.assert_called_once_with(50, app_stub._drain_inbox)
 
-    result = ScanResult(
-        item="SHA-256 hash: " + ("a" * 64),
-        kind=ScanTargetKind.HASH,
-        file_hash="a" * 64,
-        status=ResultStatus.OK,
+
+# -- uploading -------------------------------------------------------------------
+
+
+def _undetected_urls(app_stub, *urls: str) -> list:
+    rows = _add(app_stub, *(ScanTarget(K.URL, url) for url in urls))
+    for row in rows:
+        app_stub.items.apply(row.iid, undetected_result(K.URL, row.target.value))
+    return rows
+
+
+@pytest.fixture
+def manual_uploads(app_stub) -> None:
+    app_stub.settings = replace(app_stub.settings, upload_mode=UPLOAD_MANUAL)
+
+
+@pytest.mark.usefixtures("manual_uploads")
+def test_upload_uses_selection_when_it_has_uploadable_rows(app_stub, started) -> None:
+    rows = _undetected_urls(app_stub, "http://a.example.com/", "http://b.example.com/")
+    app_stub.view.selected_iids.return_value = [rows[1].iid]
+    app_stub.on_upload()
+    assert [row.status for row in rows] == ["Undetected", SUBMITTING]
+
+
+@pytest.mark.usefixtures("manual_uploads")
+def test_upload_falls_back_to_all_uploadable_rows(app_stub, started) -> None:
+    rows = _add(app_stub, ScanTarget(K.URL, "http://a.example.com/"), ScanTarget(K.DOMAIN, "b.example.com"))
+    for row in rows:
+        app_stub.items.apply(row.iid, undetected_result(row.kind, row.target.value))
+    app_stub.view.selected_iids.return_value = [rows[1].iid]
+    app_stub.on_upload()
+    assert [row.status for row in rows] == [SUBMITTING, "Undetected"]
+
+
+@pytest.mark.parametrize(("mode", "allowed"), [(UPLOAD_NEVER, False), (UPLOAD_MANUAL, True), (UPLOAD_AUTO, False)])
+def test_right_click_upload_only_in_manual_mode(app_stub, mode, allowed) -> None:
+    [row] = _undetected_urls(app_stub, "http://a.example.com/")
+    app_stub.view.selected_iids.return_value = [row.iid]
+    app_stub.settings = replace(app_stub.settings, upload_mode=mode)
+    assert app_stub.can_upload_selection() is allowed
+
+
+@pytest.mark.parametrize(("mode", "rescanned"), [(UPLOAD_AUTO, True), (UPLOAD_MANUAL, False), (UPLOAD_NEVER, False)])
+def test_scan_picks_up_leftover_unknown_items_in_auto_mode(app_stub, started, mode, rescanned) -> None:
+    [unknown_url] = _undetected_urls(app_stub, "http://a.example.com/")
+    [unknown_domain, new] = _add(app_stub, ScanTarget(K.DOMAIN, "b.example.com"), ScanTarget(K.DOMAIN, "c.example.com"))
+    app_stub.items.apply(unknown_domain.iid, undetected_result(K.DOMAIN, "b.example.com"))  # can't be uploaded
+    app_stub.settings = replace(app_stub.settings, upload_mode=mode)
+    app_stub.on_scan()
+    assert new.status == SCANNING and unknown_domain.status == "Undetected"
+    assert (unknown_url.status == SCANNING) is rescanned
+
+
+def test_report_only_mode_never_uploads(app_stub, started) -> None:
+    [row] = _undetected_urls(app_stub, "http://a.example.com/")
+    app_stub.view.selected_iids.return_value = [row.iid]
+    app_stub.on_upload()  # e.g. a right-click menu opened before Settings changed
+    assert row.status == "Undetected"
+    app_stub.runner.submit.assert_not_called()
+
+
+# -- table actions -------------------------------------------------------------------
+
+
+def test_remove_selected(app_stub) -> None:
+    rows = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"), ScanTarget(K.DOMAIN, "b.example.com"))
+    app_stub.view.selected_iids.return_value = [rows[0].iid]
+    app_stub.on_remove_selected()
+    assert list(app_stub.items) == [rows[1]]
+    app_stub.view.delete_rows.assert_called_once_with([rows[0].iid])
+
+
+def test_clear(app_stub) -> None:
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_clear()
+    assert len(app_stub.items) == 0
+    app_stub.view.delete_all.assert_called_once()
+
+
+def test_copy_prefers_hashes(app_stub, mocker) -> None:
+    mocker.patch.object(app_stub, "clipboard_clear", create=True)
+    append = mocker.patch.object(app_stub, "clipboard_append", create=True)
+    file_row, domain_row = _add(app_stub, ScanTarget(K.FILE, "C:/a.exe"), ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.items.apply(file_row.iid, found_result(K.FILE, "C:/a.exe", Stats(0, 0, 1, 0), file_hash="f" * 64))
+    app_stub.view.selected_iids.return_value = [file_row.iid, domain_row.iid]
+    app_stub.on_copy()
+    append.assert_called_once_with("f" * 64 + "\na.example.com")
+
+
+def test_a_file_not_yet_hashed_does_not_open_a_link_with_its_path(app_stub, mocker, tmp_path) -> None:
+    opened = mocker.patch.object(app_module.webbrowser, "open")
+    [row] = _add(app_stub, ScanTarget.from_file_path(str(tmp_path / "tax return.pdf")))
+    app_stub.view.selected_iids.return_value = [row.iid]
+    assert not app_stub.can_open_selection()
+    app_stub.on_open_link()
+    opened.assert_not_called()
+    app_stub.view.status_var.set.assert_called_with("This file has no VirusTotal page yet: scan it first")
+
+
+def test_open_link_for_single_selection(app_stub, mocker) -> None:
+    opened = mocker.patch.object(app_module.webbrowser, "open")
+    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.view.selected_iids.return_value = [row.iid]
+    app_stub.on_open_link()
+    opened.assert_called_once_with("https://www.virustotal.com/gui/domain/a.example.com")
+
+
+# -- reports and settings --------------------------------------------------------
+
+
+def test_report_without_results(app_stub, mocker) -> None:
+    dialog = mocker.patch.object(app_module.filedialog, "asksaveasfilename")
+    app_stub.on_report()
+    dialog.assert_not_called()
+
+
+@pytest.mark.parametrize("chosen,written", [("report.csv", "report.csv"), ("report", "report.json")])
+def test_report_format_follows_extension(app_stub, mocker, tmp_path, chosen, written) -> None:
+    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.items.apply(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 1, 0)))
+    mocker.patch.object(app_module.filedialog, "asksaveasfilename", return_value=str(tmp_path / chosen))
+    mocker.patch.object(app_module.Messagebox, "yesno", return_value="Not now")
+    app_stub.on_report()
+    text = (tmp_path / written).read_text(encoding="utf-8-sig")  # the CSV starts with a byte-order mark for Excel
+    if written.endswith(".json"):
+        assert json.loads(text)["summary"]["clean"] == 1
+    else:
+        assert text.startswith("item,type")
+    assert app_stub._report_dir == str(tmp_path)
+
+
+def test_settings_saved_and_theme_applied(app_stub, mocker) -> None:
+    new = Settings(api_key="b" * 64, theme_mode="dark")
+    dialog = mocker.patch.object(app_module, "SettingsDialog")
+    dialog.return_value.result = new
+    save = mocker.patch.object(Settings, "save")
+    apply = mocker.patch.object(app_module, "apply_theme")
+    app_stub.on_settings()
+    assert app_stub.settings is new
+    save.assert_called_once()
+    apply.assert_called_once_with(app_stub, "dark")
+    app_stub.view.refresh_theme.assert_called_once()
+
+
+def test_settings_cancelled(app_stub, mocker) -> None:
+    dialog = mocker.patch.object(app_module, "SettingsDialog")
+    dialog.return_value.result = None
+    before = app_stub.settings
+    app_stub.on_settings()
+    assert app_stub.settings is before
+
+
+def test_settings_do_not_open_mid_scan(app_stub, mocker) -> None:
+    dialog = mocker.patch.object(app_module, "SettingsDialog")
+    app_stub.busy = SCANNING
+    app_stub.on_settings()  # e.g. from the key/rate line, which stays clickable
+    dialog.assert_not_called()
+
+
+def test_clear_cache_message(app_stub) -> None:
+    app_stub.scanners.clear_cache.return_value = 1
+    assert app_stub._clear_cache() == "Removed 1 saved result"
+
+
+# -- found in the full-codebase review ------------------------------------------------
+
+
+def test_settings_that_cannot_be_saved_still_apply_and_the_scan_starts(app_stub, mocker, started) -> None:
+    app_stub.settings = Settings()
+    mocker.patch.object(app_module.Messagebox, "show_info")
+    warning = mocker.patch.object(app_module.Messagebox, "show_warning")
+    dialog = mocker.patch.object(app_module, "SettingsDialog")
+    dialog.return_value.result = Settings(api_key="b" * 64)
+    mocker.patch.object(Settings, "save", side_effect=PermissionError(13, "Permission denied"))
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_scan()
+    warning.assert_called_once()
+    assert app_stub.settings.api_key == "b" * 64
+    assert app_stub.busy == SCANNING
+
+
+def test_a_failed_check_can_be_scanned_again(app_stub, started) -> None:
+    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.items.apply(row.iid, error_result(K.DOMAIN, "a.example.com", "network blip"))
+    app_stub.on_scan()
+    assert app_stub.busy == SCANNING and row.status == SCANNING
+
+
+@pytest.mark.usefixtures("manual_uploads")
+def test_a_failed_upload_can_be_retried(app_stub, started, mocker) -> None:
+    mocker.patch.object(app_stub, "focus_displayof", create=True, return_value=object())  # window in front: no toast
+    [row] = _undetected_urls(app_stub, "http://new.example.com/")
+    app_stub.on_upload()
+    app_stub._apply_result(row.iid, error_result(K.URL, "http://new.example.com/", "Submission failed: network blip"))
+    started.set_result(None)
+    app_stub._finish(started)
+    app_stub.on_scan()  # looks it up again; Upload is offered again if it's still unknown
+    assert app_stub.busy == SCANNING
+
+
+@pytest.mark.usefixtures("manual_uploads")
+def test_a_cancelled_upload_leaves_rows_undetected(app_stub, started) -> None:
+    rows = _undetected_urls(app_stub, "http://a.example.com/", "http://b.example.com/")
+    app_stub.on_upload()
+    app_stub.on_scan()  # cancel
+    for row in rows:
+        app_stub._apply_result(row.iid, cancelled_result(K.URL, row.target.value))
+    started.set_result(None)
+    app_stub._finish(started)
+    assert [row.status for row in rows] == ["Undetected", "Undetected"]
+    assert app_stub.items.pending() == []
+    app_stub.view.status_var.set.assert_called_with("Upload cancelled; 2 items not uploaded")
+
+
+def test_a_folder_that_cannot_be_read_is_reported(app_stub, mocker, tmp_path) -> None:
+    mocker.patch.object(app_module, "list_directory", side_effect=PermissionError(13, "Access is denied"))
+    app_stub.add_paths([str(tmp_path), str(tmp_path / "gone.txt")])
+    app_stub.view.status_var.set.assert_called_with(f"Couldn't read {tmp_path}: Access is denied (and 1 other problem)")
+
+
+def test_a_list_with_a_byte_order_mark_is_imported(app_stub, mocker, tmp_path) -> None:
+    iocs = tmp_path / "iocs.txt"
+    iocs.write_text("1.1.1.1\nexample.com\n", encoding="utf-8-sig")
+    mocker.patch.object(app_module.filedialog, "askopenfilename", return_value=str(iocs))
+    app_stub.on_import_list()
+    assert [row.target.value for row in app_stub.items] == ["1.1.1.1", "example.com"]
+
+
+def test_a_list_that_is_not_utf8_is_reported(app_stub, mocker, tmp_path) -> None:
+    iocs = tmp_path / "iocs.txt"
+    iocs.write_text("1.1.1.1\n", encoding="utf-16")
+    mocker.patch.object(app_module.filedialog, "askopenfilename", return_value=str(iocs))
+    error = mocker.patch.object(app_module.Messagebox, "show_error")
+    app_stub.on_import_list()
+    assert list(app_stub.items) == []
+    assert "isn't UTF-8 text" in error.call_args.args[0]
+
+
+def test_a_typed_file_name_gets_a_hint(app_stub) -> None:
+    assert app_stub.add_text("invoice.pdf") == ["invoice.pdf"]
+    app_stub.view.status_var.set.assert_called_with(
+        "Added 0; skipped invoice.pdf: not a hash, URL, domain or IP. To scan a file, use + Files or drop it here"
     )
 
-    model.upsert_result(result)
-    snapshot = model.results_snapshot()
 
-    assert snapshot == [result]
-    assert model._last_results_by_key == {("hash", "a" * 64): result}  # noqa: SLF001
-
-
-def test_presenter_busy_then_idle() -> None:
-    view = _RecorderView()
-    presenter = AppPresenter(view)
-
-    def on_scan() -> None:
-        return None
-
-    def on_cancel() -> None:
-        return None
-
-    presenter.begin_busy(on_cancel)
-    presenter.restore_idle(on_scan)
-
-    assert view.controls_enabled == [False, True]
-    assert view.scan_button_states == [("cancel", on_cancel), ("scan", on_scan)]
-    assert view.last_progress == (0, 0)
-
-
-def test_report_submits_workflow(mocker, tmp_path, app_stub, runner_factory) -> None:
-    app = app_stub
-    app.model = _ReportModel(
-        [ScanResult(item="x", kind=ScanTargetKind.FILE, file_hash="a" * 64)],
-        str(tmp_path),
+def test_a_typed_email_address_points_to_its_domain(app_stub) -> None:
+    assert app_stub.add_text("a@example.com") == ["a@example.com"]
+    app_stub.view.status_var.set.assert_called_with(
+        "Added 0; skipped a@example.com: not a hash, URL, domain or IP. "
+        "VirusTotal can't check email addresses; to check the domain, use example.com"
     )
-    app.view = _ReportView()
-    app.view._result_keys = [("file", "x")]
-    app._update_upload_action_visibility = mocker.Mock()
-    app._set_progress_text = mocker.Mock()
-    future, submit = runner_factory(app, "_on_report_done")
-
-    request = ReportRequest(str(tmp_path), str(tmp_path / "report.json"), "json")
-    mocker.patch("gui.app.show_generate_report_dialog", return_value=request)
-    workflow = mocker.patch("gui.app.run_report_workflow_async", new=mocker.Mock(return_value="workflow"))
-
-    VirusProbeGUI.on_generate_report(app)
-
-    assert app.is_generating_report is True
-    assert app.view.controls_enabled == [False]
-    assert app.view.scan_btn.calls[-1] == {"state": "disabled"}
-    assert app.view.report_button.calls[-1] == {"state": "disabled"}
-    app._update_upload_action_visibility.assert_called_once()
-    app._set_progress_text.assert_called_once_with("Generating report...")
-    workflow.assert_called_once_with(app.model.results_for_keys([("file", "x")]), request, 95)
-    submit.assert_called_once_with("workflow")
-    assert future.callbacks == [app._on_report_done]
 
 
-def test_report_uses_visible_order(mocker, tmp_path, app_stub, runner_factory) -> None:
-    file_result = ScanResult(item="C:/sample.bin", kind=ScanTargetKind.FILE, file_hash="f" * 64)
-    hash_result = ScanResult(item="SHA-256 hash: " + ("a" * 64), kind=ScanTargetKind.HASH, file_hash="a" * 64)
-    app = app_stub
-    app.model = _ReportModel([hash_result, file_result], str(tmp_path))
-    app.view = _ReportView()
-    app.view._result_keys = [("file", "C:/sample.bin"), ("hash", "a" * 64)]
-    app._update_upload_action_visibility = mocker.Mock()
-    app._set_progress_text = mocker.Mock()
-    runner_factory(app, "_on_report_done")
-
-    request = ReportRequest(str(tmp_path), str(tmp_path / "report.json"), "json")
-    mocker.patch("gui.app.show_generate_report_dialog", return_value=request)
-    workflow = mocker.patch("gui.app.run_report_workflow_async", new=mocker.Mock(return_value="workflow"))
-
-    VirusProbeGUI.on_generate_report(app)
-
-    workflow.assert_called_once()
-    ordered_results = workflow.call_args.args[0]
-    assert ordered_results == [file_result, hash_result]
-
-
-def test_scan_starts_pending_entries(mocker, app_stub, runner_factory) -> None:
-    entries = [
-        PendingScanEntry("row-file", ScanTargetKind.FILE, "C:/sample.bin"),
-        PendingScanEntry("row-hash", ScanTargetKind.HASH, "A" * 64),
-    ]
-    app = app_stub
-    app.model = _ScanModel("a" * 64)
-    app.view = _ScanStartView(entries)
-    app._show_info = mocker.Mock()
-    app._show_error = mocker.Mock()
-    app._current_limits = mocker.Mock(return_value=(15, 3, 20))
-    app._begin_busy_state = mocker.Mock()
-    app._set_progress_text = mocker.Mock()
-    future, submit = runner_factory(app, "_on_scan_done")
-    app._run_scan_async = mocker.Mock(return_value="scan-workflow")
-
-    VirusProbeGUI._start_scan(app)
-
-    assert app.pending_entries == entries
-    assert app.view.progress_calls == [(0, 2)]
-    assert app.view.status_updates == [("row-file", "Scanning..."), ("row-hash", "Scanning...")]
-    app._run_scan_async.assert_called_once_with(15, 3, 20)
-    app._begin_busy_state.assert_called_once_with(app.on_scan)
-    assert app.is_scanning is True
-    assert app.view.report_button.calls[-1] == {"state": "disabled"}
-    app._set_progress_text.assert_called_once_with("Scanning...")
-    submit.assert_called_once_with("scan-workflow")
-    assert future.callbacks == [app._on_scan_done]
-    app._show_info.assert_not_called()
-    app._show_error.assert_not_called()
-
-
-def test_upload_starts_pending_entries(mocker, app_stub, runner_factory) -> None:
-    file_entries = [("row-a", "C:/a.bin"), ("row-b", "C:/b.bin")]
-    app = app_stub
-    app.model = _UploadModel("a" * 64)
-    app.view = _UploadStartView(file_entries, selected=True)
-    app._show_error = mocker.Mock()
-    app._begin_busy_state = mocker.Mock()
-    app._set_progress_text = mocker.Mock()
-    future, submit = runner_factory(app, "_on_upload_done")
-    app._run_upload_async = mocker.Mock(return_value="upload-workflow")
-
-    VirusProbeGUI._start_upload_selected(app)
-
-    assert [(entry.iid, entry.file_path, entry.file_hash) for entry in app.active_upload_entries] == [
-        ("row-a", "C:/a.bin", "hash-for-a.bin"),
-        ("row-b", "C:/b.bin", "hash-for-b.bin"),
-    ]
-    assert app.view.status_updates == [("row-a", "Uploading..."), ("row-b", "Uploading...")]
-    app._begin_busy_state.assert_called_once_with(app._cancel_upload)
-    assert app.is_uploading is True
-    assert app.view.progress_calls == [(0, 2)]
-    app._set_progress_text.assert_called_once_with("Uploading...")
-    submit.assert_called_once_with("upload-workflow")
-    assert future.callbacks == [app._on_upload_done]
-    app._show_error.assert_not_called()
-
-
-def test_remove_selected_clears_model(mocker, app_stub) -> None:
-    removed_keys = [("hash", "a" * 64), ("file", "C:/sample.bin")]
-    app = app_stub
-    remove_results = mocker.Mock()
-    app.view = _RemoveSelectedView(removed_keys)
-    app.model = _RemoveSelectedModel(remove_results)
-    app._set_queued_count_text = mocker.Mock()
-    app._update_upload_action_visibility = mocker.Mock()
-
-    VirusProbeGUI.on_remove_selected(app)
-
-    assert app.view.remove_selected_calls == 1
-    app.model.remove_results.assert_called_once_with(removed_keys)
-    app._set_queued_count_text.assert_called_once_with()
-    app._update_upload_action_visibility.assert_called_once_with()
-
-
-def test_mutating_noop_during_clear_cache(mocker, app_stub) -> None:
-    app = app_stub
-    app.is_clearing_cache = True
-    app.model = _ScanModel("a" * 64)
-    app.view = _BusyGuardView()
-    app._show_info = mocker.Mock()
-    app._show_error = mocker.Mock()
-    app._set_queued_count_text = mocker.Mock()
-    app._update_upload_action_visibility = mocker.Mock()
-
-    VirusProbeGUI.on_remove_selected(app)
-
-    assert app.view.remove_selected_calls == 0
-
-
-def test_drop_files_noop_while_busy(mocker, app_stub) -> None:
-    app = app_stub
-    app.is_scanning = True
-    app.tk = mocker.Mock()
-    app._add_item = mocker.Mock()
-
-    VirusProbeGUI.on_drop_files(app, object())
-
-    app.tk.splitlist.assert_not_called()
-    app._add_item.assert_not_called()
-
-
-def test_hash_keys_canonicalized() -> None:
-    assert MainWindow._item_key("hash", "AA" * 32) == ("hash", "aa" * 32)
-    assert MainWindow._item_key("file", "C:/Sample.bin") == ("file", "C:/Sample.bin")
-
-
-def test_theme_name_auto_rechecks_system_preference(mocker) -> None:
-    prefers_dark = mocker.patch("gui.style._system_prefers_dark_mode", side_effect=[False, True])
-
-    first = theme_name("auto")
-    second = theme_name("auto")
-
-    assert first == _LIGHT_THEME
-    assert second == _DARK_THEME
-    assert prefers_dark.call_count == 2
-
-
-def test_initialize_view_warns_once_for_invalid_loaded_key(mocker, app_stub) -> None:
-    app = app_stub
-    app.model = type(
-        "Model",
-        (),
-        {
-            "api_key": None,
-            "upload_mode": "never",
-            "had_invalid_loaded_api_key": True,
-        },
-    )()
-    app._update_api_key_status = mocker.Mock()
-    app._update_upload_indicator = mocker.Mock()
-    app._update_upload_action_visibility = mocker.Mock()
-    app._show_error = mocker.Mock()
-
-    VirusProbeGUI.initialize_view(app)
-
-    app._update_api_key_status.assert_called_once_with()
-    app._update_upload_indicator.assert_called_once_with()
-    app._update_upload_action_visibility.assert_called_once_with()
-    app._show_error.assert_called_once_with(
-        "Invalid Saved API Key",
-        "The saved VirusTotal API key is invalid and was ignored. Set a valid API key to scan.",
+def test_skipped_lines_are_named_with_a_hint_for_each_kind() -> None:
+    message = skipped_message(4, ["a@example.com", "invoice.pdf"])
+    assert message == (
+        "Added 4; skipped a@example.com, invoice.pdf: not a hash, URL, domain or IP. "
+        "VirusTotal can't check email addresses; to check the domain, use example.com. "
+        "To scan a file, use + Files or drop it here"
     )
-    assert app.model.had_invalid_loaded_api_key is False # type: ignore
+
+
+def test_many_skipped_lines_are_summarised() -> None:
+    message = skipped_message(0, ["one", "two", "three", "four", "five", "x" * 60])
+    assert message.startswith("Added 0; skipped one, two, three and 3 more: ")
+    assert message == skipped_message(0, ["one", "two", "three", "four", "five", "y"])  # the rest aren't listed
+    assert skipped_message(0, ["x" * 60]).startswith(f"Added 0; skipped {'x' * 39}…: ")
+
+
+def test_finish_with_errors_says_scan_retries_them(app_stub, started, mocker) -> None:
+    mocker.patch.object(app_stub, "focus_displayof", return_value=object(), create=True)
+    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_scan()
+    app_stub._apply_result(row.iid, error_result(K.DOMAIN, "a.example.com", "Cannot connect"))
+    started.set_result(None)
+    app_stub._finish(started)
+    app_stub.view.status_var.set.assert_called_with("Scan complete: 1 error · press Scan to retry the errors")
+
+
+def test_scan_adds_what_is_typed_first(app_stub, started) -> None:
+    app_stub.view.entry_var.get.return_value = "a.example.com"
+    app_stub.on_scan()
+    assert [row.target for row in app_stub.items] == [ScanTarget(K.DOMAIN, "a.example.com")]
+    assert app_stub.busy == SCANNING
+
+
+def test_scan_stops_when_typed_text_is_not_recognised(app_stub, started) -> None:
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.view.entry_var.get.return_value = "invoice.pdf"
+    app_stub.on_scan()
+    assert app_stub.busy is None  # left for the user to fix, with the reason in the status line
+    app_stub.view.entry_var.set.assert_called_with("invoice.pdf")
