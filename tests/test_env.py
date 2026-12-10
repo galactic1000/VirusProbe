@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import os
 
 import pytest
@@ -180,3 +178,60 @@ def test_remove_api_key_deletes_empty_file(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv(API_KEY_ENV_VAR, "a" * 64)
     remove_api_key_from_env()
     assert not env_file.exists()
+
+
+# ---------------------------------------------------------------------------
+# .env files saved by Windows tools (found in the full-codebase review)
+# ---------------------------------------------------------------------------
+
+_OLD_KEY, _NEW_KEY = "a" * 64, "b" * 64
+
+
+@pytest.fixture
+def env_file(tmp_path, monkeypatch):
+    from common import env
+
+    path = tmp_path / ".env"
+    monkeypatch.setattr(env, "DOTENV_PATH", path)
+    for var in (API_KEY_ENV_VAR, WORKERS_ENV_VAR, RPM_ENV_VAR):
+        monkeypatch.setenv(var, "")  # so monkeypatch restores whatever loading the file sets
+        monkeypatch.delenv(var)
+    return path
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])  # utf-8-sig: PowerShell's Set-Content -Encoding UTF8
+def test_a_utf8_key_is_loaded(env_file, encoding) -> None:
+    from common import env
+
+    env_file.write_text(f"# note\nVT_API_KEY={_OLD_KEY}\n", encoding=encoding)
+    env.load_env_file()
+    assert env.get_api_key() == _OLD_KEY
+
+
+def test_a_file_that_is_not_utf8_is_skipped_rather_than_crashing(env_file) -> None:
+    from common import env
+
+    env_file.write_text(f"VT_API_KEY={_OLD_KEY}\n", encoding="utf-16")  # PowerShell 5.1's `>`
+    env.load_env_file()
+    assert env.get_api_key() is None
+    with pytest.raises(UnicodeDecodeError):  # the GUI reports this; nothing is overwritten
+        save_requests_per_minute_to_env(10)
+    assert env_file.read_text(encoding="utf-16") == f"VT_API_KEY={_OLD_KEY}\n"
+
+
+def test_clearing_the_key_removes_it_from_a_file_with_a_byte_order_mark(env_file) -> None:
+    from common import env
+
+    env_file.write_text(f"VT_API_KEY={_OLD_KEY}\nVT_WORKERS=3\n", encoding="utf-8-sig")
+    env.save_api_key_to_env(_NEW_KEY)
+    assert remove_api_key_from_env()
+    text = env_file.read_text(encoding="utf-8")
+    assert _OLD_KEY not in text and _NEW_KEY not in text
+    assert "VT_WORKERS=3" in text
+
+
+def test_saving_no_worker_count_removes_it(env_file) -> None:
+    env_file.write_text("VT_REQUESTS_PER_MINUTE=500\nVT_WORKERS=4\n", encoding="utf-8")
+    save_workers_to_env(None)
+    assert env_file.read_text(encoding="utf-8") == "VT_REQUESTS_PER_MINUTE=500\n"
+    assert WORKERS_ENV_VAR not in os.environ

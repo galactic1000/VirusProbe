@@ -1,153 +1,137 @@
-"""Upload and analysis polling."""
-
-from __future__ import annotations
+"""Submitting unknown files and URLs to VirusTotal and waiting for the verdict."""
 
 import asyncio
 import math
 import threading
-import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable
 from pathlib import Path
-from typing import Any, BinaryIO
-
-import sqlite3
+from time import monotonic
+from typing import Any
 
 import aiohttp
+from vt import Client as VTClient
+from vt.client import ClientResponse
 
-from .api_errors import is_batch_fatal_api_error
-from .models import ResultStatus, ScanResult, ScanTargetKind, ThreatLevel
-from .rate_limit import AsyncRateLimiter
+from .models import Stats
+from .rate_limit import AsyncRateLimiter, ScanCancelledError, check_cancel, is_cancelled, sleep_with_cancel_async
+from .service_results import extract_stats
 
-_UPLOAD_SIZE_THRESHOLD = 32 * 1024 * 1024  # 32 MB
-_UPLOAD_MAX_SIZE = 650 * 1024 * 1024  # 650 MB hard cap
-_MIN_POLL_INTERVAL = 15  # seconds between analysis status polls
+__all__ = [
+    "poll_analysis_async", "poll_interval_seconds", "submit_url_async", "upload_file_async", "upload_timeout",
+]
 
-class ScanCancelledError(Exception): ...
+_DIRECT_UPLOAD_LIMIT = 32 * 1024 * 1024  # bigger files need a one-off upload URL
+_UPLOAD_MAX_SIZE = 650 * 1024 * 1024  # VirusTotal's hard limit
+_MIN_POLL_INTERVAL = 15  # seconds
+_UPLOAD_BASE_TIMEOUT = 300  # seconds, vt-py's default for every request
+_SLOWEST_UPLOAD_SPEED = 64 * 1024  # bytes/second (~0.5 Mbit/s) a big upload is allowed to take
 
 
+def _file_form(file: Any, filename: str) -> aiohttp.MultipartWriter:
+    # Built by hand like vt-py does: aiohttp.FormData adds an RFC 5987 filename*= field
+    # that VirusTotal's upload server rejects.
+    part = aiohttp.get_payload(file)
+    safe_name = filename.replace('"', "'").replace("\r", "").replace("\n", "")
+    part.headers["Content-Disposition"] = f'form-data; name="file"; filename="{safe_name}"'
+    form = aiohttp.MultipartWriter("form-data")
+    form.append_payload(part)
+    return form
+
+
+def upload_timeout(file_size: int) -> aiohttp.ClientTimeout:
+    """vt-py gives every request 5 minutes in total, which a big file on a slow line can't meet."""
+    return aiohttp.ClientTimeout(total=_UPLOAD_BASE_TIMEOUT + file_size / _SLOWEST_UPLOAD_SPEED)
+
+
+async def _post_file(client: Any, url: str, form: aiohttp.MultipartWriter, timeout: aiohttp.ClientTimeout) -> Any:
+    if not isinstance(client, VTClient):  # test doubles
+        return await client.post_async(url, data=form)
+    # vt-py's post_async has no per-request timeout, so post on its session directly.
+    session = client._get_session()
+    return ClientResponse(
+        await session.post(client._full_url(url), data=form, proxy=client._proxy, timeout=timeout)
+    )
+
+
+async def _until_cancelled[T](awaitable: Awaitable[T], cancel_event: threading.Event | None) -> T:
+    """Await, but give up as soon as the user cancels: an upload can take many minutes."""
+    if cancel_event is None:
+        return await awaitable
+    task = asyncio.ensure_future(awaitable)
+    try:
+        while not task.done():
+            await asyncio.wait({task}, timeout=0.25)
+            if not task.done() and is_cancelled(cancel_event):
+                raise ScanCancelledError()
+        return task.result()
+    finally:
+        # Also when this task itself is cancelled, e.g. because another item hit a rejected key:
+        # the upload mustn't run on after its file and connection are closed.
+        if not task.done():
+            task.cancel()
+            await asyncio.wait({task})  # returns once it has stopped; its CancelledError stays in it
 
 
 async def upload_file_async(
     client: Any,
     rate_limiter: AsyncRateLimiter,
     file_path: str,
+    cancel_event: threading.Event | None = None,
 ) -> str:
+    """Upload a file and return the analysis ID. Only the file name is sent, never the local path."""
     path = Path(file_path)
-
-    def _stat_and_open() -> tuple[int, BinaryIO]:
-        st = path.stat()
-        return st.st_size, path.open("rb")
-
-    file_size, f = await asyncio.to_thread(_stat_and_open)
+    file_size = (await asyncio.to_thread(path.stat)).st_size
     if file_size > _UPLOAD_MAX_SIZE:
         raise ValueError("File exceeds VirusTotal upload limit (max 650 MB)")
-    try:
-        form = aiohttp.FormData()
-        form.add_field("file", f, filename=path.name)
-        if file_size >= _UPLOAD_SIZE_THRESHOLD:
-            await rate_limiter.acquire()
-            upload_url: str = await client.get_data_async("/files/upload_url")
-            await rate_limiter.acquire()
-            response = await client.post_async(upload_url, data=form)
-        else:
-            await rate_limiter.acquire()
-            response = await client.post_async("/files", data=form)
-        error = await client.get_error_async(response)
-        if error:
-            raise error
-        raw = await response.json_async()
-    finally:
-        await asyncio.to_thread(f.close)
+    upload_url = "/files"
+    if file_size >= _DIRECT_UPLOAD_LIMIT:
+        upload_url = await rate_limiter.request(lambda: client.get_data_async("/files/upload_url"), cancel_event)
+    file = await asyncio.to_thread(path.open, "rb")  # in a thread: opening can block (OneDrive, antivirus)
+    with file:  # closed directly, so even a second cancel can't leave it open
+        async def post() -> Any:
+            file.seek(0)  # from the start again if the quota retry repeats it
+            response = await _post_file(client, upload_url, _file_form(file, path.name), upload_timeout(file_size))
+            if error := await client.get_error_async(response):
+                raise error
+            return await response.json_async()
 
-    return raw["data"]["id"]
+        body = await rate_limiter.request(lambda: _until_cancelled(post(), cancel_event), cancel_event)
+    return body["data"]["id"]
 
 
-async def sleep_with_cancel_async(seconds: float, cancel_event: threading.Event | None = None) -> None:
-    if cancel_event is None:
-        await asyncio.sleep(max(0.0, seconds))
-        return
-    end = time.monotonic() + max(0.0, seconds)
-    while True:
-        if cancel_event.is_set():
-            raise ScanCancelledError()
-        remaining = end - time.monotonic()
-        if remaining <= 0:
-            return
-        await asyncio.sleep(min(0.25, remaining))
+async def submit_url_async(
+    client: Any,
+    rate_limiter: AsyncRateLimiter,
+    url: str,
+    cancel_event: threading.Event | None = None,
+) -> str:
+    """Ask VirusTotal to scan a URL and return the analysis ID."""
+    analysis = await rate_limiter.request(lambda: client.scan_url_async(url), cancel_event)
+    return analysis.id
 
 
 def poll_interval_seconds(requests_per_minute: int) -> int:
+    """Spend at most about half the rate limit on polling, leaving the rest for other lookups."""
     if requests_per_minute <= 0:
         return _MIN_POLL_INTERVAL
-    return max(_MIN_POLL_INTERVAL, int(math.ceil(120 / requests_per_minute)))
+    return max(_MIN_POLL_INTERVAL, math.ceil(120 / requests_per_minute))
 
 
 async def poll_analysis_async(
     client: Any,
     rate_limiter: AsyncRateLimiter,
+    analysis_id: str,
+    *,
     requests_per_minute: int,
     timeout_minutes: int,
-    analysis_id: str,
     cancel_event: threading.Event | None = None,
-) -> tuple[int, int, int, int]:
-    poll_interval = poll_interval_seconds(requests_per_minute)
-    deadline = None if timeout_minutes <= 0 else (time.monotonic() + (timeout_minutes * 60))
+) -> Stats:
+    deadline = monotonic() + timeout_minutes * 60 if timeout_minutes > 0 else None
     while True:
-        if cancel_event is not None and cancel_event.is_set():
-            raise ScanCancelledError()
-        if deadline is not None and time.monotonic() > deadline:
+        check_cancel(cancel_event)
+        if deadline is not None and monotonic() > deadline:
             raise TimeoutError(f"VirusTotal analysis timed out after {timeout_minutes} minute(s)")
-        await rate_limiter.acquire()
-        obj = await client.get_object_async(f"/analyses/{analysis_id}")
-        if obj.status == "completed":
-            stats = obj.stats
-            return (
-                int(stats.get("malicious", 0)),
-                int(stats.get("suspicious", 0)),
-                int(stats.get("harmless", 0)),
-                int(stats.get("undetected", 0)),
-            )
-        await sleep_with_cancel_async(poll_interval, cancel_event=cancel_event)
-
-
-async def upload_and_scan_async(
-    upload_file_fn: Callable[[str], Any],
-    poll_analysis_fn: Callable[[str, threading.Event | None], Any],
-    cache_save: Callable[[str, tuple[int, int, int, int]], Awaitable[None]],
-    classify_threat: Callable[[int, int], ThreatLevel],
-    error_result: Callable[[str, ScanTargetKind, str, str], ScanResult],
-    cancelled_result: Callable[[str, ScanTargetKind, str], ScanResult],
-    file_path: str,
-    file_hash: str,
-    cancel_event: threading.Event | None = None,
-) -> ScanResult:
-    try:
-        if cancel_event is not None and cancel_event.is_set():
-            raise ScanCancelledError()
-        analysis_id = await upload_file_fn(file_path)
-        malicious, suspicious, harmless, undetected = await poll_analysis_fn(analysis_id, cancel_event)
-    except ScanCancelledError:
-        return cancelled_result(file_path, ScanTargetKind.FILE, file_hash)
-    except Exception as exc:
-        if is_batch_fatal_api_error(exc):
-            raise
-        return error_result(file_path, ScanTargetKind.FILE, f"Upload failed: {exc}", file_hash)
-
-    try:
-        await cache_save(file_hash, (malicious, suspicious, harmless, undetected))
-    except sqlite3.Error:
-        pass
-
-    return ScanResult(
-        item=file_path,
-        kind=ScanTargetKind.FILE,
-        file_hash=file_hash,
-        malicious=malicious,
-        suspicious=suspicious,
-        harmless=harmless,
-        undetected=undetected,
-        threat_level=classify_threat(malicious, suspicious),
-        status=ResultStatus.OK,
-        message="Uploaded to VirusTotal and scanned",
-        was_uploaded=True,
-    )
+        analysis = await rate_limiter.request(lambda: client.get_object_async(f"/analyses/{analysis_id}"), cancel_event)
+        if analysis.status == "completed":
+            return extract_stats(analysis.stats)
+        await sleep_with_cancel_async(poll_interval_seconds(requests_per_minute), cancel_event)

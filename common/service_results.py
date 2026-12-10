@@ -1,125 +1,174 @@
-"""Result builders and threat classification."""
+"""Building ScanResults from VirusTotal objects. The verdict rule itself is in verdicts.py."""
 
-from __future__ import annotations
+from collections.abc import Mapping
+from datetime import datetime, timedelta, UTC
+from typing import Any
 
-import vt
+from .models import ResultStatus, ScanResult, ScanTargetKind, Stats, ThreatLevel
+from .verdicts import judge
 
-from .models import ResultStatus, ScanResult, ScanTargetKind, ThreatLevel
-from .env import HEX_CHARS
+# Detail fields worth showing per lookup type: (VirusTotal attribute, our label).
+_DETAIL_FIELDS: dict[ScanTargetKind, tuple[tuple[str, str], ...]] = {
+    ScanTargetKind.FILE: (
+        ("popular_threat_classification", "threat_label"),
+        ("type_description", "file_type"),
+        ("meaningful_name", "name"),
+        ("first_submission_date", "first_seen"),
+    ),
+    ScanTargetKind.URL: (
+        ("title", "title"),
+        ("last_final_url", "final_url"),
+        ("categories", "categories"),
+        ("reputation", "reputation"),
+    ),
+    ScanTargetKind.DOMAIN: (
+        ("categories", "categories"),
+        ("registrar", "registrar"),
+        ("creation_date", "created"),
+        ("reputation", "reputation"),
+    ),
+    ScanTargetKind.IP: (
+        ("country", "country"),
+        ("as_owner", "network_owner"),
+        ("network", "network"),
+        ("reputation", "reputation"),
+    ),
+}
+_DETAIL_FIELDS[ScanTargetKind.HASH] = _DETAIL_FIELDS[ScanTargetKind.FILE]
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_DETAIL_LABELS = {"sha256": "SHA-256", "final_url": "Final URL"}
 
 
-def _hash_type_label(value: str) -> str:
-    match len(value):
-        case 32:
-            return "MD5"
-        case 40:
-            return "SHA-1"
-        case _:
-            return "SHA-256"
+def detail_label(key: str) -> str:
+    """How the CLI and GUI show a detail: "final_url" -> "Final URL", "network_owner" -> "Network owner"."""
+    return _DETAIL_LABELS.get(key) or key.replace("_", " ").capitalize()
 
 
-def format_hash(value: str) -> str:
-    return f"{_hash_type_label(value)} hash: {value}"
+def _count(value: Any) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0  # a missing or odd count mustn't take the whole scan down
 
 
-def base_result(
-    item: str,
+def extract_stats(stats: Mapping[str, Any]) -> Stats:
+    return Stats(*(_count(stats.get(name)) for name in Stats._fields))
+
+
+def _categories(by_vendor: Mapping[Any, Any]) -> str:
+    """{"Sophos": "reference", "alphaMountain.ai": "Education, Reference (alphaMountain.ai)"}
+    -> "education, reference": one list, without vendor tags or case-only duplicates."""
+    found = set()
+    for vendor, text in by_vendor.items():
+        for category in str(text).removesuffix(f" ({vendor})").split(","):
+            if category := category.strip().lower():
+                found.add(category)
+    return ", ".join(sorted(found))
+
+
+def _most_common(entries: Any) -> str:
+    """[{"count": 5, "value": "trojan"}, {"count": 2, "value": "dropper"}] -> "trojan"."""
+    if not isinstance(entries, list):
+        return ""
+    ranked = [entry for entry in entries if isinstance(entry, Mapping) and entry.get("value")]
+    return str(max(ranked, key=lambda entry: _count(entry.get("count")))["value"]) if ranked else ""
+
+
+def _threat_label(classification: Mapping[str, Any]) -> str:
+    """VirusTotal's suggested label (e.g. "trojan.emotet/tiggre"), else category.name."""
+    if label := classification.get("suggested_threat_label"):
+        return str(label)
+    parts = (_most_common(classification.get(field)) for field in ("popular_threat_category", "popular_threat_name"))
+    return ".".join(part for part in parts if part)
+
+
+def _date(timestamp: Any) -> str:
+    if isinstance(timestamp, datetime):
+        return timestamp.date().isoformat()
+    # Not datetime.fromtimestamp: on Windows it rejects dates before 1970 (old WHOIS records).
+    return (_EPOCH + timedelta(seconds=timestamp)).date().isoformat()
+
+
+def _detail_text(attribute: str, value: Any) -> str:
+    if attribute.endswith("_date"):
+        return _date(value)
+    if attribute == "popular_threat_classification" and isinstance(value, Mapping):
+        return _threat_label(value)
+    if isinstance(value, Mapping):  # vendor -> category; vt-py returns it as a UserDict, not a dict
+        return _categories(value)
+    return str(value)
+
+
+def extract_details(kind: ScanTargetKind, obj: Any) -> dict[str, str]:
+    details = {}
+    for attribute, label in _DETAIL_FIELDS.get(kind, ()):
+        value = obj.get(attribute)
+        if value in (None, "", {}, []):
+            continue
+        try:
+            text = _detail_text(attribute, value)
+        except (TypeError, ValueError, OverflowError):
+            continue  # one unreadable field (e.g. a date in milliseconds) is just left out
+        if text:
+            details[label] = text
+    return details
+
+
+def found_result(
     kind: ScanTargetKind,
-    file_hash: str,
-    threat_level: ThreatLevel,
-    status: ResultStatus,
-    message: str,
-) -> ScanResult:
-    return ScanResult(
-        item=item,
-        kind=kind,
-        file_hash=file_hash,
-        threat_level=threat_level,
-        status=status,
-        message=message,
-    )
-
-
-def error_result(item: str, kind: ScanTargetKind, message: str, file_hash: str = "") -> ScanResult:
-    return base_result(item, kind, file_hash, ThreatLevel.ERROR, ResultStatus.ERROR, message)
-
-
-def cancelled_result(item: str, kind: ScanTargetKind, file_hash: str = "") -> ScanResult:
-    return base_result(item, kind, file_hash, ThreatLevel.CANCELLED, ResultStatus.CANCELLED, "Cancelled by user")
-
-
-
-def hash_error(value: str, message: str, file_hash: str = "") -> ScanResult:
-    return error_result(format_hash(value), ScanTargetKind.HASH, message, file_hash)
-
-
-def not_found_result(normalized_hash: str) -> ScanResult:
-    return base_result(
-        format_hash(normalized_hash),
-        ScanTargetKind.HASH,
-        normalized_hash,
-        ThreatLevel.UNDETECTED,
-        ResultStatus.UNDETECTED,
-        "No VirusTotal record found",
-    )
-
-
-def not_found_file_result(file_path: str, file_hash: str) -> ScanResult:
-    return base_result(
-        file_path,
-        ScanTargetKind.FILE,
-        file_hash,
-        ThreatLevel.UNDETECTED,
-        ResultStatus.UNDETECTED,
-        "No VirusTotal record found",
-    )
-
-
-def is_sha256(value: str) -> bool:
-    return len(value) == 64 and all(c in HEX_CHARS for c in value)
-
-
-def is_valid_hash(value: str) -> bool:
-    return len(value) in (32, 40, 64) and all(c in HEX_CHARS for c in value)
-
-
-def classify_threat(malicious: int, suspicious: int = 0) -> ThreatLevel:
-    if malicious >= 10:
-        return ThreatLevel.MALICIOUS
-    elif malicious > 0 or suspicious >= 3:
-        return ThreatLevel.SUSPICIOUS
-    return ThreatLevel.CLEAN
-
-
-def extract_stats(obj: vt.Object) -> tuple[int, int, int, int]:
-    stats = obj.last_analysis_stats
-    return (
-        int(stats["malicious"]),
-        int(stats["suspicious"]),
-        int(stats["harmless"]),
-        int(stats["undetected"]),
-    )
-
-
-def stats_result(
+    item: str,
+    stats: Stats,
     *,
-    item: str,
-    kind: ScanTargetKind,
-    file_hash: str,
-    stats: tuple[int, int, int, int],
-    was_cached: bool,
+    file_hash: str = "",
+    details: dict[str, str] | None = None,
+    cached: bool = False,
+    uploaded: bool = False,
 ) -> ScanResult:
-    malicious, suspicious, harmless, undetected = stats
+    if uploaded:
+        action = "Submitted" if kind is ScanTargetKind.URL else "Uploaded"
+        message = f"{action} to VirusTotal and scanned"
+    elif cached:
+        message = "Using cached result"
+    else:
+        message = "Queried VirusTotal API"
+    verdict = judge(kind, stats)
     return ScanResult(
         item=item,
         kind=kind,
         file_hash=file_hash,
-        malicious=malicious,
-        suspicious=suspicious,
-        harmless=harmless,
-        undetected=undetected,
-        threat_level=classify_threat(malicious, suspicious),
-        status=ResultStatus.OK,
-        message="Using cached result" if was_cached else "Queried VirusTotal API",
-        was_cached=was_cached,
+        malicious=stats.malicious,
+        suspicious=stats.suspicious,
+        harmless=stats.harmless,
+        undetected=stats.undetected,
+        threat_level=verdict.level,
+        message=message,
+        reason=verdict.reason,
+        was_cached=cached,
+        was_uploaded=uploaded,
+        details=details or {},
+    )
+
+
+def undetected_result(kind: ScanTargetKind, item: str, *, cached: bool = False) -> ScanResult:
+    return ScanResult(
+        item=item,
+        kind=kind,
+        threat_level=ThreatLevel.UNDETECTED,
+        status=ResultStatus.UNDETECTED,
+        message="No VirusTotal record found",
+        was_cached=cached,
+    )
+
+
+def error_result(kind: ScanTargetKind, item: str, message: str) -> ScanResult:
+    return ScanResult(
+        item=item, kind=kind,
+        threat_level=ThreatLevel.ERROR, status=ResultStatus.ERROR, message=message,
+    )
+
+
+def cancelled_result(kind: ScanTargetKind, item: str) -> ScanResult:
+    return ScanResult(
+        item=item, kind=kind,
+        threat_level=ThreatLevel.CANCELLED, status=ResultStatus.CANCELLED, message="Cancelled by user",
     )

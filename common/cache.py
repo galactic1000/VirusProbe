@@ -1,311 +1,183 @@
-"""SQLite + in-memory LRU cache for VirusTotal scan results."""
+"""SQLite cache of VirusTotal lookups, so repeat scans don't spend API quota."""
 
-from __future__ import annotations
-
+import itertools
+import json
 import sqlite3
-import struct
 import threading
 import time
-from collections import OrderedDict
 from pathlib import Path
+from typing import NamedTuple
 
 from .env import BASE_DIR
-from .models import CacheEntry
+from .models import Stats
 
 CACHE_DB: Path = BASE_DIR / ".cache" / "vt_cache.db"
 
+_DAY = 24 * 60 * 60
+_SCHEMA_VERSION = 2  # version 1 was the hash-only "scans" table
+_PRUNE_EVERY_WRITES = 50
+_BUSY_TIMEOUT = 5.0  # seconds a write waits while another thread's write finishes
+
+
+class CacheEntry(NamedTuple):
+    stats: Stats | None  # None: VirusTotal had no record
+    details: dict[str, str]
+
 
 class ScanCache:
-    _TRIM_INTERVAL_WRITES = 50
-    _WAL_AUTOCHECKPOINT_PAGES = 1000
-    _CACHE_SIZE_KIB = 4096
-    _RESULT_TYPE_STATS = 0
-    _RESULT_TYPE_NOT_FOUND = 1
-    _DEFAULT_NOT_FOUND_EXPIRY_SECONDS = 24 * 60 * 60
+    """Maps a lookup key (e.g. "file:<sha256>", "domain:example.com") to its last result.
+
+    Safe to use from several threads at once: the scanner calls it from worker threads via
+    asyncio.to_thread. Each thread gets its own connection, made the first time it uses the cache,
+    and in WAL mode a read never waits for another thread's write; two writes take turns, with
+    SQLite waiting up to _BUSY_TIMEOUT for the other to finish.
+    """
 
     def __init__(
         self,
-        cache_db: Path,
-        cache_expiry_days: int = 7,
-        cache_max_rows: int = 10000,
-        memory_cache_max_entries: int = 512,
+        path: Path,
+        *,
+        found_ttl: int = 7 * _DAY,
+        not_found_ttl: int = _DAY,  # unknown items may be submitted by someone else soon
+        max_rows: int = 10_000,
     ) -> None:
-        self.cache_db = cache_db
-        self._expiry_seconds: int = cache_expiry_days * 24 * 60 * 60
-        self._not_found_expiry_seconds = self._DEFAULT_NOT_FOUND_EXPIRY_SECONDS
-        self._max_rows = cache_max_rows
-        self._memory: OrderedDict[str, tuple[tuple[int, int, int, int], int, int]] = OrderedDict()
-        self._memory_max = memory_cache_max_entries
-        self._conn: sqlite3.Connection | None = None
-        self._lock = threading.Lock()
-        self._writes_since_trim = 0
-        self._row_count = 0
+        self.path = path
+        self._found_ttl = found_ttl
+        self._not_found_ttl = not_found_ttl
+        self._max_rows = max_rows
+        self._local = threading.local()  # this thread's (generation, connection)
+        self._connections: list[sqlite3.Connection] = []  # every thread's, so close() can close them all
+        # Only taken to open or close the cache and to add a thread's connection, never to read or write.
+        self._connections_lock = threading.Lock()
+        self._generation = 0  # bumped by close(), so threads stop using the connections it closed
+        self._is_open = False
+        self._writes = itertools.count(1)  # safe to share: each next() is a single step
 
-    def _get_conn(self) -> sqlite3.Connection:
-        if self._conn is None:
-            self.cache_db.parent.mkdir(parents=True, exist_ok=True)
-            self._conn = sqlite3.connect(str(self.cache_db), check_same_thread=False)
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA synchronous=NORMAL")
-            self._conn.execute(f"PRAGMA wal_autocheckpoint={self._WAL_AUTOCHECKPOINT_PAGES}")
-            self._conn.execute(f"PRAGMA cache_size=-{self._CACHE_SIZE_KIB}")
-            self._conn.execute("PRAGMA temp_store=MEMORY")
-        return self._conn
+    def open(self) -> None:
+        with self._connections_lock:
+            if self._is_open:
+                return
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                conn = self._connect(set_up=True)
+            except sqlite3.OperationalError:
+                raise  # e.g. locked or read-only: the file itself is fine
+            except sqlite3.DatabaseError:
+                # Damaged (e.g. by a sync tool): it only holds a cache, so start afresh.
+                self._delete_files()
+                conn = self._connect(set_up=True)
+            self._adopt(conn)
+            self._is_open = True
+
+    def _delete_files(self) -> None:
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            self.path.with_name(self.path.name + suffix).unlink(missing_ok=True)
+
+    def _connect(self, *, set_up: bool = False) -> sqlite3.Connection:
+        """A new connection. The first, made by open(), also sets the file up."""
+        # check_same_thread=False only so close() can close every thread's connection; each one is
+        # otherwise only used by the thread that made it.
+        conn = sqlite3.connect(self.path, timeout=_BUSY_TIMEOUT, check_same_thread=False)
+        try:
+            conn.execute("PRAGMA synchronous=NORMAL")  # per connection
+            if set_up:
+                conn.execute("PRAGMA journal_mode=WAL")  # kept in the file, so once is enough
+                if conn.execute("PRAGMA user_version").fetchone()[0] != _SCHEMA_VERSION:
+                    conn.executescript(
+                        f"""
+                        DROP TABLE IF EXISTS scans;
+                        DROP TABLE IF EXISTS lookups;
+                        CREATE TABLE lookups (
+                            key TEXT PRIMARY KEY,
+                            malicious INTEGER,
+                            suspicious INTEGER,
+                            harmless INTEGER,
+                            undetected INTEGER,
+                            details TEXT NOT NULL DEFAULT '{{}}',
+                            saved_at INTEGER NOT NULL
+                        ) WITHOUT ROWID;
+                        CREATE INDEX lookups_saved_at ON lookups(saved_at);
+                        PRAGMA user_version = {_SCHEMA_VERSION};
+                        """
+                    )
+                self._prune(conn)
+                conn.commit()
+        except sqlite3.Error:
+            conn.close()
+            raise
+        return conn
+
+    def _adopt(self, conn: sqlite3.Connection) -> None:
+        """Make `conn` this thread's connection. Called with _connections_lock held."""
+        self._connections.append(conn)
+        self._local.connection = (self._generation, conn)
 
     def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                self._conn.close()
-                self._conn = None
+        """Close every thread's connection. Call it once no thread is using the cache."""
+        with self._connections_lock:
+            for conn in self._connections:
+                conn.close()
+            self._connections.clear()
+            self._generation += 1
+            self._is_open = False
 
-    def init(self) -> None:
-        with self._lock:
-            conn = self._get_conn()
-            cursor = conn.cursor()
-            self._ensure_schema(cursor)
-            self._row_count = self._count_rows_locked(cursor)
-            self._prune_locked(cursor)
-            conn.commit()
+    def get(self, key: str) -> CacheEntry | None:
+        row = self._connection().execute(
+            "SELECT malicious, suspicious, harmless, undetected, details, saved_at FROM lookups WHERE key = ?",
+            (key,),
+        ).fetchone()
+        if row is None:
+            return None
+        *counts, details, saved_at = row
+        found = counts[0] is not None
+        if time.time() - saved_at > (self._found_ttl if found else self._not_found_ttl):
+            return None  # expired rows are removed by the next prune
+        return CacheEntry(Stats(*counts) if found else None, json.loads(details))
+
+    def put(self, key: str, stats: Stats | None, details: dict[str, str] | None = None) -> None:
+        counts = tuple(stats) if stats is not None else (None, None, None, None)
+        conn = self._connection()
+        with conn:  # one transaction: committed at the end, or rolled back on an error
+            conn.execute(
+                "INSERT OR REPLACE INTO lookups VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (key, *counts, json.dumps(details or {}), int(time.time())),
+            )
+            if next(self._writes) % _PRUNE_EVERY_WRITES == 0:
+                self._prune(conn)
+
+    def delete(self, key: str) -> None:
+        conn = self._connection()
+        with conn:
+            conn.execute("DELETE FROM lookups WHERE key = ?", (key,))
 
     def clear(self) -> int:
-        with self._lock:
-            conn = self._get_conn()
-            cursor = conn.cursor()
-            self._ensure_schema(cursor)
-            cursor.execute("SELECT COUNT(*) FROM scans")
-            deleted = int(cursor.fetchone()[0])
-            cursor.execute("DELETE FROM scans")
-            cursor.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            original_row_count = self._row_count
-            self._row_count = 0
-            try:
-                conn.commit()
-            except Exception:
-                self._rollback_conn(conn)
-                self._row_count = original_row_count
-                raise
-            self._memory.clear()
+        conn = self._connection()
+        with conn:
+            deleted = conn.execute("DELETE FROM lookups").rowcount
+        # Shrink the WAL file too. If another thread is reading, SQLite does what it can and says so,
+        # rather than failing.
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return deleted
 
-    def get(self, file_hash: str) -> tuple[int, int, int, int] | None:
-        entry = self.get_entry(file_hash)
-        if entry is None:
-            return None
-        if entry.is_not_found:
-            return None
-        return entry.stats
+    def _connection(self) -> sqlite3.Connection:
+        """This thread's connection, made the first time the thread uses the cache."""
+        mine = getattr(self._local, "connection", None)
+        if mine is not None and mine[0] == self._generation:
+            return mine[1]
+        with self._connections_lock:
+            if not self._is_open:
+                raise RuntimeError("ScanCache.open() has not been called")
+            conn = self._connect()
+            self._adopt(conn)
+        return conn
 
-    def get_entry(self, file_hash: str) -> CacheEntry | None:
-        with self._lock:
-            entry = self._memory_get_entry(file_hash)
-            if entry is not None:
-                return entry
-
-            conn = self._get_conn()
-            cursor = conn.cursor()
-            hash_bytes = bytes.fromhex(file_hash)
-            cursor.execute("SELECT stats, timestamp, result_type FROM scans WHERE hash = ?", (hash_bytes,))
-            if row := cursor.fetchone():
-                stats_blob, timestamp, result_type = row
-                entry_timestamp = int(timestamp)
-                entry_result_type = int(result_type)
-                if entry_timestamp >= self._cutoff_ts(entry_result_type):
-                    stats = struct.unpack(">4I", stats_blob)
-                    self._memory_set(file_hash, stats, entry_timestamp, entry_result_type)
-                    return CacheEntry(stats=stats, is_not_found=entry_result_type == self._RESULT_TYPE_NOT_FOUND)
-                original_row_count = self._row_count
-                cursor.execute("DELETE FROM scans WHERE hash = ?", (hash_bytes,))
-                if cursor.rowcount > 0:
-                    self._row_count = max(0, self._row_count - cursor.rowcount)
-                try:
-                    conn.commit()
-                except Exception:
-                    self._rollback_conn(conn)
-                    self._row_count = original_row_count
-                    raise
-        return None
-
-    def peek_memory_entry(self, file_hash: str) -> CacheEntry | None:
-        with self._lock:
-            return self._memory_get_entry(file_hash)
-
-    def save(self, file_hash: str, stats: tuple[int, int, int, int]) -> None:
-        self._save_entry(file_hash, stats, self._RESULT_TYPE_STATS)
-
-    def save_not_found(self, file_hash: str) -> None:
-        self._save_entry(file_hash, (0, 0, 0, 0), self._RESULT_TYPE_NOT_FOUND)
-
-    def _save_entry(self, file_hash: str, stats: tuple[int, int, int, int], result_type: int) -> None:
-        with self._lock:
-            conn = self._get_conn()
-            cursor = conn.cursor()
-            hash_bytes = bytes.fromhex(file_hash)
-            packed_stats = struct.pack(">4I", *stats)
-            timestamp = int(time.time())
-            cutoff_ts = timestamp - self._expiry_seconds
-            not_found_cutoff_ts = timestamp - self._not_found_expiry_seconds
-            original_row_count = self._row_count
-            original_writes_since_trim = self._writes_since_trim
-            cursor.execute(
-                "INSERT OR IGNORE INTO scans (hash, stats, timestamp, result_type) VALUES (?, ?, ?, ?)",
-                (hash_bytes, packed_stats, timestamp, result_type),
-            )
-            if cursor.rowcount > 0:
-                self._row_count += 1
-            else:
-                cursor.execute(
-                    "UPDATE scans SET stats = ?, timestamp = ?, result_type = ? WHERE hash = ?",
-                    (packed_stats, timestamp, result_type, hash_bytes),
-                )
-            self._writes_since_trim += 1
-            if self._writes_since_trim >= self._TRIM_INTERVAL_WRITES:
-                cursor.execute(
-                    """
-                    DELETE FROM scans
-                    WHERE (result_type = ? AND timestamp < ?)
-                       OR (result_type = ? AND timestamp < ?)
-                    """,
-                    (
-                        self._RESULT_TYPE_STATS,
-                        cutoff_ts,
-                        self._RESULT_TYPE_NOT_FOUND,
-                        not_found_cutoff_ts,
-                    ),
-                )
-                if cursor.rowcount > 0:
-                    self._row_count = max(0, self._row_count - cursor.rowcount)
-                self._writes_since_trim = 0
-            self._enforce_row_cap_locked(cursor)
-            try:
-                conn.commit()
-            except Exception:
-                self._rollback_conn(conn)
-                self._row_count = original_row_count
-                self._writes_since_trim = original_writes_since_trim
-                raise
-            self._memory_set(file_hash, stats, timestamp, result_type)
-
-    _CREATE_SQL = (
-        "CREATE TABLE IF NOT EXISTS scans ("
-        "hash BLOB PRIMARY KEY, "
-        "stats BLOB NOT NULL, "
-        "timestamp INTEGER NOT NULL, "
-        "result_type INTEGER NOT NULL DEFAULT 0"
-        ") WITHOUT ROWID"
-    )
-
-    @staticmethod
-    def _has_required_columns(cursor: sqlite3.Cursor) -> bool:
-        cursor.execute("PRAGMA table_info(scans)")
-        existing_columns = {row[1] for row in cursor.fetchall()}
-        return {"hash", "stats", "timestamp", "result_type"}.issubset(existing_columns)
-
-    @staticmethod
-    def _is_without_rowid(cursor: sqlite3.Cursor) -> bool:
-        cursor.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='scans'")
-        row = cursor.fetchone()
-        if not row or not row[0]:
-            return False
-        return "WITHOUT ROWID" in str(row[0]).upper()
-
-    def _ensure_schema(self, cursor: sqlite3.Cursor) -> None:
-        cursor.execute(self._CREATE_SQL)
-        if not self._has_required_columns(cursor):
-            cursor.execute("DROP TABLE IF EXISTS scans")
-            cursor.execute(self._CREATE_SQL)
-        elif not self._is_without_rowid(cursor):
-            cursor.execute("DROP TABLE IF EXISTS scans_new")
-            cursor.execute(
-                """
-                CREATE TABLE scans_new (
-                    hash BLOB PRIMARY KEY,
-                    stats BLOB NOT NULL,
-                    timestamp INTEGER NOT NULL,
-                    result_type INTEGER NOT NULL DEFAULT 0
-                ) WITHOUT ROWID
-                """
-            )
-            cursor.execute(
-                "INSERT OR REPLACE INTO scans_new (hash, stats, timestamp, result_type) "
-                "SELECT hash, stats, timestamp, result_type FROM scans"
-            )
-            cursor.execute("DROP TABLE scans")
-            cursor.execute("ALTER TABLE scans_new RENAME TO scans")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_scans_timestamp ON scans(timestamp)")
-
-    def _enforce_row_cap_locked(self, cursor: sqlite3.Cursor) -> None:
-        overflow = self._row_count - self._max_rows
-        if overflow > 0:
-            cursor.execute(
-                """
-                DELETE FROM scans
-                WHERE hash IN (
-                    SELECT hash FROM scans
-                    ORDER BY timestamp ASC
-                    LIMIT ?
-                )
-                """,
-                (overflow,),
-            )
-            if cursor.rowcount > 0:
-                self._row_count = max(0, self._row_count - cursor.rowcount)
-
-    def _prune_locked(self, cursor: sqlite3.Cursor) -> None:
+    def _prune(self, conn: sqlite3.Connection) -> None:
         now = int(time.time())
-        cursor.execute(
-            """
-            DELETE FROM scans
-            WHERE (result_type = ? AND timestamp < ?)
-               OR (result_type = ? AND timestamp < ?)
-            """,
-            (
-                self._RESULT_TYPE_STATS,
-                now - self._expiry_seconds,
-                self._RESULT_TYPE_NOT_FOUND,
-                now - self._not_found_expiry_seconds,
-            ),
+        conn.execute(
+            "DELETE FROM lookups WHERE saved_at < CASE WHEN malicious IS NULL THEN ? ELSE ? END",
+            (now - self._not_found_ttl, now - self._found_ttl),
         )
-        if cursor.rowcount > 0:
-            self._row_count = max(0, self._row_count - cursor.rowcount)
-        self._enforce_row_cap_locked(cursor)
-
-    @staticmethod
-    def _count_rows_locked(cursor: sqlite3.Cursor) -> int:
-        cursor.execute("SELECT COUNT(*) FROM scans")
-        return int(cursor.fetchone()[0])
-
-    def _cutoff_ts(self, result_type: int = _RESULT_TYPE_STATS) -> int:
-        expiry = self._not_found_expiry_seconds if result_type == self._RESULT_TYPE_NOT_FOUND else self._expiry_seconds
-        return int(time.time()) - expiry
-
-    @staticmethod
-    def _rollback_conn(conn: sqlite3.Connection) -> None:
-        try:
-            conn.rollback()
-        except sqlite3.Error:
-            pass
-
-    def _memory_get_entry(self, file_hash: str) -> CacheEntry | None:
-        result = self._memory.get(file_hash)
-        if result is not None:
-            stats, timestamp, result_type = result
-            if timestamp < self._cutoff_ts(result_type):
-                self._memory.pop(file_hash, None)
-                return None
-            self._memory.move_to_end(file_hash)
-            return CacheEntry(stats=stats, is_not_found=result_type == self._RESULT_TYPE_NOT_FOUND)
-        return None
-
-    def _memory_set(
-        self,
-        file_hash: str,
-        stats: tuple[int, int, int, int],
-        timestamp: int,
-        result_type: int,
-    ) -> None:
-        if file_hash in self._memory:
-            self._memory.move_to_end(file_hash)
-        self._memory[file_hash] = (stats, timestamp, result_type)
-        if len(self._memory) > self._memory_max:
-            self._memory.popitem(last=False)
-
+        conn.execute(
+            "DELETE FROM lookups WHERE key IN (SELECT key FROM lookups ORDER BY saved_at DESC LIMIT -1 OFFSET ?)",
+            (self._max_rows,),
+        )
