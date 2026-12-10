@@ -1,0 +1,33 @@
+# The exact versions the tests and builds use: the ones VirusProbe was last tested with.
+# Without this, CI installs the newest of everything, and a release could ship a library
+# version (ttkbootstrap 2, say) the app has never run on. Update after testing newer ones.
+# Used with -c: it pins versions, it doesn't install anything by itself.
+aiofiles==25.1.0
+aiohappyeyeballs==2.6.1
+aiohttp==3.13.3
+aiosignal==1.4.0
+altgraph==0.17.5
+attrs==25.4.0
+colorama==0.4.6
+frozenlist==1.8.0
+idna==3.11
+iniconfig==2.3.0
+multidict==6.7.1
+packaging==26.0
+pefile==2024.8.26
+pillow==12.1.1
+pluggy==1.6.0
+propcache==0.4.1
+Pygments==2.19.2
+pyinstaller==6.19.0
+pyinstaller-hooks-contrib==2026.2
+pytest==9.0.2
+pytest-asyncio==1.5.0
+pytest-mock==3.15.1
+python-dotenv==1.2.1
+pywin32-ctypes==0.2.3
+ruff==0.15.6
+tkinterdnd2==0.4.3
+ttkbootstrap==1.20.1
+vt-py==0.22.0
+yarl==1.22.0

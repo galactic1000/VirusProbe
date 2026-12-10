@@ -63,12 +63,14 @@ jobs:
         with:
           python-version: '3.14'
           cache: 'pip'
-          cache-dependency-path: '**/requirements*.txt'
+          cache-dependency-path: |
+            **/requirements*.txt
+            .github/constraints.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-cli.txt -r requirements-gui.txt -r .github/requirements-build.txt
+          pip install -r requirements-cli.txt -r requirements-gui.txt -r .github/requirements-build.txt -c .github/constraints.txt
 
       - name: Refresh the list of top-level domains
         # Ship IANA's current list; if IANA can't be reached, the committed copy is used.
