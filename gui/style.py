@@ -1,4 +1,4 @@
-"""Light and dark themes, including following the system setting."""
+"""Light and dark themes, including following the system setting, and colour helpers."""
 
 import re
 import subprocess
@@ -9,55 +9,76 @@ from ttkbootstrap import Style
 
 from common import THEME_DARK, THEME_LIGHT
 
-LIGHT_THEME = "flatly"
-DARK_THEME = "darkly"
+THEME = "bootstrap"  # ttkbootstrap's bootstrap-light and bootstrap-dark
 _DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 _DWMWA_WINDOW_CORNER_PREFERENCE = 33
 _DWMWCP_ROUNDSMALL = 3  # the radius Windows 11 gives its own menus
 _GNOME_COLOR_SCHEME = re.compile(r"uint32\s+(\d+)")
+READABLE = 4.5  # the contrast WCAG asks of text
 
 
-def theme_name(theme_mode: str) -> str:
-    if theme_mode == THEME_DARK:
-        return DARK_THEME
-    if theme_mode == THEME_LIGHT:
-        return LIGHT_THEME
-    return DARK_THEME if system_prefers_dark() else LIGHT_THEME
+def mix(color: str, other: str, amount: float) -> str:
+    """Blend two #rrggbb colours: amount=0 gives `color`, 1 gives `other`."""
+    a = [int(color[i : i + 2], 16) for i in (1, 3, 5)]
+    b = [int(other[i : i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in zip(a, b, strict=True))
 
 
-def apply_theme(root: tk.Misc, theme_mode: str) -> None:
-    Style.get_instance().theme_use(theme_name(theme_mode))
-    apply_titlebar_theme(root)
+def contrast(color: str, other: str) -> float:
+    """WCAG contrast ratio of two #rrggbb colours, from 1 (none) to 21 (black on white)."""
+
+    def luminance(c: str) -> float:
+        channels = (int(c[i : i + 2], 16) / 255 for i in (1, 3, 5))
+        r, g, b = (x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in channels)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    light, dark = sorted((luminance(color), luminance(other)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def readable(color: str, background: str, text: str) -> str:
+    """`color`, moved towards `text` just enough to be readable on `background`."""
+    for step in range(21):
+        candidate = mix(color, text, step / 20)
+        if contrast(candidate, background) >= READABLE:
+            return candidate
+    return text
+
+
+def light_or_dark(theme_mode: str) -> str:
+    """The setting itself, or for auto whichever the system uses."""
+    if theme_mode in (THEME_LIGHT, THEME_DARK):
+        return theme_mode
+    return THEME_DARK if system_prefers_dark() else THEME_LIGHT
+
+
+def apply_theme(theme_mode: str) -> None:
+    """Switch to the light or dark theme; on_theme_change hooks recolour the rest."""
+    Style.get_instance().theme_mode = light_or_dark(theme_mode)
 
 
 def apply_titlebar_theme(window: tk.Misc) -> None:
     """Windows draws title bars itself; tell it to match the app's theme."""
-    if sys.platform != "win32":
-        return
-    import ctypes
-
     style = Style.get_instance()
-    dark = style is not None and style.theme.type == "dark"
-    window.update_idletasks()
-    hwnd = ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
-    value = ctypes.c_int(int(dark))
-    ctypes.windll.dwmapi.DwmSetWindowAttribute(
-        ctypes.c_void_p(hwnd), _DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(value), ctypes.sizeof(value)
-    )
+    _set_window_attribute(window, _DWMWA_USE_IMMERSIVE_DARK_MODE, int(style is not None and style.theme.mode == "dark"))
 
 
 def round_corners(window: tk.Misc) -> None:
     """Small rounded corners, like Windows 11's own menus; older Windows ignores it."""
+    _set_window_attribute(window, _DWMWA_WINDOW_CORNER_PREFERENCE, _DWMWCP_ROUNDSMALL)
+
+
+def _set_window_attribute(window: tk.Misc, attribute: int, value: int) -> None:
+    """Set one of the window frame's attributes that Windows draws itself; nothing elsewhere."""
     if sys.platform != "win32":
         return
     import ctypes
 
     window.update_idletasks()
     hwnd = ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
-    value = ctypes.c_int(_DWMWCP_ROUNDSMALL)
-    ctypes.windll.dwmapi.DwmSetWindowAttribute(
-        ctypes.c_void_p(hwnd), _DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(value), ctypes.sizeof(value)
-    )
+    number = ctypes.c_int(value)
+    size = ctypes.sizeof(number)
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), attribute, ctypes.byref(number), size)
 
 
 def system_prefers_dark() -> bool:

@@ -1,9 +1,5 @@
-"""Small windows drawn in the app's own theme: the right-click menu and the "scan complete" notice.
-
-tk.Menu is a native menu on Windows: it can only be recoloured, and keeps its white 3D border,
-its own font and spacing, and embossed grey for disabled items, so it looks out of place.
-ttkbootstrap's ToastNotification ignores the app's theme too (a flat grey box with a Windows logo).
-"""
+"""The right-click menu and the "scan complete" notice, in the app's theme. (tk.Menu is a native
+Windows menu, which only takes colours and looks out of place.)"""
 
 import sys
 import tkinter as tk
@@ -13,10 +9,13 @@ from tkinter import font as tkfont
 
 import ttkbootstrap as ttk
 from PIL import Image, ImageTk
+from ttkbootstrap.utils import scale_size
 
 from .style import round_corners
 
 MenuItem = tuple[str, Callable[[], object]] | None  # None draws a dividing line
+_PANEL = "@card.bordered"  # a raised panel with a hairline border, in either theme
+_ON_PANEL = "@card"  # labels and lines on it
 
 
 class PopupMenu:
@@ -27,25 +26,26 @@ class PopupMenu:
         self._window: tk.Toplevel | None = None
         self._items: list[tuple[ttk.Label, Callable[[], object]]] = []
         self._active = -1
+        self._plain = ""  # an item's style when not hovered
 
     def show(self, items: Sequence[MenuItem], x: int, y: int) -> None:
         self.close()
         window = tk.Toplevel(self.root)
         window.withdraw()
         window.overrideredirect(True)  # no title bar or native border
-        window.configure(background=ttk.Style().lookup("PopupBorder.TFrame", "background"))
-        body = ttk.Frame(window, style="Popup.TFrame", padding=4)
-        body.pack(fill=tk.BOTH, expand=True, padx=1, pady=1)  # the 1 px around it is the border
+        body = ttk.Frame(window, bootstyle=_PANEL, padding=scale_size(window, 4))
+        body.pack(fill=tk.BOTH, expand=True)
 
         line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
-        padding = (line * 3 // 4, line // 3, line * 2, line // 3)  # grows with the display's scaling
+        padding = (line * 3 // 4, line // 3, line * 2, line // 3)
         self._items = []
         for item in items:
             if item is None:
-                ttk.Frame(body, style="PopupBorder.TFrame", height=1).pack(fill=tk.X, padx=8, pady=line // 4)
+                ttk.Separator(body, bootstyle=_ON_PANEL).pack(fill=tk.X, padx=scale_size(window, 8), pady=line // 4)
                 continue
             text, command = item
-            label = ttk.Label(body, text=text, style="PopupItem.TLabel", padding=padding)
+            label = ttk.Label(body, text=text, bootstyle=_ON_PANEL, padding=padding)
+            self._plain = label.cget("style")
             label.pack(fill=tk.X)
             index = len(self._items)
             label.bind("<Enter>", lambda _e, i=index: self._highlight(i))
@@ -59,8 +59,8 @@ class PopupMenu:
         window.bind("<Return>", lambda _e: self._choose_active())
         window.bind("<FocusOut>", lambda _e: self.root.after(1, self._close_if_unfocused))
 
-        # Keep it on screen: open above or to the left of the pointer when there's no room below or
-        # right. No clamping at 0: a monitor left of or above the main one has negative coordinates.
+        # Open above or left of the pointer when there's no room. No clamping at 0: other monitors
+        # can have negative coordinates.
         window.update_idletasks()
         width, height = window.winfo_reqwidth(), window.winfo_reqheight()
         if x + width > window.winfo_screenwidth():
@@ -90,7 +90,7 @@ class PopupMenu:
 
     def _highlight(self, index: int) -> None:
         for i, (label, _command) in enumerate(self._items):
-            label.configure(style="PopupActive.TLabel" if i == index else "PopupItem.TLabel")
+            label.configure(style="PopupActive.TLabel" if i == index else self._plain)
         self._active = index
 
     def _move(self, step: int) -> None:
@@ -107,56 +107,56 @@ class PopupMenu:
         command()
 
 
+class _Notice(ttk.ToastNotification):
+    """ttkbootstrap's toast on the menu's card panel, with the app's icon, and a click that calls
+    `on_click`. Its widgets are changed once built, as its options can't do either."""
+
+    def __init__(self, title: str, message: str, *, icon: ImageTk.PhotoImage, on_click: Callable[[], object],
+                 duration: int, position: tuple[int, int, str]) -> None:
+        super().__init__(title, message, duration=duration, icon="", position=position, topmost=True, alpha=1.0)
+        self._image, self._on_click = icon, on_click
+
+    def show_toast(self) -> _Notice:
+        super().show_toast()
+        self.container.configure(bootstyle=_PANEL)
+        for label in self.container.winfo_children():
+            label.configure(bootstyle=_ON_PANEL)
+        self.container.grid_slaves(row=0, column=0)[0].configure(image=self._image)  # where its glyph would be
+        # Replaces its close-on-click, bound on the window.
+        self.toplevel.bind("<ButtonPress>", lambda _e: self._on_click())
+        self._reposition()  # the icon made it wider
+        round_corners(self.toplevel)
+        return self
+
+
 class Toast:
-    """A notice in a corner of the screen, for when a scan finishes while the window is in the
-    background. Looks like the right-click menu; a click on it brings the app to the front."""
+    """A corner notice for a scan that finishes in the background. A click brings the app forward."""
 
     def __init__(self, root: tk.Tk, icon: Path) -> None:
         self.root = root
         self._icon_path = icon
         self._icon: ImageTk.PhotoImage | None = None
-        self._window: tk.Toplevel | None = None
-        self._timer: str | None = None
-        self._bold: tkfont.Font | None = None  # kept here: Tk deletes a font once Python drops it
+        self._notice: _Notice | None = None
 
     def show(self, title: str, message: str, duration_ms: int = 4000) -> None:
         self.close()
-        window = tk.Toplevel(self.root)
-        window.withdraw()
-        window.overrideredirect(True)  # no title bar or taskbar entry
-        window.attributes("-topmost", True)  # the app is in the background, so it would be hidden
-        style = ttk.Style()
-        window.configure(background=style.lookup("PopupBorder.TFrame", "background"))
-        body = ttk.Frame(window, style="Popup.TFrame", padding=self._px(12, 10, 18, 12))
-        body.pack(fill=tk.BOTH, expand=True, padx=1, pady=1)  # the 1 px around it is the border
-
         line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
-        self._bold = bold = tkfont.nametofont("TkDefaultFont").copy()
-        bold.configure(weight="bold")
-        muted = style.lookup("Muted.TLabel", "foreground")
-        icon = ttk.Label(body, image=self._app_icon(line * 2), style="PopupItem.TLabel")
-        icon.grid(row=0, column=0, rowspan=2, sticky=tk.N, padx=(0, line * 2 // 3))
-        heading = ttk.Label(body, text=title, font=bold, style="PopupItem.TLabel")
-        heading.grid(row=0, column=1, sticky=tk.W)
-        text = ttk.Label(body, text=message, style="PopupItem.TLabel", foreground=muted, wraplength=line * 18)
-        text.grid(row=1, column=1, sticky=tk.W)
-        for widget in (window, body, icon, heading, text):
-            widget.bind("<Button-1>", lambda _e: self._bring_app_forward())
-
-        window.update_idletasks()
-        window.geometry(self._corner(window.winfo_reqwidth(), window.winfo_reqheight()))
-        window.deiconify()
-        round_corners(window)
-        self._window = window
-        self._timer = self.root.after(duration_ms, self.close)
+        # Top right on macOS, below the menu bar; elsewhere bottom right, clear of the taskbar.
+        right, top, bottom = scale_size(self.root, (16, 40, 64 if sys.platform == "win32" else 16))
+        position = (right, top, "ne") if sys.platform == "darwin" else (right, bottom, "se")
+        self._notice = _Notice(
+            title, message, icon=self._app_icon(line * 2), on_click=self._bring_app_forward,
+            duration=duration_ms, position=position,
+        ).show_toast()
 
     def close(self) -> None:
-        if self._timer is not None:
-            self.root.after_cancel(self._timer)
-            self._timer = None
-        if self._window is not None:
-            self._window.destroy()
-            self._window = None
+        """Close it at once; it only fades out when its time is up."""
+        if self._notice is not None:
+            window = self._notice.toplevel
+            self._notice.hide()  # also takes it off ttkbootstrap's list
+            if window is not None:
+                window.destroy()
+            self._notice = None
 
     def _bring_app_forward(self) -> None:
         self.close()
@@ -165,23 +165,9 @@ class Toast:
         self.root.focus_force()
 
     def _app_icon(self, size: int) -> ImageTk.PhotoImage:
-        """The app's icon at about `size` pixels, scaled smoothly (Tk's own scaling drops pixels)."""
+        """The app's icon at `size` pixels, scaled smoothly (Tk's scaling drops pixels)."""
         if self._icon is None or self._icon.width() != size:
             with Image.open(self._icon_path) as image:
                 small = image.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
             self._icon = ImageTk.PhotoImage(small, master=self.root)
         return self._icon
-
-    def _px(self, *sizes: int) -> tuple[int, ...]:
-        """Sizes in pixels at 100% display scaling, for the display's actual scaling."""
-        scale = self.root.winfo_fpixels("1i") / 96  # 96 pixels an inch is 100%
-        return tuple(round(size * scale) for size in sizes)
-
-    def _corner(self, width: int, height: int) -> str:
-        """Where notices usually appear: top right on macOS, under the menu bar; bottom right
-        elsewhere, clear of the Windows taskbar."""
-        right, top, bottom = self._px(16, 40, 64 if sys.platform == "win32" else 16)
-        x = self.root.winfo_screenwidth() - width - right
-        if sys.platform == "darwin":
-            return f"+{x}+{top}"
-        return f"+{x}+{self.root.winfo_screenheight() - height - bottom}"

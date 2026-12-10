@@ -36,17 +36,13 @@ class FakeResponse:
 
 @dataclass
 class FakeVT:
-    """In-memory stand-in for vt.Client.
-
-    `objects` maps API paths (e.g. "/files/<sha256>") to attribute dicts; unknown paths
-    raise NotFoundError, and `errors` maps paths to exceptions to raise instead.
-    Uploads and URL submissions produce an analysis that completes with `analysis_stats`
-    after `pending_polls` "queued" responses.
-    """
+    """In-memory stand-in for vt.Client. `objects` maps API paths ("/files/<sha256>") to attributes
+    (others raise NotFoundError); `errors` maps paths to exceptions. An upload's analysis completes
+    with `analysis_stats` after `pending_polls` "queued" polls."""
 
     objects: dict[str, dict[str, Any]] = field(default_factory=dict)
     errors: dict[str, BaseException] = field(default_factory=dict)
-    analysis_stats: Stats = Stats(0, 0, 60, 10)
+    analysis_stats: Stats = field(default_factory=lambda: Stats(0, 0, 60, 10))
     pending_polls: int = 0
     upload_error: BaseException | None = None
     requests: list[str] = field(default_factory=list)

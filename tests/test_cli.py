@@ -377,9 +377,7 @@ def test_writes_report_from_scan(monkeypatch, tmp_path, mocker) -> None:
     assert data["results"][0]["file_hash"] == SHA256
 
 
-# ---------------------------------------------------------------------------
-# _handle_admin_actions edge cases
-# ---------------------------------------------------------------------------
+# -- _handle_admin_actions edge cases --------------------------------------------
 
 
 @pytest.mark.usefixtures("valid_key")
@@ -396,9 +394,7 @@ def test_clear_api_key_not_found(monkeypatch, mocker, capsys) -> None:
     assert "No saved API key found" in capsys.readouterr().out
 
 
-# ---------------------------------------------------------------------------
-# Runtime display paths
-# ---------------------------------------------------------------------------
+# -- Runtime display paths -------------------------------------------------------
 
 
 @pytest.mark.usefixtures("quiet_cli", "fake_service")
@@ -531,7 +527,7 @@ def test_duplicate_network_targets_are_merged(mocker, monkeypatch) -> None:
     assert len(captured) == 1
 
 
-# -- found in the full-codebase review ------------------------------------------------
+# -- edge cases ----------------------------------------------------------------
 
 
 def test_an_input_list_with_a_byte_order_mark_is_read(mocker, monkeypatch, tmp_path) -> None:
@@ -652,9 +648,6 @@ def test_an_email_address_points_to_its_domain(mocker, monkeypatch, capsys, item
 def test_a_repeated_option_adds_to_the_list(flag, dest) -> None:
     args = _build_parser().parse_args([flag, "a", "b", flag, "c"])
     assert getattr(args, dest) == ["a", "b", "c"]  # not just ["c"]
-
-
-# -- found in the pre-release review ------------------------------------------------------
 
 
 @pytest.mark.usefixtures("valid_key")

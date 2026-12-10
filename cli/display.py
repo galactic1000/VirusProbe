@@ -11,11 +11,17 @@ import textwrap
 
 from colorama import Fore, Style
 
-from common import ResultStatus, ScanResult, ScanTargetKind, ThreatLevel, build_summary, detail_label
+from common import (
+    TOOL_NAME,
+    TOOL_VERSION,
+    ResultStatus,
+    ScanResult,
+    ScanTargetKind,
+    ThreatLevel,
+    build_summary,
+    detail_label,
+)
 from common.targets import hash_type, normalize_hash
-
-TOOL_NAME = "VirusProbe"
-TOOL_VERSION = "1.1.0"
 
 _COLOR = {
     ThreatLevel.MALICIOUS: Fore.RED,
@@ -118,7 +124,6 @@ def print_result(result: ScanResult, index: int | None = None, total: int | None
             explanation = "No VirusTotal record found"
         case _:
             explanation = _safe(result.message or "Unexpected error")
-    # Highlight the bare word: a wrap straight after the verdict would drop its padding.
     line = f"{_INDENT}{level:<{_VERDICT_WIDTH}}  {explanation}"
     print(_wrap(line, _DETAIL_INDENT, highlight=str(level), color=Style.BRIGHT + _COLOR[level]))
 

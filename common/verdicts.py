@@ -1,20 +1,8 @@
 """How VirusTotal's engine counts become a verdict, and the reason given for it.
 
-What a count means depends on what was checked and how many engines looked at it:
-
-- Files and hashes are judged by antivirus engines, which rarely flag a whole file by mistake.
-  One detection is worth a look; 10% of the engines (at least 5) is a confident call.
-- URLs, domains and IPs are judged mostly by blocklists, and well-known sites (public DNS
-  resolvers, big CDNs) routinely sit on one of them. A lone listing is treated as noise, two
-  are worth a look, and 5% of the engines (at least 5) is a confident call.
-- "Suspicious" flags are weaker than "malicious" ones: it takes 3 of them to make an item
-  Suspicious, whatever its kind.
-
-Bars are a share of the engines that answered, so they stay fair as VirusTotal adds or drops
-engines, or when only some engines analysed a fresh upload.
-
-VirusTotal's community reputation is deliberately left out: it swings with user votes
-(python.org scored -21 when this was written), so it isn't a reliable signal either way.
+Antivirus engines rarely flag a file by mistake, but blocklists often list well-known sites, so a
+URL, domain or IP needs two flags to be Suspicious where a file needs one. Malicious takes a share
+of the engines that answered (at least 5). Community reputation is left out: it swings with votes.
 """
 
 import math

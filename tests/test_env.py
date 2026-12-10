@@ -22,10 +22,7 @@ from common.env import (
     save_workers_to_env,
 )
 
-
-# ---------------------------------------------------------------------------
-# get_requests_per_minute
-# ---------------------------------------------------------------------------
+# -- get_requests_per_minute -----------------------------------------------------
 
 
 @pytest.mark.parametrize("value,expected", [
@@ -39,9 +36,7 @@ def test_rpm(monkeypatch, value: str, expected: int | None) -> None:
     assert get_requests_per_minute() == expected
 
 
-# ---------------------------------------------------------------------------
-# get_workers
-# ---------------------------------------------------------------------------
+# -- get_workers -----------------------------------------------------------------
 
 
 @pytest.mark.parametrize("value,expected", [
@@ -55,9 +50,7 @@ def test_workers(monkeypatch, value: str, expected: int | None) -> None:
     assert get_workers() == expected
 
 
-# ---------------------------------------------------------------------------
-# get_upload_timeout_minutes
-# ---------------------------------------------------------------------------
+# -- get_upload_timeout_minutes --------------------------------------------------
 
 
 @pytest.mark.parametrize("value,expected", [
@@ -71,9 +64,7 @@ def test_upload_timeout(monkeypatch, value: str, expected: int | None) -> None:
     assert get_upload_timeout_minutes() == expected
 
 
-# ---------------------------------------------------------------------------
-# get_upload_mode / get_theme_mode
-# ---------------------------------------------------------------------------
+# -- get_upload_mode / get_theme_mode --------------------------------------------
 
 
 @pytest.mark.parametrize("value,expected", [
@@ -100,9 +91,7 @@ def test_get_theme_mode(monkeypatch, value: str, expected: str) -> None:
     assert get_theme_mode() == expected
 
 
-# ---------------------------------------------------------------------------
-# save_* functions
-# ---------------------------------------------------------------------------
+# -- save_* functions ------------------------------------------------------------
 
 
 @pytest.mark.parametrize("fn,var,value,expected", [
@@ -143,9 +132,7 @@ def test_save_theme_mode(mocker, monkeypatch, mode: str, expected: str) -> None:
     assert os.environ.get(THEME_MODE_ENV_VAR) == expected
 
 
-# ---------------------------------------------------------------------------
-# remove_api_key_from_env
-# ---------------------------------------------------------------------------
+# -- remove_api_key_from_env -----------------------------------------------------
 
 
 def test_remove_api_key_no_file(monkeypatch, tmp_path) -> None:
@@ -180,9 +167,7 @@ def test_remove_api_key_deletes_empty_file(monkeypatch, tmp_path) -> None:
     assert not env_file.exists()
 
 
-# ---------------------------------------------------------------------------
-# .env files saved by Windows tools (found in the full-codebase review)
-# ---------------------------------------------------------------------------
+# -- .env files saved by Windows tools ------------------------------------------
 
 _OLD_KEY, _NEW_KEY = "a" * 64, "b" * 64
 

@@ -1,9 +1,5 @@
-"""Top-level domains IANA lists, so "invoice.pdf" isn't taken for a domain.
-
-The list is data/tlds.txt, IANA's file exactly as published; scripts/update_tlds.py
-refreshes it. It's read through importlib.resources, which finds it both in the source
-tree and in a PyInstaller build (given --add-data "common/data:common/data").
-"""
+"""Top-level domains IANA lists, so "invoice.pdf" isn't taken for a domain. The list is
+data/tlds.txt, as published; scripts/update_tlds.py refreshes it."""
 
 from importlib import resources
 from importlib.resources.abc import Traversable

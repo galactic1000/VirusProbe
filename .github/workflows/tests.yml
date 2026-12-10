@@ -28,9 +28,7 @@ jobs:
         with:
           python-version: '3.14'
           cache: pip
-          cache-dependency-path: |
-            **/requirements*.txt
-            .github/constraints.txt
+          cache-dependency-path: '**/requirements*.txt'
 
       - name: Install Tk libraries (Linux)
         if: runner.os == 'Linux'
@@ -39,7 +37,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-test.txt ruff -c .github/constraints.txt
+          pip install -r requirements-test.txt ruff
 
       - name: Lint
         run: ruff check .

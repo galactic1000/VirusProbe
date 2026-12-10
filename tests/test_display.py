@@ -4,6 +4,7 @@ import pytest
 
 from cli import display
 from cli.display import item_label, print_banner, print_input_warnings, print_result, print_scan_summary
+from common import TOOL_VERSION
 from common.models import ScanTargetKind as K
 from common.models import Stats
 from common.service_results import cancelled_result, error_result, found_result, undetected_result
@@ -25,7 +26,7 @@ def out(capsys):
 
 def test_banner_is_one_line(out) -> None:
     print_banner()
-    assert out() == "VirusProbe 1.1.0 · VirusTotal scanner\n\n"
+    assert out() == f"VirusProbe {TOOL_VERSION} · VirusTotal scanner\n\n"
 
 
 def test_input_warnings(out) -> None:

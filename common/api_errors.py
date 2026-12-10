@@ -2,7 +2,6 @@
 
 import vt
 
-
 NOT_FOUND_ERROR_CODE = "NotFoundError"
 QUOTA_EXCEEDED_ERROR_CODE = "QuotaExceededError"
 

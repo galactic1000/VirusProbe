@@ -3,18 +3,18 @@ import subprocess
 import pytest
 
 from gui import style
-from gui.style import DARK_THEME, LIGHT_THEME, system_prefers_dark, theme_name
+from gui.style import light_or_dark, system_prefers_dark
 
 
 @pytest.mark.parametrize("mode,system_dark,expected", [
-    ("dark", False, DARK_THEME),
-    ("light", True, LIGHT_THEME),
-    ("auto", True, DARK_THEME),
-    ("auto", False, LIGHT_THEME),
+    ("dark", False, "dark"),
+    ("light", True, "light"),
+    ("auto", True, "dark"),
+    ("auto", False, "light"),
 ])
-def test_theme_name(mocker, mode, system_dark, expected) -> None:
+def test_light_or_dark(mocker, mode, system_dark, expected) -> None:
     mocker.patch("gui.style.system_prefers_dark", return_value=system_dark)
-    assert theme_name(mode) == expected
+    assert light_or_dark(mode) == expected
 
 
 @pytest.mark.parametrize("platform,stdout,expected", [

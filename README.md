@@ -73,7 +73,7 @@ A file or item given twice is only looked up once.
 
 ```text
 $ VirusProbe-CLI -t 1.1.1.1 275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f
-VirusProbe 1.1.0 · VirusTotal scanner
+VirusProbe 1.2.0 · VirusTotal scanner
 
 [1/2] IP      1.1.1.1
       Clean       1/92  Only 1 of 92 engines flags it as malicious; one listing alone is common for
@@ -149,7 +149,7 @@ also be set in `.env` (see below).
 ## Desktop app
 
 Type or paste into the box at the top and press Enter; the box shows what it thinks each item is.
-Pasting several lines adds them all. You can also use `+ Files`, `+ Folder` or `Import list`, or
+Pasting several lines adds them all. You can also use `Files`, `Folder` or `Import list`, or
 drop files and folders onto the window. Press `Scan` to check everything that's waiting; while it
 runs, the same button cancels, and anything unfinished stays in the list for next time.
 
@@ -159,19 +159,21 @@ runs, the same button cancels, and anything unfinished stays in the list for nex
 - Select a row to see its details underneath, with a link to its VirusTotal page. Double-click a
   row to open that page.
 - Right-click a row (or press the Menu key) to open it, copy it, upload it, or remove it. Ctrl+C
-  copies and Delete removes.
+  (Cmd+C on a Mac) copies and Delete removes.
 - `Save report` writes JSON, CSV, Markdown or text, chosen by the file extension.
 - The text at the bottom right shows whether a key is set and the rate limit; click it to open
-  Settings.
+  Settings. On a Mac, Settings (Cmd+,) and About are also in the app menu.
+- If a scan finishes while the app is in the background, a toast shows the totals; click it to
+  bring the app back.
 
 Settings holds the API key, the rate limit, parallel lookups, what to do with files and URLs that
 VirusTotal hasn't seen, how long to wait for an upload's verdict, the theme, and a button to clear
-the cache. Parallel lookups follows the rate limit unless you set it yourself. For unseen items you
+the cache. Parallel lookups is set from the rate limit unless you change it. For unseen items you
 can choose:
 
-- Report them as undetected (the default; nothing is uploaded)
-- Show an Upload button, so you choose what to upload
-- Upload them automatically during a scan
+- Mark as undetected (the default; nothing is uploaded)
+- Let me choose: an Upload button, so you choose what to upload
+- Upload automatically during a scan
 
 ## How verdicts are decided
 
@@ -227,7 +229,8 @@ Options given on the command line win over `.env`.
 ## Development
 
 ```bash
-pip install -r requirements-test.txt
+pip install -r requirements-test.txt ruff
+ruff check .
 pytest -q
 ```
 

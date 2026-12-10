@@ -61,12 +61,8 @@ class AsyncRateLimiter:
             await sleep_with_cancel_async(wait, cancel_event)
 
     async def request[T](self, call: Callable[[], Awaitable[T]], cancel_event: threading.Event | None = None) -> T:
-        """Wait for a slot, then make the call.
-
-        VirusTotal answers QuotaExceededError both for its per-minute limit (e.g. when
-        another app uses the same key) and for the daily one. Wait a minute and try once
-        more; a second refusal is raised and stops the batch.
-        """
+        """Wait for a slot, then make the call. On QuotaExceededError (the per-minute or the daily
+        limit) wait a minute and try once more; a second refusal is raised."""
         await self.acquire(cancel_event)
         try:
             return await call()

@@ -86,8 +86,8 @@ async def upload_file_async(
     upload_url = "/files"
     if file_size >= _DIRECT_UPLOAD_LIMIT:
         upload_url = await rate_limiter.request(lambda: client.get_data_async("/files/upload_url"), cancel_event)
-    file = await asyncio.to_thread(path.open, "rb")  # in a thread: opening can block (OneDrive, antivirus)
-    with file:  # closed directly, so even a second cancel can't leave it open
+    file = await asyncio.to_thread(path.open, "rb")  # in a thread: opening can block
+    with file:
         async def post() -> Any:
             file.seek(0)  # from the start again if the quota retry repeats it
             response = await _post_file(client, upload_url, _file_form(file, path.name), upload_timeout(file_size))

@@ -456,7 +456,7 @@ async def test_session_closes_client(make_scanner, fake_vt) -> None:
     assert fake_vt.closed
 
 
-# -- found in the full-codebase review ------------------------------------------------
+# -- edge cases ----------------------------------------------------------------
 
 
 async def test_a_file_is_uploaded_even_when_its_hash_is_looked_up_first(make_scanner, fake_vt, file_factory) -> None:
