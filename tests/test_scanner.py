@@ -503,11 +503,19 @@ async def test_odd_values_from_virustotal_fail_nothing(make_scanner, fake_vt) ->
 
 async def test_cancel_does_not_wait_for_the_rate_limit(make_scanner, fake_vt) -> None:
     cancel = threading.Event()
-    threading.Timer(0.3, cancel.set).start()
+    original = fake_vt.get_object_async
+    first_sent: list[float] = []
+
+    async def cancel_while_the_rest_wait(path):
+        if not first_sent:
+            first_sent.append(asyncio.get_running_loop().time())
+            threading.Timer(0.3, cancel.set).start()
+        return await original(path)
+
+    fake_vt.get_object_async = cancel_while_the_rest_wait
     service = make_scanner(requests_per_minute=1, max_workers=3)
-    started = asyncio.get_running_loop().time()
     results = await scan(service, *(target("hash", c * 64) for c in "abc"), cancel_event=cancel)
-    assert asyncio.get_running_loop().time() - started < 2
+    assert asyncio.get_running_loop().time() - first_sent[0] < 2
     assert len(fake_vt.requests) == 1  # nothing is sent after Cancel
     assert sorted(r.status for r in results).count(ResultStatus.CANCELLED) == 2
 
