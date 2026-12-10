@@ -1,4 +1,4 @@
--r requirements-common.txt
+-r requirements.txt
 pillow>=11.3.0
 tkinterdnd2>=0.7.0
 ttkbootstrap>=2.2.7
