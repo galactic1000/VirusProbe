@@ -34,7 +34,7 @@ from .service_results import detail_label
 from .targets import detect, indicator_lines, normalize, refang, unique
 
 TOOL_NAME = "VirusProbe"
-TOOL_VERSION = "1.2.1"  # release.yml checks that a release's tag matches this
+TOOL_VERSION = "1.2.2"  # release.yml checks that a release's tag matches this
 
 __all__ = [
     "API_KEY_RULE",
