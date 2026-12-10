@@ -1,7 +1,6 @@
 """Widgets for the main window. Event handling lives in app.py."""
 
 import tkinter as tk
-import tkinter.ttk as tkinter_ttk
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
@@ -61,9 +60,9 @@ def _row_height(line: int) -> int:
 
 def _replace_states(style: ttk.Style, name: str, option: str, dropping: str, *added: tuple[str, ...]) -> None:
     """Change part of a style's state map: drop the entries for one state, keep the rest, add `added`."""
-    entries = tkinter_ttk.Style.map(style, name).get(option, [])
+    entries = style.map(name).get(option, [])
     kept = [(*state, value) for *state, value in entries if dropping not in state]
-    tkinter_ttk.Style.map(style, name, **{option: [*kept, *added]})
+    style.map(name, **{option: [*kept, *added]})
 
 
 class MainWindow:
@@ -374,7 +373,7 @@ class MainWindow:
         # A faint line between headings marks the columns; the theme draws none.
         heading = style.lookup("Treeview.Heading", "background") or colors.bg
         line = mix(heading, colors.fg, 0.16)
-        tkinter_ttk.Style.configure(style, "Treeview.Heading", lightcolor=heading, darkcolor=line, bordercolor=heading)
+        style.configure("Treeview.Heading", lightcolor=heading, darkcolor=line, bordercolor=heading)
         # A selection grey a few shades off the table, for rows and menu items: the theme's own is too
         # strong for coloured row text, and blue would look like Undetected.
         selected, on_selected = mix(field, colors.fg, 0.16), colors.fg
@@ -430,7 +429,7 @@ class MainWindow:
             self._chips[value][0].configure(bootstyle=f"{colour}-outline-toolbutton")
         # All is in the text colour, filled light grey when chosen: Bootstrap's neutral looks disabled.
         style, all_style = ttk.Style(), self._chips[_ALL][0].cget("style")
-        tkinter_ttk.Style.configure(style, all_style, foreground=colors.fg, bordercolor=colors.fg)
+        style.configure(all_style, foreground=colors.fg, bordercolor=colors.fg)
         fill = mix(colors.bg, colors.fg, 0.2 if dark else 0.14)
         chosen = {"background": fill, "lightcolor": fill, "darkcolor": fill, "bordercolor": colors.fg}
         for option, colour in chosen.items():
@@ -443,7 +442,7 @@ class MainWindow:
             for option in ("background", "lightcolor", "darkcolor"):
                 _replace_states(style, chip_style, option, "hover", ("hover", "!selected", "!disabled", wash))
         # The sash, a shade off the window so it can be seen.
-        tkinter_ttk.Style.configure(ttk.Style(), "Vertical.TPanedwindow", background=mix(colors.bg, colors.fg, 0.14))
+        style.configure("Vertical.TPanedwindow", background=mix(colors.bg, colors.fg, 0.14))
 
     # -- input bar -----------------------------------------------------------
 
