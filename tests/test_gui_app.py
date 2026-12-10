@@ -604,6 +604,7 @@ def test_mac_menu_opens_nothing_over_a_dialog(mac_window, mocker) -> None:
 def test_no_menu_bar_off_a_mac(tk_root, mocker) -> None:
     import tkinter as tk
 
+    mocker.patch("gui.app.windowing_system", return_value="win32")
     window = tk.Toplevel(tk_root)
     try:
         app_module.add_mac_menu(window, on_about=mocker.Mock(), on_settings=mocker.Mock(), on_quit=mocker.Mock())

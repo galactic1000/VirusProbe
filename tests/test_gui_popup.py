@@ -15,7 +15,9 @@ def test_shows_in_a_corner_and_fades_out(toast, tk_root) -> None:
     toast.show("Scan complete", "2 malicious · 3 clean", duration_ms=50)
     window = toast._notice.toplevel
     window.update_idletasks()
-    assert window.overrideredirect() and window.attributes("-topmost")
+    assert window.attributes("-topmost")
+    if tk_root.tk.call("tk", "windowingsystem") != "aqua":  # a Mac gets a tooltip-style window instead
+        assert window.overrideredirect()
     assert window.winfo_x() + window.winfo_reqwidth() <= tk_root.winfo_screenwidth()
     assert window.winfo_y() + window.winfo_reqheight() <= tk_root.winfo_screenheight()
     for _ in range(100):  # its time, then the fade
