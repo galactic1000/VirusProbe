@@ -1,2 +1,3 @@
+-r ../requirements-cli.txt
+-r ../requirements-gui.txt
 pyinstaller>=6.22.3  # 6.19 can't bundle the Tcl/Tk 9 that Python 3.14 now ships: the app stops at startup
-pillow>=11.3.0

@@ -229,7 +229,7 @@ Options given on the command line win over `.env`.
 ## Development
 
 ```bash
-pip install -r requirements-test.txt ruff
+pip install -r requirements-dev.txt
 ruff check .
 pytest -q
 ```
@@ -240,7 +240,7 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`). To build
 tool yourself:
 
 ```bash
-pip install -r requirements-cli.txt -r .github/requirements-build.txt
+pip install -r .github/requirements-build.txt
 python scripts/update_tlds.py    # optional: refresh the list of top-level domains
 pyinstaller --onefile --name VirusProbe-CLI --add-data "common/data:common/data" cli.py
 ```

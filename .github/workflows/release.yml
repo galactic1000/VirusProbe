@@ -68,7 +68,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-cli.txt -r requirements-gui.txt -r .github/requirements-build.txt
+          pip install -r .github/requirements-build.txt
 
       - name: Refresh the list of top-level domains
         # Ship IANA's current list; if IANA can't be reached, the committed copy is used.
