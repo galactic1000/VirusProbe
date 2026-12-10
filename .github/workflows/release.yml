@@ -96,12 +96,14 @@ jobs:
         run: rm gui/assets/${{ runner.os == 'Windows' && 'icon.png' || 'icon.ico' }}
 
       - name: Build GUI executable
+        # On Linux Pillow imports PIL._tkinter_finder from C to reach Tk, so PyInstaller can't see it.
         run: >-
           pyinstaller ${{ matrix.gui_mode }} --name VirusProbe-GUI --windowed
           ${{ matrix.strip }} ${{ matrix.gui_icon }}
           --add-data "gui/assets:gui/assets"
           --add-data "common/data:common/data"
-          --exclude-module PIL._avif --exclude-module PIL._webp
+          --exclude-module PIL._avif --exclude-module PIL._webp --exclude-module PIL.ImageCms
+          --hidden-import PIL._tkinter_finder
           gui.py
 
       - name: Zip macOS GUI app bundle

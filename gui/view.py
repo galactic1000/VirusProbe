@@ -195,7 +195,7 @@ class MainWindow:
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.root.on_select(), add=True)
         self.tree.bind("<Delete>", lambda _e: self.root.on_remove_selected())
         self.tree.bind("<Double-1>", self._on_double_click)
-        for key in ("<App>", "<Shift-F10>"):  # the Menu key, and the usual shortcut for it
+        for key in ("<Menu>", "<Shift-F10>"):  # the Menu key, and the usual shortcut for it
             self.tree.bind(key, lambda _e: self._popup_menu_from_keyboard())
         self.tree.bind("<<Copy>>", lambda _e: self.root.on_copy())  # Ctrl+C, or Cmd+C on a Mac
         self.tree.bind("<Button-3>", self._popup_menu)
