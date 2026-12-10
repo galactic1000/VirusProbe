@@ -121,7 +121,7 @@ VirusProbe-CLI -d ./samples --upload --upload-filter "*.exe" "*.dll"
 | `-u, --upload` | Upload files and submit URLs that VirusTotal hasn't seen, and wait for the verdict. Uses more of your quota. |
 | `--upload-filter GLOB ...` | With `-u`, only upload files that match. `*.exe` matches the file name; a pattern with a slash, like `*/src/*.dll`, matches the full path. |
 | `--upload-timeout MINUTES` | With `-u`, how long to wait for a verdict (default 20; 0 waits as long as it takes) |
-| `-o, --output [FILE]` | Write a report. Without a name it's `scan_report_<date>_<time>.json`. |
+| `-o, --output [FILE]` | Write a report. Without a name it's `scan_report_<date>_<time>`, ending in `.json` or the `--format` you chose. |
 | `--format {json,csv,txt,md}` | Report format (default: from the file name's extension, else JSON) |
 | `--fail-on {malicious,suspicious}` | Exit with code 3 if anything is at least this bad |
 | `--rpm N` | Requests a minute allowed by your key (default 4, the free limit; 0 for no limit) |
@@ -240,7 +240,7 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`). To build
 tool yourself:
 
 ```bash
-pip install -r .github/requirements-build.txt
+pip install -r requirements-cli.txt -r .github/requirements-build.txt
 python scripts/update_tlds.py    # optional: refresh the list of top-level domains
 pyinstaller --onefile --name VirusProbe-CLI --add-data "common/data:common/data" cli.py
 ```

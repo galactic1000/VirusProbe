@@ -1,0 +1,4 @@
+aiohttp>=3.13.0
+idna>=3.7
+python-dotenv>=1.0.0
+vt-py>=0.22.0
