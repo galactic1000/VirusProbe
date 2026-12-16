@@ -439,7 +439,7 @@ def _main() -> None:
             max_workers=args.workers,
             requests_per_minute=args.requests_per_minute,
             upload_timeout_minutes=args.upload_timeout,
-            upload_undetected=args.upload,
+            upload_not_found=args.upload,
             upload_filter=_build_upload_filter(args.upload_filter) if args.upload_filter else None,
         ),
     )
@@ -474,7 +474,7 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService, report_f
         print(format_colored(f"Report: {args.output} ({report_format})", Fore.CYAN))
     if args.upload:
         patterns = ", ".join(args.upload_filter or [])
-        what = f"undetected files matching {patterns}" if patterns else "undetected files"
+        what = f"unknown files matching {patterns}" if patterns else "unknown files"
         print(format_colored(f"Upload mode: {what} and unknown URLs will be submitted to VirusTotal.", Fore.YELLOW))
     if args.output or args.upload or idle_workers:
         print()

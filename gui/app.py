@@ -10,6 +10,7 @@ import threading
 import tkinter as tk
 import webbrowser
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -32,13 +33,14 @@ from common import (
     detect,
     format_for_path,
     indicator_lines,
+    use_env_file_only,
     write_report,
 )
 from common.service_scan import list_directory
 from common.targets import hash_type, unrecognised_hint
 
 from .async_runner import BackgroundAsyncRunner
-from .dialogs import SettingsDialog
+from .dialogs import ConfirmDialog, SettingsDialog, SetupDialog
 from .model import Scanners, Settings
 from .popup import Toast
 from .state import SCANNING, SUBMITTING, ItemList, Row
@@ -47,6 +49,12 @@ from .view import ASSETS, MainWindow
 from .workflows import run_batch
 
 _REPORT_TYPES = [("JSON", "*.json"), ("CSV", "*.csv"), ("Markdown", "*.md"), ("Text", "*.txt")]
+
+
+def setup_at_start(settings: Settings, bad_saved_key: bool) -> bool:
+    """Open the setup at startup when there's no key, unless it was skipped. A saved key that
+    turned out invalid is news, so that opens it even after a skip."""
+    return not settings.api_key and (bad_saved_key or not settings.setup_skipped)
 
 
 def add_mac_menu(
@@ -99,7 +107,7 @@ def describe_input(text: str) -> str | None:
 
 
 _SUMMARY_ORDER = (
-    ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.CLEAN, ThreatLevel.UNDETECTED, ThreatLevel.ERROR
+    ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.CLEAN, ThreatLevel.NOT_FOUND, ThreatLevel.ERROR
 )
 
 
@@ -145,13 +153,51 @@ class VirusProbeGUI(ttk.Window):
         self._refresh()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         add_mac_menu(self, on_about=self._show_about, on_settings=self.on_settings, on_quit=self.on_close)
+        self._bind_shortcuts()
         self.bind_all("<Map>", self._style_new_window, add=True)
         self.place_window_center()
         self.style.on_theme_change(lambda _style: apply_titlebar_theme(self))
         self.deiconify()
         self.after(50, self._drain_inbox)
-        if bad_saved_key:
-            self.after(200, self._warn_bad_saved_key)
+        if setup_at_start(self.settings, bad_saved_key):
+            note = "The saved API key isn't valid, so it was ignored. Add a new one." if bad_saved_key else ""
+            self.after(200, lambda: self.on_setup(note))
+
+    def _bind_shortcuts(self) -> None:
+        """Ctrl (Cmd on a Mac) shortcuts for the main buttons. On a Mac the app menu already gives
+        Cmd+, and Cmd+Q; Linux gets Ctrl+Q too, as its apps do. Windows closes with Alt+F4."""
+        system = windowing_system(self)
+        mod = "Command" if system == "aqua" else "Control"
+        shortcuts: list[tuple[str, Callable[[], object], bool]] = [  # key, command, works mid-scan
+            ("o", self.on_add_files, False),
+            ("s", self.on_report, False),
+            ("l", self.focus_entry, False),
+            ("Return", self.on_scan, True),
+            ("KP_Enter", self.on_scan, True),
+        ]
+        if system != "aqua":
+            shortcuts.append(("comma", self.on_settings, False))
+        if system == "x11":
+            shortcuts.append(("q", self.on_close, True))
+        for key, command, mid_scan in shortcuts:
+            keys = {key, key.upper()} if len(key) == 1 else {key}  # a letter works with Caps Lock on too
+            for name in keys:
+                self.bind(f"<{mod}-{name}>", self._shortcut(command, mid_scan))
+        self.bind("<F5>", self._shortcut(self.on_scan, True))
+
+    def _shortcut(self, command: Callable[[], object], mid_scan: bool) -> Callable[[tk.Event], str]:
+        """Like pressing the button: nothing while a dialog is open, or mid-scan if its button is greyed out."""
+
+        def run(_event: tk.Event) -> str:
+            if not self.grab_current() and (mid_scan or not self.busy):
+                command()
+            return "break"
+
+        return run
+
+    def focus_entry(self) -> None:
+        self.view.entry.focus_set()
+        self.view.entry.select_range(0, tk.END)
 
     # -- adding items ----------------------------------------------------------
 
@@ -274,8 +320,21 @@ class VirusProbeGUI(ttk.Window):
         self._refresh()
 
     def on_clear(self) -> None:
-        if self.busy:
+        if self.busy or not len(self.items):
             return
+        if self.settings.confirm_clear:
+            dialog = ConfirmDialog(
+                f"Remove all {_plural(len(self.items), 'item')} from the list?",
+                title="Clear list",
+                parent=self,
+                buttons=["Cancel:neutral-outline", "Clear list:danger"],
+                default="Cancel",
+            )
+            dialog.show()
+            if dialog.result != "Clear list":
+                return
+            if dialog.dont_ask.get():
+                self._apply_settings(replace(self.settings, confirm_clear=False))
         self.items.clear()
         self.view.delete_all()
         self._set_status("Ready")
@@ -336,11 +395,8 @@ class VirusProbeGUI(ttk.Window):
             self._start(SUBMITTING, rows)
 
     def _start(self, kind: str, rows: list[Row]) -> None:
-        if not self.settings.api_key:
-            Messagebox.show_info("Add your VirusTotal API key in Settings first.", title="API key needed", parent=self)
-            self.on_settings()
-            if not self.settings.api_key:
-                return
+        if not self.settings.api_key and not self.on_setup():
+            return
         self.busy = kind
         self.cancel_event.clear()
         self.items.set_status(rows, kind)
@@ -462,8 +518,21 @@ class VirusProbeGUI(ttk.Window):
             return
         dialog = SettingsDialog(self, self.settings, self._clear_cache)
         dialog.show()
-        new = dialog.result
-        if new is None or new == self.settings:
+        if dialog.result is not None:
+            self._apply_settings(dialog.result)
+
+    def on_setup(self, note: str = "") -> bool:
+        """Where to get a key, then a place to paste it. True once a key is set."""
+        dialog = SetupDialog(self, note)
+        dialog.show()
+        if dialog.result:
+            self._apply_settings(replace(self.settings, api_key=dialog.result, setup_skipped=False))
+        elif dialog.skipped:
+            self._apply_settings(replace(self.settings, setup_skipped=True))
+        return bool(self.settings.api_key)
+
+    def _apply_settings(self, new: Settings) -> None:
+        if new == self.settings:
             return
         old, self.settings = self.settings, new
         try:
@@ -508,6 +577,7 @@ class VirusProbeGUI(ttk.Window):
         limit = f"{rpm} requests/min" if rpm else "no rate limit"
         key = "API key set" if self.settings.api_key else "No API key: open Settings"
         self.view.header_var.set(f"{key} · {limit}")
+        self.view.set_has_key(bool(self.settings.api_key))
         self.view.set_counts(self.items.counts())
         self.view.set_upload_button(
             visible=self.uploads_by_hand,
@@ -524,17 +594,11 @@ class VirusProbeGUI(ttk.Window):
     def _set_status(self, text: str) -> None:
         self.view.status_var.set(text)
 
-    def _warn_bad_saved_key(self) -> None:
-        Messagebox.show_warning(
-            "The saved VirusTotal API key isn't valid, so it was ignored. Add a new one in Settings.",
-            title="API key ignored",
-            parent=self,
-        )
-
     def _style_new_window(self, event: tk.Event) -> None:
         if isinstance(event.widget, tk.Toplevel):
             apply_titlebar_theme(event.widget)
 
 
 def main() -> None:
+    use_env_file_only()
     VirusProbeGUI().mainloop()

@@ -149,12 +149,12 @@ def found_result(
     )
 
 
-def undetected_result(kind: ScanTargetKind, item: str, *, cached: bool = False) -> ScanResult:
+def not_found_result(kind: ScanTargetKind, item: str, *, cached: bool = False) -> ScanResult:
     return ScanResult(
         item=item,
         kind=kind,
-        threat_level=ThreatLevel.UNDETECTED,
-        status=ResultStatus.UNDETECTED,
+        threat_level=ThreatLevel.NOT_FOUND,
+        status=ResultStatus.NOT_FOUND,
         message="No VirusTotal record found",
         was_cached=cached,
     )

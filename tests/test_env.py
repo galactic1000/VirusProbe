@@ -4,22 +4,29 @@ import pytest
 
 from common.env import (
     API_KEY_ENV_VAR,
+    CONFIRM_CLEAR_ENV_VAR,
     RPM_ENV_VAR,
+    SETUP_SKIPPED_ENV_VAR,
     THEME_MODE_ENV_VAR,
     UPLOAD_MODE_ENV_VAR,
     UPLOAD_TIMEOUT_ENV_VAR,
     WORKERS_ENV_VAR,
+    get_confirm_clear,
     get_requests_per_minute,
+    get_setup_skipped,
     get_theme_mode,
     get_upload_mode,
     get_upload_timeout_minutes,
     get_workers,
     remove_api_key_from_env,
+    save_confirm_clear_to_env,
     save_requests_per_minute_to_env,
+    save_setup_skipped_to_env,
     save_theme_mode_to_env,
     save_upload_mode_to_env,
     save_upload_timeout_minutes_to_env,
     save_workers_to_env,
+    use_env_file_only,
 )
 
 # -- get_requests_per_minute -----------------------------------------------------
@@ -220,3 +227,50 @@ def test_saving_no_worker_count_removes_it(env_file) -> None:
     save_workers_to_env(None)
     assert env_file.read_text(encoding="utf-8") == "VT_REQUESTS_PER_MINUTE=500\n"
     assert WORKERS_ENV_VAR not in os.environ
+
+
+# -- yes/no settings -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("value", "confirm", "skipped"), [
+    ("", True, False),
+    ("0", False, False),
+    ("1", True, True),
+    ("false", False, False),
+    ("Yes", True, True),
+    ("maybe", True, False),
+])
+def test_flags_read(monkeypatch, value, confirm, skipped) -> None:
+    monkeypatch.setenv(CONFIRM_CLEAR_ENV_VAR, value)
+    monkeypatch.setenv(SETUP_SKIPPED_ENV_VAR, value)
+    assert get_confirm_clear() is confirm
+    assert get_setup_skipped() is skipped
+
+
+def test_flags_are_written_only_away_from_the_default(monkeypatch, tmp_path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("VT_OTHER=value\n", encoding="utf-8")
+    monkeypatch.setattr("common.env.DOTENV_PATH", env_file)
+    monkeypatch.delenv(CONFIRM_CLEAR_ENV_VAR, raising=False)
+    monkeypatch.delenv(SETUP_SKIPPED_ENV_VAR, raising=False)
+    save_confirm_clear_to_env(False)
+    save_setup_skipped_to_env(True)
+    text = env_file.read_text(encoding="utf-8")
+    assert f"{CONFIRM_CLEAR_ENV_VAR}=0" in text and f"{SETUP_SKIPPED_ENV_VAR}=1" in text
+    save_confirm_clear_to_env(True)
+    save_setup_skipped_to_env(False)
+    assert env_file.read_text(encoding="utf-8") == "VT_OTHER=value\n"
+    assert get_confirm_clear() and not get_setup_skipped()
+
+
+def test_the_app_uses_only_what_env_file_says(monkeypatch, tmp_path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"{THEME_MODE_ENV_VAR}=dark\n{RPM_ENV_VAR}=10\n", encoding="utf-8")
+    monkeypatch.setattr("common.env.DOTENV_PATH", env_file)
+    monkeypatch.setenv(API_KEY_ENV_VAR, "a" * 64)
+    monkeypatch.setenv(RPM_ENV_VAR, "500")
+    monkeypatch.setenv("PATH_STAYS", "1")
+    use_env_file_only()
+    assert API_KEY_ENV_VAR not in os.environ
+    assert get_requests_per_minute() == 10 and get_theme_mode() == "dark"
+    assert os.environ["PATH_STAYS"] == "1"

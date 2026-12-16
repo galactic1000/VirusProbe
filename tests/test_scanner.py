@@ -43,8 +43,8 @@ async def test_hash_found(make_scanner, fake_vt) -> None:
 
 async def test_hash_not_found(make_scanner) -> None:
     [result] = await scan(make_scanner(), ScanTarget.from_hash(SHA))
-    assert result.status is ResultStatus.UNDETECTED
-    assert result.threat_level is ThreatLevel.UNDETECTED
+    assert result.status is ResultStatus.NOT_FOUND
+    assert result.threat_level is ThreatLevel.NOT_FOUND
 
 
 @pytest.mark.parametrize("value", ["xyz", "a" * 63, "g" * 64])
@@ -81,7 +81,7 @@ async def test_results_keep_input_order(make_scanner, fake_vt) -> None:
 async def test_on_result_fires_for_every_item(make_scanner) -> None:
     seen = []
     await scan(make_scanner(), ScanTarget.from_hash(SHA), ScanTarget.from_hash("nope"), on_result=seen.append)
-    assert sorted(r.status for r in seen) == [ResultStatus.ERROR, ResultStatus.UNDETECTED]
+    assert sorted(r.status for r in seen) == [ResultStatus.ERROR, ResultStatus.NOT_FOUND]
 
 
 async def test_empty_input(make_scanner) -> None:
@@ -110,7 +110,7 @@ async def test_not_found_is_cached_too(make_scanner, fake_vt) -> None:
     service = make_scanner()
     await scan(service, ScanTarget.from_hash(SHA))
     [result] = await scan(service, ScanTarget.from_hash(SHA))
-    assert result.status is ResultStatus.UNDETECTED and result.was_cached
+    assert result.status is ResultStatus.NOT_FOUND and result.was_cached
     assert len(fake_vt.requests) == 1
 
 
@@ -301,7 +301,7 @@ async def test_cancel_mid_scan_marks_the_rest_cancelled(make_scanner, fake_vt) -
 
     fake_vt.get_object_async = cancel_after_first
     results = await scan(make_scanner(max_workers=1), *(ScanTarget.from_hash(h) for h in hashes), cancel_event=cancel)
-    assert [r.status for r in results] == [ResultStatus.UNDETECTED] + [ResultStatus.CANCELLED] * 3
+    assert [r.status for r in results] == [ResultStatus.NOT_FOUND] + [ResultStatus.CANCELLED] * 3
 
 
 # -- upload / submit unknown items --------------------------------------------
@@ -309,7 +309,7 @@ async def test_cancel_mid_scan_marks_the_rest_cancelled(make_scanner, fake_vt) -
 
 async def test_unknown_file_is_uploaded_when_enabled(make_scanner, fake_vt, file_factory) -> None:
     path = file_factory("new.exe", b"new")
-    [result] = await scan(make_scanner(upload_undetected=True), ScanTarget.from_file_path(str(path)))
+    [result] = await scan(make_scanner(upload_not_found=True), ScanTarget.from_file_path(str(path)))
     assert result.was_uploaded and result.stats == fake_vt.analysis_stats
     assert result.item == str(path) and result.file_hash == sha256(b"new")
     assert [path for path, _ in fake_vt.uploads] == ["/files"]
@@ -319,8 +319,8 @@ async def test_unknown_file_is_uploaded_when_enabled(make_scanner, fake_vt, file
 async def test_saved_not_found_is_uploaded_once_uploads_are_on(make_scanner, fake_vt, file_factory, kind) -> None:
     item = ScanTarget.from_file_path(str(file_factory("new.exe", b"new"))) if kind == "file" else target("url", "https://new.example.com/")
     [first] = await scan(make_scanner(), item)  # uploads off: "not found" is saved
-    assert first.status is ResultStatus.UNDETECTED
-    [second] = await scan(make_scanner(upload_undetected=True), item)  # like re-running with --upload
+    assert first.status is ResultStatus.NOT_FOUND
+    [second] = await scan(make_scanner(upload_not_found=True), item)  # like re-running with --upload
     assert second.was_uploaded and second.stats == fake_vt.analysis_stats
     assert len(fake_vt.uploads) + len(fake_vt.submitted_urls) == 1
 
@@ -328,28 +328,28 @@ async def test_saved_not_found_is_uploaded_once_uploads_are_on(make_scanner, fak
 async def test_unknown_file_not_uploaded_by_default(make_scanner, fake_vt, file_factory) -> None:
     path = file_factory("new.exe", b"new")
     [result] = await scan(make_scanner(), ScanTarget.from_file_path(str(path)))
-    assert result.status is ResultStatus.UNDETECTED
+    assert result.status is ResultStatus.NOT_FOUND
     assert fake_vt.uploads == []
 
 
 async def test_upload_filter(make_scanner, fake_vt, file_factory) -> None:
     exe, txt = file_factory("a.exe", b"1"), file_factory("a.txt", b"2")
-    service = make_scanner(upload_undetected=True, upload_filter=lambda p: p.endswith(".exe"))
+    service = make_scanner(upload_not_found=True, upload_filter=lambda p: p.endswith(".exe"))
     exe_result, txt_result = await scan(
         service, ScanTarget.from_file_path(str(exe)), ScanTarget.from_file_path(str(txt))
     )
     assert exe_result.was_uploaded
-    assert txt_result.status is ResultStatus.UNDETECTED
+    assert txt_result.status is ResultStatus.NOT_FOUND
 
 
 async def test_hash_lookups_are_never_uploaded(make_scanner, fake_vt) -> None:
-    [result] = await scan(make_scanner(upload_undetected=True), ScanTarget.from_hash(SHA))
-    assert result.status is ResultStatus.UNDETECTED
+    [result] = await scan(make_scanner(upload_not_found=True), ScanTarget.from_hash(SHA))
+    assert result.status is ResultStatus.NOT_FOUND
     assert fake_vt.uploads == []
 
 
 async def test_unknown_url_is_submitted_when_enabled(make_scanner, fake_vt) -> None:
-    [result] = await scan(make_scanner(upload_undetected=True), target("url", "https://new.example.com/"))
+    [result] = await scan(make_scanner(upload_not_found=True), target("url", "https://new.example.com/"))
     assert fake_vt.submitted_urls == ["https://new.example.com/"]
     assert result.was_uploaded and result.kind is ScanTargetKind.URL
 
@@ -358,7 +358,7 @@ async def test_after_an_upload_the_next_scan_looks_the_file_up_for_its_details(
     make_scanner, fake_vt, file_factory
 ) -> None:
     path = file_factory("new.exe", b"new")
-    service = make_scanner(upload_undetected=True)
+    service = make_scanner(upload_not_found=True)
     await scan(service, ScanTarget.from_file_path(str(path)))  # caches "not found", then uploads
     fake_vt.add(f"/files/{sha256(b'new')}", fake_vt.analysis_stats, type_description="Win32 EXE")
     [again] = await scan(make_scanner(), ScanTarget.from_hash(sha256(b"new")))  # uploads off
@@ -369,14 +369,14 @@ async def test_after_an_upload_the_next_scan_looks_the_file_up_for_its_details(
 async def test_upload_waits_for_analysis(make_scanner, fake_vt, file_factory, monkeypatch) -> None:
     monkeypatch.setattr("common.service_upload.poll_interval_seconds", lambda _rpm: 0)
     fake_vt.pending_polls = 2
-    [result] = await scan(make_scanner(upload_undetected=True), ScanTarget.from_file_path(str(file_factory("n", b"n"))))
+    [result] = await scan(make_scanner(upload_not_found=True), ScanTarget.from_file_path(str(file_factory("n", b"n"))))
     assert result.was_uploaded
     assert sum(p.startswith("/analyses/") for p in fake_vt.requests) == 3
 
 
 async def test_upload_failure_is_an_item_error(make_scanner, fake_vt, file_factory) -> None:
     fake_vt.upload_error = ConnectionError("upload broke")
-    [result] = await scan(make_scanner(upload_undetected=True), ScanTarget.from_file_path(str(file_factory("n", b"n"))))
+    [result] = await scan(make_scanner(upload_not_found=True), ScanTarget.from_file_path(str(file_factory("n", b"n"))))
     assert result.status is ResultStatus.ERROR
     assert result.message == "Upload failed: upload broke"
 
@@ -384,7 +384,7 @@ async def test_upload_failure_is_an_item_error(make_scanner, fake_vt, file_facto
 async def test_fatal_upload_error_stops_the_scan(make_scanner, fake_vt, file_factory) -> None:
     fake_vt.upload_error = vt.APIError("QuotaExceededError", "quota")
     with pytest.raises(vt.APIError):
-        await scan(make_scanner(upload_undetected=True), ScanTarget.from_file_path(str(file_factory("n", b"n"))))
+        await scan(make_scanner(upload_not_found=True), ScanTarget.from_file_path(str(file_factory("n", b"n"))))
 
 
 async def test_upload_timeout(make_scanner, fake_vt, file_factory, monkeypatch) -> None:
@@ -392,7 +392,7 @@ async def test_upload_timeout(make_scanner, fake_vt, file_factory, monkeypatch) 
     fake_vt.pending_polls = 10**6
     clock = iter(range(0, 10**6, 60))
     monkeypatch.setattr("common.service_upload.monotonic", lambda: next(clock))
-    service = make_scanner(upload_undetected=True, upload_timeout_minutes=2)
+    service = make_scanner(upload_not_found=True, upload_timeout_minutes=2)
     [result] = await scan(service, ScanTarget.from_file_path(str(file_factory("n", b"n"))))
     assert result.status is ResultStatus.ERROR
     assert result.message == "Uploaded, but VirusTotal had no verdict after 2 minute(s): scan it again later"
@@ -401,7 +401,7 @@ async def test_upload_timeout(make_scanner, fake_vt, file_factory, monkeypatch) 
 async def test_cancel_while_waiting_for_analysis(make_scanner, fake_vt, file_factory) -> None:
     cancel = threading.Event()
     fake_vt.pending_polls = 10**6
-    service = make_scanner(upload_undetected=True)
+    service = make_scanner(upload_not_found=True)
 
     async def cancel_soon():
         await asyncio.sleep(0.05)
@@ -462,7 +462,7 @@ async def test_session_closes_client(make_scanner, fake_vt) -> None:
 async def test_a_file_is_uploaded_even_when_its_hash_is_looked_up_first(make_scanner, fake_vt, file_factory) -> None:
     sample = file_factory("new.exe", b"brand new")
     results = await scan(
-        make_scanner(upload_undetected=True, max_workers=1),
+        make_scanner(upload_not_found=True, max_workers=1),
         target("hash", sha256(b"brand new")),
         ScanTarget.from_file_path(str(sample)),
     )
@@ -475,7 +475,7 @@ async def test_a_file_the_filter_allows_is_uploaded_despite_an_identical_one_it_
 ) -> None:
     excluded = file_factory("a.txt", b"same bytes")
     allowed = file_factory("b.exe", b"same bytes")
-    service = make_scanner(upload_undetected=True, upload_filter=lambda path: path.endswith(".exe"))
+    service = make_scanner(upload_not_found=True, upload_filter=lambda path: path.endswith(".exe"))
     results = await scan(service, ScanTarget.from_file_path(str(excluded)), ScanTarget.from_file_path(str(allowed)))
     assert results[1].was_uploaded
     assert len(fake_vt.uploads) == 1
@@ -483,7 +483,7 @@ async def test_a_file_the_filter_allows_is_uploaded_despite_an_identical_one_it_
 
 async def test_identical_uploadable_files_are_uploaded_once(make_scanner, fake_vt, file_factory) -> None:
     files = [file_factory(f"{n}.exe", b"twins") for n in "ab"]
-    results = await scan(make_scanner(upload_undetected=True), *(ScanTarget.from_file_path(str(f)) for f in files))
+    results = await scan(make_scanner(upload_not_found=True), *(ScanTarget.from_file_path(str(f)) for f in files))
     assert all(r.was_uploaded for r in results)
     assert len(fake_vt.uploads) == 1
 
@@ -531,7 +531,7 @@ async def test_a_file_that_changes_during_upload_is_not_given_the_new_verdict(
         return await original_post(path, data)
 
     fake_vt.post_async = post_then_change
-    [result] = await scan(make_scanner(upload_undetected=True), ScanTarget.from_file_path(str(sample)))
+    [result] = await scan(make_scanner(upload_not_found=True), ScanTarget.from_file_path(str(sample)))
     assert result.status is ResultStatus.ERROR
     assert "changed while it was being uploaded" in result.message
     [again] = await scan(make_scanner(), target("hash", sha256(b"version 1")))

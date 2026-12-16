@@ -17,7 +17,7 @@ from common.targets import hash_type
 
 from .popup import MenuItem, PopupMenu
 from .state import Row, TableRows, sort_keys
-from .style import mix, readable
+from .style import READABLE, contrast, mix, readable
 
 if TYPE_CHECKING:
     from .app import VirusProbeGUI
@@ -29,24 +29,27 @@ _FILTERS = (  # value, caption, colour
     (str(ThreatLevel.MALICIOUS), "Malicious", "danger"),
     (str(ThreatLevel.SUSPICIOUS), "Suspicious", "warning"),
     (str(ThreatLevel.CLEAN), "Clean", "success"),
-    (str(ThreatLevel.UNDETECTED), "Undetected", "info"),
+    (str(ThreatLevel.NOT_FOUND), "Not found", "info"),
     (str(ThreatLevel.ERROR), "Errors", "secondary"),
 )
 _SUSPICIOUS_ORANGE = "#e8651a"  # a red-orange, one step below Malicious; the theme's reads as amber
 _MALICIOUS_RED_LIGHT = "#b01e1e"  # plain red: Bootstrap's leans pink
 _MALICIOUS_RED_DARK = "#e35151"
 _SUSPICIOUS_TINT = "#f07d1a"  # for the faintly tinted rows
-_SELECTED_TINT = 0.24  # extra tint on a selected row
+_NOT_FOUND_GREY = 0.6  # how far Not found's blue goes towards grey: no verdict, so it shouldn't stand out
+_SELECTED_TINT_DARK = 0.24  # extra tint on a selected row
+_SELECTED_TINT_LIGHT = 0.44  # pale tints on white need more to look selected
 
 _ROW_TAG = {
     ThreatLevel.MALICIOUS: "danger",
     ThreatLevel.SUSPICIOUS: "suspicious",
     ThreatLevel.CLEAN: "clean",
-    ThreatLevel.UNDETECTED: "undetected",
+    ThreatLevel.NOT_FOUND: "not-found",
     ThreatLevel.ERROR: "error",
 }
 _PLACEHOLDER = "Paste a hash, URL, domain or IP address and press Enter, or drop files"
 _EMPTY = "Drop files here, or paste hashes, URLs, domains and IPs above"
+_NO_KEY = "First, add your VirusTotal API key; a free one works.\nClick here to set it up."
 _EMPTY_FILTERED = "Nothing here with this verdict. Choose All to see every item."
 # Sizes at 100% display scaling (see _px).
 _IDENTITY_WIDTH = 260  # the drawer's left column
@@ -92,6 +95,7 @@ class MainWindow:
         self._field_wrap = self._field_width
         self._value_labels: list[ttk.Label] = []
         self._empty_message: str | None = None  # what the empty table says; None while it has rows
+        self._has_key = True
 
         # Styles first: ttkbootstrap ignores a style name that doesn't exist yet.
         self._configure_layout()
@@ -203,6 +207,7 @@ class MainWindow:
             self.tree.bind("<BackSpace>", lambda _e: self.root.on_remove_selected())  # the key labelled delete
 
         self.empty_label = ttk.Label(self.tree, style="Empty.TLabel", justify=tk.CENTER)
+        self.empty_label.bind("<Button-1>", self._on_empty_click)
         self._update_empty_state()
 
     def _set_tab_order(self) -> None:
@@ -250,7 +255,7 @@ class MainWindow:
             bar, text="Upload", icon="upload", command=self.root.on_upload, bootstyle="neutral-outline"
         )
         self.clear_btn = ttk.Button(
-            bar, text="Clear", icon="trash3", command=self.root.on_clear, bootstyle="neutral-outline"
+            bar, text="Clear list", icon="trash3", command=self.root.on_clear, bootstyle="neutral-outline"
         )
         self.clear_btn.pack(side=tk.RIGHT, padx=self._px((0, 8)))
         self.header_label = ttk.Label(bar, textvariable=self.header_var, cursor="hand2", style="Muted.TLabel")
@@ -375,7 +380,7 @@ class MainWindow:
         line = mix(heading, colors.fg, 0.16)
         style.configure("Treeview.Heading", lightcolor=heading, darkcolor=line, bordercolor=heading)
         # A selection grey a few shades off the table, for rows and menu items: the theme's own is too
-        # strong for coloured row text, and blue would look like Undetected.
+        # strong for coloured row text, and blue would look like Not found.
         selected, on_selected = mix(field, colors.fg, 0.16), colors.fg
         # Rows show selection with tags (see _tags), so drop the table's own selection colours.
         for option in ("background", "foreground"):
@@ -397,12 +402,14 @@ class MainWindow:
             "suspicious": (_SUSPICIOUS_TINT, 0.34 if dark else 0.32),
         }
         grey = mix(colors.fg, colors.bg, 0.4)
+        # A quiet blue-grey: bright cyan was the loudest text in the table, and is the input box's badge.
+        not_found = mix(colors.info, grey, _NOT_FOUND_GREY)
         hover = mix(field, colors.fg, 0.06)
         selected = self._selection_colour
         # Readable on the hover grey, the darker of the two backgrounds.
         texts = {
             "clean": readable(colors.success, hover, colors.fg),
-            "undetected": readable(colors.info, hover, colors.fg),
+            "not-found": readable(not_found, hover, colors.fg),
             "error": readable(grey, hover, colors.fg),
         }
         self.tree.tag_configure("hover", background=hover)
@@ -410,7 +417,9 @@ class MainWindow:
         for tag, (colour, strength) in tints.items():
             self.tree.tag_configure(tag, background=mix(field, colour, strength))
             self.tree.tag_configure(f"{tag}-hover", background=mix(field, colour, strength + 0.08))
-            self.tree.tag_configure(f"{tag}-selected", background=mix(field, colour, strength + _SELECTED_TINT))
+            chosen = mix(field, colour, strength + (_SELECTED_TINT_DARK if dark else _SELECTED_TINT_LIGHT))
+            text = colors.fg if contrast(colors.fg, chosen) >= READABLE else colors.bg
+            self.tree.tag_configure(f"{tag}-selected", background=chosen, foreground=text)
         for tag, colour in texts.items():
             self.tree.tag_configure(tag, foreground=colour)
             self.tree.tag_configure(f"{tag}-hover", foreground=colour, background=hover)
@@ -421,7 +430,7 @@ class MainWindow:
             ThreatLevel.MALICIOUS: red,
             ThreatLevel.SUSPICIOUS: _SUSPICIOUS_ORANGE,
             ThreatLevel.CLEAN: colors.success,
-            ThreatLevel.UNDETECTED: colors.info,
+            ThreatLevel.NOT_FOUND: not_found,
             ThreatLevel.ERROR: grey,
         }
         outlines = {str(level): readable(colour, colors.bg, colors.fg) for level, colour in filters.items()}
@@ -556,15 +565,23 @@ class MainWindow:
         if len(self._rows) > len(self._hidden):
             message = None
         else:
-            message = _EMPTY_FILTERED if len(self._rows) else _EMPTY
+            message = _EMPTY_FILTERED if len(self._rows) else _EMPTY if self._has_key else _NO_KEY
         if message == self._empty_message:
             return
         self._empty_message = message
         if message is None:
             self.empty_label.place_forget()
         else:
-            self.empty_label.configure(text=message)
+            self.empty_label.configure(text=message, cursor="hand2" if message == _NO_KEY else "")
             self.empty_label.place(relx=0.5, rely=0.45, anchor=tk.CENTER)
+
+    def _on_empty_click(self, _event: tk.Event) -> None:
+        if self._empty_message == _NO_KEY:
+            self.root.on_setup()
+
+    def set_has_key(self, has_key: bool) -> None:
+        self._has_key = has_key
+        self._update_empty_state()
 
     def selected_iids(self) -> list[str]:
         return list(self.tree.selection())
@@ -640,9 +657,11 @@ class MainWindow:
         links.pack(anchor=tk.W, pady=self._px((8, 0)))
         if row.link is not None:
             ttk.Button(
-                links, text="Open in VirusTotal ↗", command=self.root.on_open_link, bootstyle="link", padding=0
+                links, text="Open in VirusTotal ↗", command=self.root.on_open_link, bootstyle="primary-link", padding=0
             ).pack(side=tk.LEFT, padx=self._px((0, 14)))
-        ttk.Button(links, text="Copy", command=self.root.on_copy, bootstyle="link", padding=0).pack(side=tk.LEFT)
+        ttk.Button(
+            links, text=f"Copy {row.copy_what}", command=self.root.on_copy, bootstyle="primary-link", padding=0
+        ).pack(side=tk.LEFT)
 
         for index, (caption, value) in enumerate(fields):
             cell = ttk.Frame(body)

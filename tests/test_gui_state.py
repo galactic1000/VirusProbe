@@ -3,7 +3,7 @@ import os
 import pytest
 
 from common.models import ScanResult, ScanTarget, ScanTargetKind, Stats, ThreatLevel
-from common.service_results import cancelled_result, error_result, found_result, undetected_result
+from common.service_results import cancelled_result, error_result, found_result, not_found_result
 from gui.state import PENDING, SCANNING, ItemList, Row, TableRows, sort_keys, virustotal_link
 
 K = ScanTargetKind
@@ -73,7 +73,7 @@ def test_requeue_unfinished_keeps_finished_rows() -> None:
     assert (done.status, stuck.status) == ("Clean", PENDING)
 
 
-def test_submittable_only_undetected_files_and_urls() -> None:
+def test_submittable_only_not_found_files_and_urls() -> None:
     items = ItemList()
     rows = {
         kind: items.add(target)
@@ -84,7 +84,7 @@ def test_submittable_only_undetected_files_and_urls() -> None:
         ]
     }
     for row in rows.values():
-        items.apply(row.iid, undetected_result(row.kind, row.target.value))
+        items.apply(row.iid, not_found_result(row.kind, row.target.value))
     clean = items.add(_file("C:/samples/b.exe"))
     items.apply(clean.iid, found_result(K.FILE, "x", Stats(0, 0, 5, 0)))
     assert items.submittable() == [rows[K.FILE], rows[K.URL]]
@@ -217,3 +217,21 @@ def test_a_new_or_changed_row_goes_to_its_sorted_place() -> None:
     row = _checked("b", "b.example", malicious=5)
     table.update(row.iid, row.threat_level, sort_keys(row))
     assert table.index_among("b", on_show) == 1  # between 9 and 1 hits
+
+
+@pytest.mark.parametrize(
+    ("target", "file_hash", "what"),
+    [
+        (ScanTarget(K.FILE, "C:/a.exe"), "", "path"),
+        (ScanTarget(K.FILE, "C:/a.exe"), "f" * 64, "hash"),
+        (ScanTarget(K.HASH, "d" * 64), "", "hash"),
+        (ScanTarget(K.URL, "https://example.com/"), "", "URL"),
+        (ScanTarget(K.DOMAIN, "example.com"), "", "domain"),
+        (ScanTarget(K.IP, "8.8.8.8"), "", "IP"),
+    ],
+)
+def test_copy_names_what_it_copies(target, file_hash, what) -> None:
+    row = Row("row1", target)
+    if file_hash:
+        row.result = found_result(target.kind, target.value, Stats(0, 0, 1, 0), file_hash=file_hash)
+    assert row.copy_what == what

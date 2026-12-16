@@ -405,7 +405,7 @@ def test_workers_greater_than_rpm_prints_warning(monkeypatch, capsys) -> None:
 
 @pytest.mark.usefixtures("quiet_cli", "fake_service")
 @pytest.mark.parametrize("filter_flags,expected", [
-    pytest.param([], "undetected files and unknown URLs will be submitted", id="no-filter"),
+    pytest.param([], "unknown files and unknown URLs will be submitted", id="no-filter"),
     pytest.param(["--upload-filter", "*.exe"], "*.exe", id="with-filter"),
 ])
 def test_upload_mode_message(monkeypatch, capsys, filter_flags, expected) -> None:

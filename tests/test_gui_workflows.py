@@ -24,7 +24,7 @@ async def test_results_come_back_with_their_row_ids(make_scanner, fake_vt, file_
     assert set(seen) == set(targets)
     assert seen["row1"].malicious == 5
     assert seen["row2"].status is ResultStatus.OK
-    assert seen["row3"].status is ResultStatus.UNDETECTED
+    assert seen["row3"].status is ResultStatus.NOT_FOUND
 
 
 async def test_submit_mode_uploads(make_scanner, fake_vt, file_factory) -> None:

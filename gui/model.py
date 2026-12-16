@@ -14,7 +14,9 @@ from common import (
     ScannerService,
     default_workers,
     get_api_key,
+    get_confirm_clear,
     get_requests_per_minute,
+    get_setup_skipped,
     get_theme_mode,
     get_upload_mode,
     get_upload_timeout_minutes,
@@ -22,7 +24,9 @@ from common import (
     is_valid_api_key,
     remove_api_key_from_env,
     save_api_key_to_env,
+    save_confirm_clear_to_env,
     save_requests_per_minute_to_env,
+    save_setup_skipped_to_env,
     save_theme_mode_to_env,
     save_upload_mode_to_env,
     save_upload_timeout_minutes_to_env,
@@ -43,6 +47,8 @@ class Settings:
     upload_timeout_minutes: int = DEFAULT_UPLOAD_TIMEOUT_MINUTES
     upload_mode: str = UPLOAD_NEVER
     theme_mode: str = THEME_AUTO
+    confirm_clear: bool = True  # ask before Clear list empties the list
+    setup_skipped: bool = False  # the setup was skipped, so it doesn't open at startup
 
     @classmethod
     def load(cls) -> tuple[Settings, bool]:
@@ -57,6 +63,8 @@ class Settings:
             upload_timeout_minutes=_or_default(get_upload_timeout_minutes(), DEFAULT_UPLOAD_TIMEOUT_MINUTES),
             upload_mode=get_upload_mode(),
             theme_mode=get_theme_mode(),
+            confirm_clear=get_confirm_clear(),
+            setup_skipped=get_setup_skipped(),
         )
         return settings, bad_key
 
@@ -71,13 +79,15 @@ class Settings:
         save_upload_timeout_minutes_to_env(self.upload_timeout_minutes)
         save_upload_mode_to_env(self.upload_mode)
         save_theme_mode_to_env(self.theme_mode)
+        save_confirm_clear_to_env(self.confirm_clear)
+        save_setup_skipped_to_env(self.setup_skipped)
 
     def scanner_config(self) -> ScannerConfig:
         return ScannerConfig(
             requests_per_minute=self.requests_per_minute,
             max_workers=self.workers,
             upload_timeout_minutes=self.upload_timeout_minutes,
-            upload_undetected=self.upload_mode == UPLOAD_AUTO,
+            upload_not_found=self.upload_mode == UPLOAD_AUTO,
         )
 
 

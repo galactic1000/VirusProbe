@@ -4,6 +4,11 @@ VirusProbe checks files, hashes, URLs, domains and IP addresses against VirusTot
 command-line tool and a desktop app, both built on the same scanning code. You need a VirusTotal
 API key; a free one works.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/galactic1000/VirusProbe/main/docs/images/gui-dark.png">
+  <img alt="The VirusProbe desktop app showing sample scan results" src="https://raw.githubusercontent.com/galactic1000/VirusProbe/main/docs/images/gui-light.png">
+</picture>
+
 ## Download
 
 Grab the build for your system from the
@@ -42,7 +47,7 @@ Save your API key once:
 VirusProbe-CLI --api-key YOUR_KEY --save-api-key
 ```
 
-In the desktop app, open Settings and paste it there instead. Either way it goes into a `.env` file
+Or start the desktop app, which asks for it the first time. Either way it goes into a `.env` file
 next to the program, and both tools use it from then on.
 
 Then check something:
@@ -85,7 +90,7 @@ VirusProbe 1.2.3 · VirusTotal scanner
                   Threat label: virus.eicar/test · File type: Powershell · Name: eicar.com
                   First seen: 2006-05-22
 
-2 items · 1 malicious · 0 suspicious · 1 clean · 0 undetected
+2 items · 1 malicious · 0 suspicious · 1 clean · 0 not found
   Malicious   Hash SHA-256 275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f  66/68
 ```
 
@@ -133,8 +138,7 @@ VirusProbe-CLI -d ./samples --upload --upload-filter "*.exe" "*.dll"
 | `--version`, `-h` | Version, help |
 
 The options that take several items also have a plural form (`--files`, `--hashes`, `--urls` and
-so on), and can be given more than once. Defaults for the rate limit, workers and upload wait can
-also be set in `.env` (see below).
+so on), and can be given more than once.
 
 ### Exit codes
 
@@ -158,20 +162,30 @@ runs, the same button cancels, and anything unfinished stays in the list for nex
   added.
 - Select a row to see its details underneath, with a link to its VirusTotal page. Double-click a
   row to open that page.
-- Right-click a row (or press the Menu key) to open it, copy it, upload it, or remove it. Ctrl+C
-  (Cmd+C on a Mac) copies and Delete removes.
+- Right-click a row (or press the Menu key) to open it, copy it, upload it, or remove it.
 - `Save report` writes JSON, CSV, Markdown or text, chosen by the file extension.
 - The text at the bottom right shows whether a key is set and the rate limit; click it to open
-  Settings. On a Mac, Settings (Cmd+,) and About are also in the app menu.
+  Settings. On a Mac, Settings and About are also in the app menu.
 - If a scan finishes while the app is in the background, a toast shows the totals; click it to
   bring the app back.
 
+Keyboard shortcuts (Cmd instead of Ctrl on a Mac):
+
+| Keys | Does |
+|---|---|
+| Ctrl+Enter or F5 | Scan, or cancel a running scan |
+| Ctrl+O | Add files |
+| Ctrl+S | Save report |
+| Ctrl+L | Go to the input box |
+| Ctrl+C / Delete | Copy / remove the selected rows |
+| Ctrl+, | Settings |
+| Ctrl+Q | Quit (Linux and Mac; Alt+F4 on Windows) |
+
 Settings holds the API key, the rate limit, parallel lookups, what to do with files and URLs that
 VirusTotal hasn't seen, how long to wait for an upload's verdict, the theme, and a button to clear
-the cache. Parallel lookups is set from the rate limit unless you change it. For unseen items you
-can choose:
+the cache. For unseen items you can choose:
 
-- Mark as undetected (the default; nothing is uploaded)
+- Leave as not found (the default; nothing is uploaded)
 - Let me choose: an Upload button, so you choose what to upload
 - Upload automatically during a scan
 
@@ -185,7 +199,7 @@ checked:
 | Malicious | 10% of engines flag it (at least 5) | 5% of engines flag it (at least 5) |
 | Suspicious | 1 or more flag it | 2 or more flag it |
 | Clean | none flag it | at most 1 flags it |
-| Undetected | VirusTotal has no record of it | the same |
+| Not found | VirusTotal has no record of it, so no engine has checked it | the same |
 | Error | the lookup failed; the message says why | the same |
 
 Anything is also Suspicious when 3 or more engines call it suspicious.
@@ -209,11 +223,12 @@ people. Every report has the summary counts and a row per item.
 
 Both tools keep two things next to the program (or in the project folder when run from source):
 
-- `.env`: your settings. Both tools read the same file.
+- `.env`: your settings.
 - `.cache/vt_cache.db`: past results, so a rescan doesn't use your quota. Results are kept for
   7 days; "not found" only for 1 day, in case someone uploads the item meanwhile.
 
-Settings in `.env`, which can also be set as environment variables:
+Settings in `.env`. The command-line tool also takes them from environment variables, which win
+over the file; the desktop app uses only `.env`:
 
 | Name | Meaning |
 |---|---|
@@ -223,6 +238,8 @@ Settings in `.env`, which can also be set as environment variables:
 | `VT_UPLOAD_TIMEOUT` | Minutes to wait for an upload's verdict |
 | `VT_GUI_UPLOAD_MODE` | Desktop app: `never`, `manual` or `auto` |
 | `VT_GUI_THEME_MODE` | Desktop app: `auto`, `light` or `dark` |
+| `VT_GUI_CONFIRM_CLEAR` | Desktop app: `0` to clear the list without asking |
+| `VT_GUI_SETUP_SKIPPED` | Desktop app: `1` once the setup was skipped |
 
 Options given on the command line win over `.env`.
 

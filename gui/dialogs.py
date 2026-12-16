@@ -1,20 +1,25 @@
-"""The Settings dialog."""
+"""The Settings dialog, the setup dialog shown when there's no API key, and questions with "Don't ask again"."""
 
 import tkinter as tk
+import webbrowser
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from tkinter import font as tkfont
+from typing import Any
 
 import ttkbootstrap as ttk
 from ttkbootstrap.dialogs.base import Dialog
+from ttkbootstrap.dialogs.message import MessageDialog
 from ttkbootstrap.utils import scale_size
+from ttkbootstrap.widgets.scrolled import ScrolledFrame
 
 from common import (
     API_KEY_RULE,
     THEME_AUTO,
     THEME_DARK,
     THEME_LIGHT,
+    TOOL_VERSION,
     UPLOAD_AUTO,
     UPLOAD_MANUAL,
     UPLOAD_NEVER,
@@ -26,11 +31,177 @@ from .model import Settings
 from .style import mix, readable
 
 _UPLOAD_CHOICES = (
-    (UPLOAD_NEVER, "Mark as undetected"),
+    (UPLOAD_NEVER, "Leave as not found"),
     (UPLOAD_MANUAL, "Let me choose (Upload button)"),
     (UPLOAD_AUTO, "Upload automatically (uses more quota)"),
 )
+_SIGN_UP = "https://www.virustotal.com/gui/join-us"
+_API_KEY_PAGE = "https://www.virustotal.com/gui/my-apikey"
 _THEMES = {THEME_AUTO: "System", THEME_LIGHT: "Light", THEME_DARK: "Dark"}  # System follows the OS
+_SCREEN_MARGIN = 120  # kept free for the taskbar or dock and the title bar, at 100% scaling
+
+
+class KeyField(ttk.Frame):
+    """The API key box, shown as dots, with a Show checkbox beside it. Used by the setup and Settings."""
+
+    def __init__(self, master: tk.Misc, variable: tk.StringVar) -> None:
+        super().__init__(master)
+        self._reveal = tk.BooleanVar(value=False)
+        self.entry = ttk.Entry(self, textvariable=variable, width=46, show="•")
+        self.entry.pack(side=tk.LEFT)
+        ttk.Checkbutton(self, text="Show", variable=self._reveal, command=self._toggle_reveal).pack(
+            side=tk.LEFT, padx=scale_size(self, (8, 0))
+        )
+
+    def _toggle_reveal(self) -> None:
+        self.entry.configure(show="" if self._reveal.get() else "•")
+
+
+class ConfirmDialog(MessageDialog):
+    """A question with a "Don't ask again" box. After show(), `result` is the button pressed; `dont_ask` is the box."""
+
+    def __init__(self, message: str, **kwargs: Any) -> None:
+        super().__init__(message, **kwargs)
+        self.dont_ask = tk.BooleanVar(value=False)
+
+    def create_body(self, master: tk.Misc) -> None:
+        super().create_body(master)
+        ttk.Checkbutton(master, text="Don't ask again", variable=self.dont_ask).pack(
+            anchor=tk.W, padx=scale_size(master, 20), pady=scale_size(master, (0, 12))
+        )
+
+
+class SetupDialog(Dialog):
+    """Where to get a free API key, then a page to paste it. After show(), `result` is the key, or None;
+    `skipped` is set when Skip was pressed."""
+
+    def __init__(self, parent: tk.Misc, note: str = "") -> None:
+        super().__init__(parent, "Set up VirusProbe")
+        self.skipped = False
+        self._note = note
+        self._key = tk.StringVar()
+        self._error = tk.StringVar()
+        self._page = "guide"
+
+    def create_body(self, master: tk.Misc) -> None:
+        px = partial(scale_size, master)
+        wrap = px(440)
+        heading = tkfont.nametofont("TkDefaultFont").copy()
+        heading.configure(weight="bold")
+        pages = ttk.Frame(master, padding=px((24, 20, 24, 4)))
+        pages.pack(fill=tk.BOTH, expand=True)
+
+        # Both pages share one spot, so the window keeps one size; the current page is raised.
+        self._guide = ttk.Frame(pages)
+        self._guide.grid(row=0, column=0, sticky=tk.NSEW)
+        if self._note:
+            ttk.Label(self._guide, text=self._note, bootstyle="danger", wraplength=wrap).pack(
+                anchor=tk.W, pady=px((0, 10))
+            )
+        ttk.Label(self._guide, text="Welcome to VirusProbe", font=heading).pack(anchor=tk.W)
+        ttk.Label(
+            self._guide,
+            text="VirusProbe looks things up on VirusTotal, so it needs a VirusTotal API key. "
+            "A free key works: it allows 4 lookups a minute.",
+            wraplength=wrap,
+        ).pack(anchor=tk.W, pady=px((6, 12)))
+        steps = ttk.Frame(self._guide)
+        steps.pack(anchor=tk.W, fill=tk.X)
+        for index, (text, link, url) in enumerate((
+            ("Create a free VirusTotal account.", "Sign up ↗", _SIGN_UP),
+            ("Sign in, then copy your key from your API key page.", "Open the API key page ↗", _API_KEY_PAGE),
+            ("Press Next and paste it in.", None, None),
+        )):
+            ttk.Label(steps, text=f"{index + 1}.").grid(row=index, column=0, sticky=tk.NW, padx=px((0, 8)), pady=px(3))
+            cell = ttk.Frame(steps)
+            cell.grid(row=index, column=1, sticky=tk.W, pady=px(3))
+            ttk.Label(cell, text=text).pack(anchor=tk.W)
+            if link:
+                ttk.Button(
+                    cell, text=link, command=partial(webbrowser.open, url), bootstyle="primary-link", padding=0
+                ).pack(anchor=tk.W)
+        ttk.Label(
+            self._guide,
+            text="Not now? Skip, and it won't open by itself again: Scan brings it back, or add the key in Settings.",
+            style="Muted.TLabel",
+            wraplength=wrap,
+        ).pack(anchor=tk.W, pady=px((12, 0)))
+
+        self._key_page = ttk.Frame(pages)
+        self._key_page.grid(row=0, column=0, sticky=tk.NSEW)
+        ttk.Label(self._key_page, text="Add your API key", font=heading).pack(anchor=tk.W)
+        ttk.Label(self._key_page, text="Paste the key from your VirusTotal API key page.", wraplength=wrap).pack(
+            anchor=tk.W, pady=px((6, 10))
+        )
+        key_field = KeyField(self._key_page, self._key)
+        key_field.pack(anchor=tk.W)
+        self._key_entry = key_field.entry
+        self._error_label = ttk.Label(self._key_page, textvariable=self._error, bootstyle="danger", wraplength=wrap)
+        ttk.Label(
+            self._key_page,
+            text="It's saved in a .env file next to VirusProbe. You can change it any time in Settings.",
+            style="Muted.TLabel",
+            wraplength=wrap,
+        ).pack(side=tk.BOTTOM, anchor=tk.W, pady=px((10, 0)))
+        self._guide.tkraise()
+
+    def create_buttonbox(self, master: tk.Misc) -> None:
+        px = partial(scale_size, master)
+        self._buttons = ttk.Frame(master, padding=px((24, 8, 24, 16)))
+        self._buttons.pack(fill=tk.X)
+        self._toplevel.bind("<Return>", self._on_return)
+        self._show_buttons()
+
+    def _show_buttons(self) -> None:
+        px = partial(scale_size, self._buttons)
+        for child in self._buttons.winfo_children():
+            child.destroy()
+        if self._page == "guide":
+            primary = ttk.Button(self._buttons, text="Next", command=self._on_next, bootstyle="primary")
+            other = ttk.Button(self._buttons, text="Skip", command=self._on_skip, bootstyle="neutral-outline")
+        else:
+            primary = ttk.Button(self._buttons, text="Save", command=self._on_save, bootstyle="primary")
+            other = ttk.Button(self._buttons, text="Back", command=self._on_back, bootstyle="neutral-outline")
+        primary.pack(side=tk.RIGHT)
+        other.pack(side=tk.RIGHT, padx=px((0, 8)))
+        self._initial_focus = primary if self._page == "guide" else self._key_entry
+
+    def _on_skip(self) -> None:
+        self.skipped = True
+        self._toplevel.destroy()
+
+    def _on_next(self) -> None:
+        self._page = "key"
+        self._key_page.tkraise()
+        self._show_buttons()
+        self._key_entry.focus_set()
+
+    def _on_back(self) -> None:
+        self._page = "guide"
+        self._guide.tkraise()
+        self._show_buttons()
+        self._initial_focus.focus_set()
+
+    def _on_return(self, event: tk.Event) -> None:
+        """Enter moves on (Next, then Save), except on a button: there it presses only that button."""
+        if event.widget.winfo_class() == "TButton":
+            return
+        if self._page == "guide":
+            self._on_next()
+        else:
+            self._on_save()
+
+    def _on_save(self) -> None:
+        try:
+            key = check_api_key(self._key.get())
+            if not key:
+                raise ValueError("Paste your API key first.")
+        except ValueError as exc:
+            self._error.set(str(exc))
+            self._error_label.pack(anchor=tk.W, pady=scale_size(self._key_page, (8, 0)))
+            return
+        self._result = key
+        self._toplevel.destroy()
 
 
 class SettingsDialog(Dialog):
@@ -41,7 +212,6 @@ class SettingsDialog(Dialog):
         self._settings = settings
         self._clear_cache = clear_cache
         self._key = tk.StringVar(value=settings.api_key or "")
-        self._reveal = tk.BooleanVar(value=False)
         self._rpm = tk.StringVar(value=str(settings.requests_per_minute))
         self._workers = tk.StringVar(value=str(settings.workers))
         self._last_rpm = settings.requests_per_minute
@@ -49,12 +219,16 @@ class SettingsDialog(Dialog):
         self._timeout = tk.StringVar(value=str(settings.upload_timeout_minutes))
         self._upload_mode = tk.StringVar(value=settings.upload_mode)
         self._theme = tk.StringVar(value=_THEMES.get(settings.theme_mode, _THEMES[THEME_AUTO]))
+        self._confirm_clear = tk.BooleanVar(value=settings.confirm_clear)
         self._error = tk.StringVar()
         self._cache_status = tk.StringVar(value="results kept up to a week")
 
     def create_body(self, master: tk.Misc) -> None:
         px = partial(scale_size, master)  # sizes at 100% display scaling
-        body = ttk.Frame(master, padding=px((20, 16, 20, 4)))
+        # Scrolls only on a screen too short for it all; elsewhere it's sized to fit, with no scrollbar.
+        self._scroller = ScrolledFrame(master, padding=0)
+        self._scroller.pack(fill=tk.BOTH, expand=True)
+        body = self._body = ttk.Frame(self._scroller, padding=px((20, 16, 20, 4)))
         body.pack(fill=tk.BOTH, expand=True)
         body.columnconfigure(2, weight=1)  # extra width from the key field goes after the hints
         heading = tkfont.nametofont("TkDefaultFont").copy()
@@ -81,13 +255,9 @@ class SettingsDialog(Dialog):
             return widgets
 
         section("VirusTotal")
-        key_row = ttk.Frame(body)
-        self._key_entry = ttk.Entry(key_row, textvariable=self._key, width=46, show="•")
-        self._key_entry.pack(side=tk.LEFT)
-        ttk.Checkbutton(key_row, text="Show", variable=self._reveal, command=self._toggle_reveal).pack(
-            side=tk.LEFT, padx=px((8, 0))
-        )
-        field("API key", key_row)
+        key_field = KeyField(body, self._key)
+        self._key_entry = key_field.entry
+        field("API key", key_field)
         field(
             "Requests per minute",
             ttk.Spinbox(body, from_=0, to=1000, textvariable=self._rpm, width=6),
@@ -118,6 +288,7 @@ class SettingsDialog(Dialog):
             "Theme",
             ttk.Combobox(body, textvariable=self._theme, values=list(_THEMES.values()), state="readonly", width=14),
         )
+        field("Clear list", ttk.Checkbutton(body, text="Ask before clearing", variable=self._confirm_clear))
 
         cache_row = ttk.Frame(body)
         # On white the theme's yellow is faint, and fully readable it's brown: a light theme gets halfway.
@@ -140,13 +311,55 @@ class SettingsDialog(Dialog):
 
     def create_buttonbox(self, master: tk.Misc) -> None:
         px = partial(scale_size, master)
-        buttons = ttk.Frame(master, padding=px((20, 8, 20, 16)))
+        buttons = self._buttons = ttk.Frame(master, padding=px((20, 8, 20, 16)))
         buttons.pack(fill=tk.X)
+        ttk.Label(buttons, text=f"VirusProbe {TOOL_VERSION}", style="Muted.TLabel").pack(side=tk.LEFT)
         ttk.Button(buttons, text="Save", command=self._on_save, bootstyle="primary").pack(side=tk.RIGHT)
         ttk.Button(buttons, text="Cancel", command=self._toplevel.destroy, bootstyle="neutral-outline").pack(
             side=tk.RIGHT, padx=px((0, 8))
         )
         self._toplevel.bind("<Return>", self._on_return)
+
+    def build(self) -> None:
+        super().build()
+        self._toplevel.bind("<FocusIn>", self._scroll_to_focus, add=True)
+        self._fit()
+
+    def _fit(self) -> None:
+        """Size the window to its content, scrolling the settings if the screen is too short for them."""
+        top = self._toplevel
+        top.update_idletasks()
+        width, height = self._body.winfo_reqwidth(), self._body.winfo_reqheight()
+        room = top.winfo_screenheight() - scale_size(top, _SCREEN_MARGIN) - self._buttons.winfo_reqheight()
+        scrolls = height > room
+        bar = self._scroller.vbar.winfo_reqwidth() if scrolls else 0
+        self._scroller.container.grid_columnconfigure(1, minsize=bar)
+        self._scroller.master.configure(width=width, height=min(height, room))  # the canvas that scrolls
+        if scrolls:
+            self._scroller.show_scrollbars()
+        else:
+            self._scroller.hide_scrollbars()
+        top.update_idletasks()
+        top.geometry(f"{top.winfo_reqwidth()}x{top.winfo_reqheight()}")
+
+    def _scroll_to_focus(self, event: tk.Event) -> None:
+        """Tabbing to a setting below or above the visible part scrolls it into view."""
+        widget = event.widget
+        if not isinstance(widget, tk.Misc) or not str(widget).startswith(f"{self._body}."):
+            return
+        canvas = self._scroller.master  # the content sits in a canvas that does the scrolling
+        view = canvas.winfo_height()
+        total = self._body.winfo_height()
+        if total <= view:
+            return
+        top = widget.winfo_rooty() - self._body.winfo_rooty()
+        bottom = top + widget.winfo_height()
+        first = canvas.canvasy(0)
+        context = scale_size(widget, 40)  # about a section heading, so its title shows too
+        if top < first:  # in the first screenful, go right to the top
+            canvas.yview_moveto(0 if bottom + context <= view else (top - context) / total)
+        elif bottom > first + view:  # likewise the last screenful and the bottom
+            canvas.yview_moveto(1 if total - top + context <= view else (bottom + context - view) / total)
 
     def _follow_rpm(self) -> None:
         """While Parallel lookups is at its default, keep it at the default for the new rate."""
@@ -163,9 +376,6 @@ class SettingsDialog(Dialog):
         state = ["disabled"] if self._upload_mode.get() == UPLOAD_NEVER else ["!disabled"]
         for widget in self._wait_row:
             widget.state(state)
-
-    def _toggle_reveal(self) -> None:
-        self._key_entry.configure(show="" if self._reveal.get() else "•")
 
     def _on_return(self, event: tk.Event) -> None:
         """Enter saves, except on a button: there it presses only that button (e.g. Clear)."""
@@ -186,12 +396,22 @@ class SettingsDialog(Dialog):
                 upload_timeout_minutes=self._timeout.get(),
                 upload_mode=self._upload_mode.get(),
                 theme_label=self._theme.get(),
+                confirm_clear=self._confirm_clear.get(),
             )
         except ValueError as exc:
             self._error.set(str(exc))
             self._error_label.grid()
+            self._fit()
             return
         self._toplevel.destroy()
+
+
+def check_api_key(text: str) -> str:
+    """The key as typed, trimmed; empty if nothing was typed. Raises ValueError if it can't be a key."""
+    key = text.strip()
+    if key and not is_valid_api_key(key):
+        raise ValueError(f"That API key doesn't look right: it should be {API_KEY_RULE}.")
+    return key
 
 
 def read_settings(
@@ -203,11 +423,10 @@ def read_settings(
     upload_timeout_minutes: str,
     upload_mode: str,
     theme_label: str,
+    confirm_clear: bool = True,
 ) -> Settings:
     """Validate what was typed into the dialog. Raises ValueError with a message to show."""
-    key = api_key.strip()
-    if key and not is_valid_api_key(key):
-        raise ValueError(f"That API key doesn't look right: it should be {API_KEY_RULE}.")
+    key = check_api_key(api_key)
 
     def number(text: str, name: str, minimum: int) -> int:
         try:
@@ -233,4 +452,5 @@ def read_settings(
         upload_timeout_minutes=timeout,
         upload_mode=upload_mode,
         theme_mode=theme,
+        confirm_clear=confirm_clear,
     )

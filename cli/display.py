@@ -27,13 +27,13 @@ _COLOR = {
     ThreatLevel.MALICIOUS: Fore.RED,
     ThreatLevel.SUSPICIOUS: Fore.YELLOW,
     ThreatLevel.CLEAN: Fore.GREEN,
-    ThreatLevel.UNDETECTED: Fore.CYAN,
+    ThreatLevel.NOT_FOUND: Style.DIM,  # no verdict either way, so it stays in the background
     ThreatLevel.ERROR: Fore.RED,
     ThreatLevel.CANCELLED: Fore.MAGENTA,
 }
 # Order of the "needs attention" list under the summary. Cancelled items aren't listed: after
 # Ctrl+C on a big folder that would be every file not reached; the counts line has their number.
-_ATTENTION = (ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.UNDETECTED, ThreatLevel.ERROR)
+_ATTENTION = (ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.NOT_FOUND, ThreatLevel.ERROR)
 # Control characters (escape sequences could move the cursor and overwrite a verdict) and
 # bidi overrides (which can show "exe.txt" as "txt.exe"). Page titles and names come from outside.
 _UNSAFE_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
@@ -120,7 +120,7 @@ def print_result(result: ScanResult, index: int | None = None, total: int | None
     match result.status:
         case ResultStatus.OK:
             explanation = f"{result.hits}  {result.reason}" if result.reason else result.hits
-        case ResultStatus.UNDETECTED:
+        case ResultStatus.NOT_FOUND:
             explanation = "No VirusTotal record found"
         case _:
             explanation = _safe(result.message or "Unexpected error")
@@ -144,7 +144,7 @@ def print_scan_summary(results: list[ScanResult]) -> None:
         (summary["malicious"], "malicious", Fore.RED),
         (summary["suspicious"], "suspicious", Fore.YELLOW),
         (summary["clean"], "clean", Fore.GREEN),
-        (summary["undetected"], "undetected", Fore.CYAN),
+        (summary["not_found"], "not found", Style.DIM),
     ]
     if summary["errors"]:
         counts.append((summary["errors"], "failed", Fore.RED))

@@ -17,6 +17,8 @@ SCANNING = "Scanning…"
 SUBMITTING = "Uploading…"
 
 _SUBMITTABLE_KINDS = (ScanTargetKind.FILE, ScanTargetKind.URL)
+_COPY_WHAT = {ScanTargetKind.FILE: "path", ScanTargetKind.URL: "URL", ScanTargetKind.DOMAIN: "domain",
+              ScanTargetKind.IP: "IP"}
 
 
 def virustotal_link(kind: ScanTargetKind, value: str, file_hash: str = "") -> str | None:
@@ -71,11 +73,18 @@ class Row:
         self.status = str(self.result.threat_level) if self.result is not None else PENDING
 
     @property
+    def copy_what(self) -> str:
+        """What Copy puts on the clipboard, as in "Copy hash"."""
+        if self.file_hash:
+            return "hash"
+        return _COPY_WHAT.get(self.kind, "item")
+
+    @property
     def can_submit(self) -> bool:
         return (
             self.kind in _SUBMITTABLE_KINDS
             and self.result is not None
-            and self.result.status is ResultStatus.UNDETECTED
+            and self.result.status is ResultStatus.NOT_FOUND
         )
 
     @property
@@ -172,7 +181,7 @@ SORT_COLUMNS = ("item", "type", "hits", "verdict")
 _SEVERITY = {
     level: rank
     for rank, level in enumerate((
-        ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.UNDETECTED,
+        ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.NOT_FOUND,
         ThreatLevel.CLEAN, ThreatLevel.ERROR, ThreatLevel.CANCELLED,
     ))
 }

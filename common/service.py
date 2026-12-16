@@ -23,7 +23,7 @@ from .service_results import (
     extract_details,
     extract_stats,
     found_result,
-    undetected_result,
+    not_found_result,
 )
 from .service_scan import list_directory, run_bounded
 from .service_upload import poll_analysis_async, submit_url_async, upload_file_async
@@ -298,7 +298,7 @@ class ScannerService:
             # A saved "not found" (e.g. from a scan with uploads off) mustn't stop an upload now.
             if self._should_submit(kind, file_path):
                 return await self._submit_and_wait(kind, value, file_path, cancel_event)
-            return undetected_result(kind, value, cached=True)
+            return not_found_result(kind, value, cached=True)
 
         client = self._session_client()
         try:
@@ -313,7 +313,7 @@ class ScannerService:
             if self._should_submit(kind, file_path):
                 return await self._submit_and_wait(kind, value, file_path, cancel_event)
             await self._cache_put(key, None)
-            return undetected_result(kind, value)
+            return not_found_result(kind, value)
         except Exception as exc:  # noqa: BLE001  # e.g. network failure: report it on this item and carry on
             return error_result(kind, value, describe_error(exc))
 
@@ -323,7 +323,7 @@ class ScannerService:
         return found_result(kind, value, stats, details=details)
 
     def _should_submit(self, kind: ScanTargetKind, file_path: str | None) -> bool:
-        if not self.config.upload_undetected:
+        if not self.config.upload_not_found:
             return False
         if kind is ScanTargetKind.URL:
             return True

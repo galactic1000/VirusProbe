@@ -18,7 +18,7 @@ _SUMMARY_KEYS = {
     ThreatLevel.CLEAN: "clean",
     ThreatLevel.SUSPICIOUS: "suspicious",
     ThreatLevel.MALICIOUS: "malicious",
-    ThreatLevel.UNDETECTED: "undetected",
+    ThreatLevel.NOT_FOUND: "not_found",
     ThreatLevel.ERROR: "errors",
     ThreatLevel.CANCELLED: "cancelled",
 }
@@ -56,7 +56,7 @@ def _md_cell(value: object) -> str:
 
 
 def _summary_lines(summary: dict[str, int], prefix: str) -> list[str]:
-    order = ("total", "clean", "suspicious", "malicious", "undetected", "cancelled", "errors")
+    order = ("total", "clean", "suspicious", "malicious", "not_found", "cancelled", "errors")
     return [f"{prefix}{key.capitalize()}: {summary[key]}" for key in order]
 
 

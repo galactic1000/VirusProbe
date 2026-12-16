@@ -49,8 +49,8 @@ SAMPLE_RESULTS = [
         suspicious=0,
         harmless=0,
         undetected=0,
-        threat_level=ThreatLevel.UNDETECTED,
-        status=ResultStatus.UNDETECTED,
+        threat_level=ThreatLevel.NOT_FOUND,
+        status=ResultStatus.NOT_FOUND,
         message="No VirusTotal record found",
     ),
 ]

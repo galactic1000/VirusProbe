@@ -9,7 +9,7 @@ import vt
 
 from common import UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
 from common.models import ScanTarget, ScanTargetKind, Stats, ThreatLevel
-from common.service_results import cancelled_result, error_result, found_result, undetected_result
+from common.service_results import cancelled_result, error_result, found_result, not_found_result
 from gui import app as app_module
 from gui.app import describe_input, skipped_message, summarize
 from gui.model import Settings
@@ -128,15 +128,68 @@ def test_scan_with_nothing_queued_only_sets_status(app_stub) -> None:
     app_stub.view.status_var.set.assert_called_with("Add some items first.")
 
 
-def test_scan_without_key_asks_for_one(app_stub, mocker) -> None:
+def test_scan_without_key_opens_setup(app_stub, mocker) -> None:
     app_stub.settings = Settings()
-    info = mocker.patch.object(app_module.Messagebox, "show_info")
-    settings = mocker.patch.object(app_stub, "on_settings")
+    setup = mocker.patch.object(app_module, "SetupDialog")
+    setup.return_value.result = None
+    setup.return_value.skipped = False
     _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_scan()
-    info.assert_called_once()
-    settings.assert_called_once()
+    setup.return_value.show.assert_called_once()
     assert app_stub.busy is None
+
+
+def test_a_key_from_setup_is_saved_and_the_scan_starts(app_stub, mocker, started) -> None:
+    app_stub.settings = Settings()
+    setup = mocker.patch.object(app_module, "SetupDialog")
+    setup.return_value.result = "b" * 64
+    save = mocker.patch.object(Settings, "save")
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_scan()
+    save.assert_called_once()
+    assert app_stub.settings.api_key == "b" * 64
+    assert app_stub.busy == SCANNING
+
+
+def test_skipping_setup_is_remembered(app_stub, mocker) -> None:
+    app_stub.settings = Settings()
+    setup = mocker.patch.object(app_module, "SetupDialog")
+    setup.return_value.result = None
+    setup.return_value.skipped = True
+    save = mocker.patch.object(Settings, "save")
+    assert app_stub.on_setup() is False
+    assert app_stub.settings.setup_skipped
+    save.assert_called_once()
+
+
+def test_closing_setup_is_not_a_skip(app_stub, mocker) -> None:
+    app_stub.settings = Settings()
+    setup = mocker.patch.object(app_module, "SetupDialog")
+    setup.return_value.result = None
+    setup.return_value.skipped = False
+    save = mocker.patch.object(Settings, "save")
+    app_stub.on_setup()
+    assert not app_stub.settings.setup_skipped
+    save.assert_not_called()
+
+
+@pytest.mark.parametrize(("settings", "bad_saved_key", "opens"), [
+    (Settings(), False, True),
+    (Settings(setup_skipped=True), False, False),
+    (Settings(setup_skipped=True), True, True),  # a saved key turned out invalid: worth saying
+    (Settings(api_key="a" * 64), False, False),
+])
+def test_setup_at_start(settings, bad_saved_key, opens) -> None:
+    assert app_module.setup_at_start(settings, bad_saved_key) is opens
+
+
+def test_a_key_from_setup_keeps_the_other_settings_and_clears_the_skip(app_stub, mocker) -> None:
+    app_stub.settings = Settings(requests_per_minute=500, theme_mode="dark", setup_skipped=True)
+    setup = mocker.patch.object(app_module, "SetupDialog")
+    setup.return_value.result = "b" * 64
+    mocker.patch.object(Settings, "save")
+    assert app_stub.on_setup() is True
+    assert app_stub.settings == Settings(api_key="b" * 64, requests_per_minute=500, theme_mode="dark")
 
 
 def test_scan_button_cancels_a_running_scan(app_stub, started) -> None:
@@ -247,10 +300,10 @@ def test_a_failing_callback_does_not_stop_the_inbox(app_stub, mocker) -> None:
 # -- uploading -------------------------------------------------------------------
 
 
-def _undetected_urls(app_stub, *urls: str) -> list:
+def _not_found_urls(app_stub, *urls: str) -> list:
     rows = _add(app_stub, *(ScanTarget(K.URL, url) for url in urls))
     for row in rows:
-        app_stub.items.apply(row.iid, undetected_result(K.URL, row.target.value))
+        app_stub.items.apply(row.iid, not_found_result(K.URL, row.target.value))
     return rows
 
 
@@ -261,25 +314,25 @@ def manual_uploads(app_stub) -> None:
 
 @pytest.mark.usefixtures("manual_uploads")
 def test_upload_uses_selection_when_it_has_uploadable_rows(app_stub, started) -> None:
-    rows = _undetected_urls(app_stub, "http://a.example.com/", "http://b.example.com/")
+    rows = _not_found_urls(app_stub, "http://a.example.com/", "http://b.example.com/")
     app_stub.view.selected_iids.return_value = [rows[1].iid]
     app_stub.on_upload()
-    assert [row.status for row in rows] == ["Undetected", SUBMITTING]
+    assert [row.status for row in rows] == ["Not found", SUBMITTING]
 
 
 @pytest.mark.usefixtures("manual_uploads")
 def test_upload_falls_back_to_all_uploadable_rows(app_stub, started) -> None:
     rows = _add(app_stub, ScanTarget(K.URL, "http://a.example.com/"), ScanTarget(K.DOMAIN, "b.example.com"))
     for row in rows:
-        app_stub.items.apply(row.iid, undetected_result(row.kind, row.target.value))
+        app_stub.items.apply(row.iid, not_found_result(row.kind, row.target.value))
     app_stub.view.selected_iids.return_value = [rows[1].iid]
     app_stub.on_upload()
-    assert [row.status for row in rows] == [SUBMITTING, "Undetected"]
+    assert [row.status for row in rows] == [SUBMITTING, "Not found"]
 
 
 @pytest.mark.parametrize(("mode", "allowed"), [(UPLOAD_NEVER, False), (UPLOAD_MANUAL, True), (UPLOAD_AUTO, False)])
 def test_right_click_upload_only_in_manual_mode(app_stub, mode, allowed) -> None:
-    [row] = _undetected_urls(app_stub, "http://a.example.com/")
+    [row] = _not_found_urls(app_stub, "http://a.example.com/")
     app_stub.view.selected_iids.return_value = [row.iid]
     app_stub.settings = replace(app_stub.settings, upload_mode=mode)
     assert app_stub.can_upload_selection() is allowed
@@ -287,20 +340,20 @@ def test_right_click_upload_only_in_manual_mode(app_stub, mode, allowed) -> None
 
 @pytest.mark.parametrize(("mode", "rescanned"), [(UPLOAD_AUTO, True), (UPLOAD_MANUAL, False), (UPLOAD_NEVER, False)])
 def test_scan_picks_up_leftover_unknown_items_in_auto_mode(app_stub, started, mode, rescanned) -> None:
-    [unknown_url] = _undetected_urls(app_stub, "http://a.example.com/")
+    [unknown_url] = _not_found_urls(app_stub, "http://a.example.com/")
     [unknown_domain, new] = _add(app_stub, ScanTarget(K.DOMAIN, "b.example.com"), ScanTarget(K.DOMAIN, "c.example.com"))
-    app_stub.items.apply(unknown_domain.iid, undetected_result(K.DOMAIN, "b.example.com"))  # can't be uploaded
+    app_stub.items.apply(unknown_domain.iid, not_found_result(K.DOMAIN, "b.example.com"))  # can't be uploaded
     app_stub.settings = replace(app_stub.settings, upload_mode=mode)
     app_stub.on_scan()
-    assert new.status == SCANNING and unknown_domain.status == "Undetected"
+    assert new.status == SCANNING and unknown_domain.status == "Not found"
     assert (unknown_url.status == SCANNING) is rescanned
 
 
 def test_report_only_mode_never_uploads(app_stub, started) -> None:
-    [row] = _undetected_urls(app_stub, "http://a.example.com/")
+    [row] = _not_found_urls(app_stub, "http://a.example.com/")
     app_stub.view.selected_iids.return_value = [row.iid]
     app_stub.on_upload()  # e.g. a right-click menu opened before Settings changed
-    assert row.status == "Undetected"
+    assert row.status == "Not found"
     app_stub.runner.submit.assert_not_called()
 
 
@@ -315,11 +368,50 @@ def test_remove_selected(app_stub) -> None:
     app_stub.view.delete_rows.assert_called_once_with([rows[0].iid])
 
 
-def test_clear(app_stub) -> None:
+def _ask_to_clear(mocker, answer: str, dont_ask: bool = False):
+    ask = mocker.patch.object(app_module, "ConfirmDialog")
+    ask.return_value.result = answer
+    ask.return_value.dont_ask.get.return_value = dont_ask
+    return ask
+
+
+def test_clear(app_stub, mocker) -> None:
+    ask = _ask_to_clear(mocker, "Clear list")
+    save = mocker.patch.object(Settings, "save")
     _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_clear()
+    assert "Remove all 1 item" in ask.call_args.args[0]
     assert len(app_stub.items) == 0
     app_stub.view.delete_all.assert_called_once()
+    save.assert_not_called()
+
+
+def test_clear_keeps_the_list_unless_confirmed(app_stub, mocker) -> None:
+    _ask_to_clear(mocker, "Cancel", dont_ask=True)
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_clear()
+    assert len(app_stub.items) == 1
+    app_stub.view.delete_all.assert_not_called()
+    assert app_stub.settings.confirm_clear
+
+
+def test_clear_asks_nothing_when_the_list_is_empty(app_stub, mocker) -> None:
+    ask = _ask_to_clear(mocker, "Clear list")
+    app_stub.on_clear()
+    ask.assert_not_called()
+
+
+def test_dont_ask_again_is_saved_and_then_clear_just_clears(app_stub, mocker) -> None:
+    ask = _ask_to_clear(mocker, "Clear list", dont_ask=True)
+    save = mocker.patch.object(Settings, "save")
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_clear()
+    assert app_stub.settings.confirm_clear is False
+    save.assert_called_once()
+    _add(app_stub, ScanTarget(K.DOMAIN, "b.example.com"))
+    app_stub.on_clear()
+    ask.assert_called_once()
+    assert len(app_stub.items) == 0
 
 
 def test_copy_prefers_hashes(app_stub, mocker) -> None:
@@ -411,10 +503,9 @@ def test_clear_cache_message(app_stub) -> None:
 
 def test_settings_that_cannot_be_saved_still_apply_and_the_scan_starts(app_stub, mocker, started) -> None:
     app_stub.settings = Settings()
-    mocker.patch.object(app_module.Messagebox, "show_info")
     warning = mocker.patch.object(app_module.Messagebox, "show_warning")
-    dialog = mocker.patch.object(app_module, "SettingsDialog")
-    dialog.return_value.result = Settings(api_key="b" * 64)
+    setup = mocker.patch.object(app_module, "SetupDialog")
+    setup.return_value.result = "b" * 64
     mocker.patch.object(Settings, "save", side_effect=PermissionError(13, "Permission denied"))
     _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_scan()
@@ -448,7 +539,7 @@ def test_a_failed_check_can_be_scanned_again(app_stub, started) -> None:
 @pytest.mark.usefixtures("manual_uploads")
 def test_a_failed_upload_can_be_retried(app_stub, started, mocker) -> None:
     mocker.patch.object(app_stub, "focus_displayof", create=True, return_value=object())  # window in front: no toast
-    [row] = _undetected_urls(app_stub, "http://new.example.com/")
+    [row] = _not_found_urls(app_stub, "http://new.example.com/")
     app_stub.on_upload()
     app_stub._apply_result(row.iid, error_result(K.URL, "http://new.example.com/", "Submission failed: network blip"))
     started.set_result(None)
@@ -458,15 +549,15 @@ def test_a_failed_upload_can_be_retried(app_stub, started, mocker) -> None:
 
 
 @pytest.mark.usefixtures("manual_uploads")
-def test_a_cancelled_upload_leaves_rows_undetected(app_stub, started) -> None:
-    rows = _undetected_urls(app_stub, "http://a.example.com/", "http://b.example.com/")
+def test_a_cancelled_upload_leaves_rows_not_found(app_stub, started) -> None:
+    rows = _not_found_urls(app_stub, "http://a.example.com/", "http://b.example.com/")
     app_stub.on_upload()
     app_stub.on_scan()  # cancel
     for row in rows:
         app_stub._apply_result(row.iid, cancelled_result(K.URL, row.target.value))
     started.set_result(None)
     app_stub._finish(started)
-    assert [row.status for row in rows] == ["Undetected", "Undetected"]
+    assert [row.status for row in rows] == ["Not found", "Not found"]
     assert app_stub.items.pending() == []
     app_stub.view.status_var.set.assert_called_with("Upload cancelled; 2 items not uploaded")
 
@@ -499,22 +590,6 @@ def test_a_list_that_is_not_utf8_is_reported(app_stub, mocker, tmp_path) -> None
     app_stub.on_import_list()
     assert list(app_stub.items) == []
     assert "isn't UTF-8 text" in error.call_args.args[0]
-
-
-def test_a_typed_file_name_gets_a_hint(app_stub) -> None:
-    assert app_stub.add_text("invoice.pdf") == ["invoice.pdf"]
-    app_stub.view.status_var.set.assert_called_with(
-        "Added 0; skipped invoice.pdf: not a hash, URL, domain or IP. "
-        "To scan a file, use the Files button or drop it here"
-    )
-
-
-def test_a_typed_email_address_points_to_its_domain(app_stub) -> None:
-    assert app_stub.add_text("a@example.com") == ["a@example.com"]
-    app_stub.view.status_var.set.assert_called_with(
-        "Added 0; skipped a@example.com: not a hash, URL, domain or IP. "
-        "VirusTotal can't check email addresses; to check the domain, use example.com"
-    )
 
 
 def test_skipped_lines_are_named_with_a_hint_for_each_kind() -> None:
@@ -611,3 +686,43 @@ def test_no_menu_bar_off_a_mac(tk_root, mocker) -> None:
         assert window.cget("menu") == ""
     finally:
         window.destroy()
+
+
+# -- keyboard shortcuts ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(("system", "present", "absent"), [
+    ("win32", ["<Control-o>", "<Control-O>", "<Control-s>", "<Control-l>", "<Control-Return>", "<Control-comma>",
+               "<F5>"], ["<Control-q>"]),
+    ("x11", ["<Control-comma>", "<Control-q>", "<Control-Q>"], []),
+    ("aqua", ["<Command-o>", "<Command-s>", "<Command-Return>", "<F5>"],
+     ["<Command-comma>", "<Command-q>", "<Control-o>"]),  # the Mac app menu already has Cmd+, and Cmd+Q
+])
+def test_shortcuts_per_system(app_stub, mocker, system, present, absent) -> None:
+    mocker.patch.object(app_module, "windowing_system", return_value=system)
+    bind = mocker.patch.object(app_stub, "bind", create=True)
+    app_stub._bind_shortcuts()
+    bound = {call.args[0] for call in bind.call_args_list}
+    assert set(present) <= bound
+    assert not set(absent) & bound
+
+
+@pytest.mark.parametrize(("dialog", "busy", "mid_scan", "runs"), [
+    (None, None, False, True),  # does what its button does
+    (".settings", None, True, False),  # nothing while a dialog is open
+    (None, SCANNING, False, False),  # mid-scan, like its greyed-out button
+    (None, SCANNING, True, True),  # Scan (to cancel) and Quit still work mid-scan
+])
+def test_shortcuts_act_like_their_buttons(app_stub, mocker, dialog, busy, mid_scan, runs) -> None:
+    mocker.patch.object(app_stub, "grab_current", return_value=dialog, create=True)
+    app_stub.busy = busy
+    command = mocker.Mock()
+    assert app_stub._shortcut(command, mid_scan)(None) == "break"
+    assert command.called is runs
+
+def test_the_app_ignores_environment_variables_before_reading_its_settings(mocker) -> None:
+    calls = []
+    mocker.patch.object(app_module, "use_env_file_only", side_effect=lambda: calls.append("env"))
+    mocker.patch.object(app_module, "VirusProbeGUI", side_effect=lambda: calls.append("app") or mocker.Mock())
+    app_module.main()
+    assert calls == ["env", "app"]

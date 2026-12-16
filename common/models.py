@@ -36,14 +36,14 @@ class ResultStatus(StrEnum):
     OK = "ok"
     ERROR = "error"
     CANCELLED = "cancelled"
-    UNDETECTED = "undetected"
+    NOT_FOUND = "not_found"  # VirusTotal has no record of it
 
 
 class ThreatLevel(StrEnum):
     CLEAN = "Clean"
     MALICIOUS = "Malicious"
     SUSPICIOUS = "Suspicious"
-    UNDETECTED = "Undetected"
+    NOT_FOUND = "Not found"  # no record, so no verdict; not the engines' "undetected" count
     ERROR = "Error"
     CANCELLED = "Cancelled"
 
@@ -126,6 +126,6 @@ class ScannerConfig:
     requests_per_minute: int = DEFAULT_REQUESTS_PER_MINUTE
     max_workers: int | None = None  # None: match requests_per_minute
     upload_timeout_minutes: int = DEFAULT_UPLOAD_TIMEOUT_MINUTES
-    # Upload unknown files / submit unknown URLs for analysis instead of reporting "Undetected".
-    upload_undetected: bool = False
+    # Upload unknown files / submit unknown URLs for analysis instead of reporting "Not found".
+    upload_not_found: bool = False
     upload_filter: Callable[[str], bool] | None = field(default=None, compare=False)

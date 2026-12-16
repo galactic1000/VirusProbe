@@ -1,7 +1,9 @@
 """Shared pytest fixtures for VirusProbe tests."""
 
+import os
 import queue
 from threading import Event
+from unittest import mock
 
 import pytest
 import vt
@@ -13,6 +15,15 @@ from gui.app import VirusProbeGUI
 from gui.model import Settings
 from gui.state import ItemList
 from tests.helpers import FakeRateLimiter, FakeVT
+
+
+@pytest.fixture(autouse=True)
+def no_real_env_file(monkeypatch, tmp_path):
+    """Anything a test saves goes to a scratch .env, never the real one with the user's key; and
+    the settings it puts in this process's environment are undone afterwards."""
+    monkeypatch.setattr("common.env.DOTENV_PATH", tmp_path / ".env")
+    with mock.patch.dict(os.environ):
+        yield
 
 
 @pytest.fixture(autouse=True)

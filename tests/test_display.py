@@ -7,7 +7,7 @@ from cli.display import item_label, print_banner, print_input_warnings, print_re
 from common import TOOL_VERSION
 from common.models import ScanTargetKind as K
 from common.models import Stats
-from common.service_results import cancelled_result, error_result, found_result, undetected_result
+from common.service_results import cancelled_result, error_result, found_result, not_found_result
 
 pytestmark = pytest.mark.usefixtures("terminal_width")
 
@@ -108,7 +108,7 @@ def test_details_break_only_between_items(out, monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("result", "line"),
     [
-        (undetected_result(K.HASH, "a" * 64), "Undetected  No VirusTotal record found"),
+        (not_found_result(K.HASH, "a" * 64), "Not found   No VirusTotal record found"),
         (error_result(K.URL, "https://a.example.com/", "Rate limit hit"), "Error       Rate limit hit"),
         (cancelled_result(K.IP, "1.1.1.1"), "Cancelled   Cancelled by user"),
     ],
@@ -125,21 +125,21 @@ def test_summary_counts_and_lists_what_needs_attention(out, monkeypatch) -> None
         found_result(K.HASH, EICAR, Stats(66, 0, 0, 2), file_hash=EICAR),
         error_result(K.DOMAIN, "a.example.com", "Rate limit hit"),
         found_result(K.DOMAIN, "b.example.com", Stats(2, 0, 60, 30)),
-        undetected_result(K.HASH, "a" * 64),
+        not_found_result(K.HASH, "a" * 64),
     ]
     print_scan_summary(results)
     assert out().splitlines() == [
-        "5 items · 1 malicious · 1 suspicious · 1 clean · 1 undetected · 1 failed",
+        "5 items · 1 malicious · 1 suspicious · 1 clean · 1 not found · 1 failed",
         f"  Malicious   Hash SHA-256 {EICAR}  66/68",
         "  Suspicious  Domain b.example.com  2/92",
-        f"  Undetected  Hash SHA-256 {'a' * 64}  No VirusTotal record found",
+        f"  Not found   Hash SHA-256 {'a' * 64}  No VirusTotal record found",
         "  Error       Domain a.example.com  Rate limit hit",
     ]
 
 
 def test_summary_of_one_clean_item(out) -> None:
     print_scan_summary([found_result(K.URL, "https://a.example.com/", Stats(0, 0, 60, 30))])
-    assert out() == "1 item · 0 malicious · 0 suspicious · 1 clean · 0 undetected\n"
+    assert out() == "1 item · 0 malicious · 0 suspicious · 1 clean · 0 not found\n"
 
 
 def test_empty_summary_prints_nothing(out) -> None:

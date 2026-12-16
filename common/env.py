@@ -31,6 +31,9 @@ THEME_AUTO = "auto"
 THEME_DARK = "dark"
 THEME_LIGHT = "light"
 
+CONFIRM_CLEAR_ENV_VAR = "VT_GUI_CONFIRM_CLEAR"
+SETUP_SKIPPED_ENV_VAR = "VT_GUI_SETUP_SKIPPED"
+
 
 def _drop_byte_order_mark() -> None:
     """Before python-dotenv edits the file: it reads plain UTF-8, where the byte-order mark some
@@ -54,6 +57,14 @@ def load_env_file() -> None:
 load_env_file()
 
 
+def use_env_file_only() -> None:
+    """For the desktop app: its settings are what it saved in .env, so a VT_ variable set anywhere
+    else is dropped. The CLI keeps them, so a CI secret or a one-off run can override the file."""
+    for var in [name for name in os.environ if name.upper().startswith("VT_")]:
+        del os.environ[var]
+    load_env_file()
+
+
 _HEX = frozenset(string.hexdigits)
 API_KEY_RULE = "64 characters, each 0-9 or a-f"  # for messages about a malformed key
 
@@ -72,6 +83,23 @@ def _get_int_env(var: str, minimum: int = 0) -> int | None:
 def _get_enum_env(var: str, valid: tuple[str, ...], default: str) -> str:
     raw = os.environ.get(var, "").strip().lower()
     return raw if raw in valid else default
+
+
+def _get_flag_env(var: str, default: bool) -> bool:
+    raw = os.environ.get(var, "").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
+def _save_flag_env(var: str, value: bool, default: bool) -> None:
+    """At the default, take the setting out rather than write it."""
+    if value == default:
+        _remove_env(var)
+    else:
+        _save_env(var, "1" if value else "0")
 
 
 def _save_env(var: str, value: str, *, quote_mode: str = "never") -> None:
@@ -135,6 +163,22 @@ def save_theme_mode_to_env(mode: str) -> None:
     if mode not in (THEME_AUTO, THEME_DARK, THEME_LIGHT):
         mode = THEME_AUTO
     _save_env(THEME_MODE_ENV_VAR, mode)
+
+
+def get_confirm_clear() -> bool:
+    return _get_flag_env(CONFIRM_CLEAR_ENV_VAR, default=True)
+
+
+def save_confirm_clear_to_env(confirm: bool) -> None:
+    _save_flag_env(CONFIRM_CLEAR_ENV_VAR, confirm, default=True)
+
+
+def get_setup_skipped() -> bool:
+    return _get_flag_env(SETUP_SKIPPED_ENV_VAR, default=False)
+
+
+def save_setup_skipped_to_env(skipped: bool) -> None:
+    _save_flag_env(SETUP_SKIPPED_ENV_VAR, skipped, default=False)
 
 
 def remove_api_key_from_env() -> bool:
