@@ -19,18 +19,22 @@ _GNOME_COLOR_SCHEME = re.compile(r"uint32\s+(\d+)")
 READABLE = 4.5  # the contrast WCAG asks of text
 
 
+def _rgb(color: str) -> list[int]:
+    """The red, green and blue of a #rrggbb colour, 0 to 255."""
+    return [int(color[i : i + 2], 16) for i in (1, 3, 5)]
+
+
 def mix(color: str, other: str, amount: float) -> str:
     """Blend two #rrggbb colours: amount=0 gives `color`, 1 gives `other`."""
-    a = [int(color[i : i + 2], 16) for i in (1, 3, 5)]
-    b = [int(other[i : i + 2], 16) for i in (1, 3, 5)]
-    return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in zip(a, b, strict=True))
+    pairs = zip(_rgb(color), _rgb(other), strict=True)
+    return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in pairs)
 
 
 def contrast(color: str, other: str) -> float:
     """WCAG contrast ratio of two #rrggbb colours, from 1 (none) to 21 (black on white)."""
 
     def luminance(c: str) -> float:
-        channels = (int(c[i : i + 2], 16) / 255 for i in (1, 3, 5))
+        channels = (x / 255 for x in _rgb(c))
         r, g, b = (x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in channels)
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
 

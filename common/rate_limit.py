@@ -8,7 +8,7 @@ lazy import vt
 
 lazy from .api_errors import QUOTA_EXCEEDED_ERROR_CODE
 
-_CANCEL_CHECK_INTERVAL = 0.25  # seconds between cancel checks while waiting
+CANCEL_CHECK_INTERVAL = 0.25  # seconds between cancel checks while waiting
 QUOTA_RETRY_DELAY = 60.0  # VirusTotal's per-minute quota frees up within a minute
 
 
@@ -29,7 +29,7 @@ async def sleep_with_cancel_async(seconds: float, cancel_event: threading.Event 
     end = time.monotonic() + max(0.0, seconds)
     while (remaining := end - time.monotonic()) > 0:
         check_cancel(cancel_event)
-        await asyncio.sleep(min(_CANCEL_CHECK_INTERVAL, remaining))
+        await asyncio.sleep(min(CANCEL_CHECK_INTERVAL, remaining))
     check_cancel(cancel_event)
 
 

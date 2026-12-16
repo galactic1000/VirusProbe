@@ -72,7 +72,10 @@ def _most_common(entries: Any) -> str:
     if not isinstance(entries, list):
         return ""
     ranked = [entry for entry in entries if isinstance(entry, Mapping) and entry.get("value")]
-    return str(max(ranked, key=lambda entry: _count(entry.get("count")))["value"]) if ranked else ""
+    if not ranked:
+        return ""
+    top = max(ranked, key=lambda entry: _count(entry.get("count")))
+    return str(top["value"])
 
 
 def _threat_label(classification: Mapping[str, Any]) -> str:

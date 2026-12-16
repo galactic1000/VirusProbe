@@ -6,7 +6,7 @@ lazy from collections.abc import Callable
 lazy from dataclasses import replace
 lazy from functools import partial
 lazy from tkinter import font as tkfont
-lazy from typing import Any
+lazy from typing import Any, override
 
 lazy import ttkbootstrap as ttk
 lazy from ttkbootstrap.dialogs.base import Dialog
@@ -41,6 +41,13 @@ _THEMES = frozendict({THEME_AUTO: "System", THEME_LIGHT: "Light", THEME_DARK: "D
 _SCREEN_MARGIN = 120  # kept free for the taskbar or dock and the title bar, at 100% scaling
 
 
+def _heading_font() -> tkfont.Font:
+    """The default font in bold, for headings."""
+    font = tkfont.nametofont("TkDefaultFont").copy()
+    font.configure(weight="bold")
+    return font
+
+
 class KeyField(ttk.Frame):
     """The API key box, shown as dots, with a Show checkbox beside it. Used by the setup and Settings."""
 
@@ -64,6 +71,7 @@ class ConfirmDialog(MessageDialog):
         super().__init__(message, **kwargs)
         self.dont_ask = tk.BooleanVar(value=False)
 
+    @override
     def create_body(self, master: tk.Misc) -> None:
         super().create_body(master)
         ttk.Checkbutton(master, text="Don't ask again", variable=self.dont_ask).pack(
@@ -83,11 +91,11 @@ class SetupDialog(Dialog):
         self._error = tk.StringVar()
         self._page = "guide"
 
+    @override
     def create_body(self, master: tk.Misc) -> None:
         px = partial(scale_size, master)
         wrap = px(440)
-        heading = tkfont.nametofont("TkDefaultFont").copy()
-        heading.configure(weight="bold")
+        heading = _heading_font()
         pages = ttk.Frame(master, padding=px((24, 20, 24, 4)))
         pages.pack(fill=tk.BOTH, expand=True)
 
@@ -145,6 +153,7 @@ class SetupDialog(Dialog):
         ).pack(side=tk.BOTTOM, anchor=tk.W, pady=px((10, 0)))
         self._guide.tkraise()
 
+    @override
     def create_buttonbox(self, master: tk.Misc) -> None:
         px = partial(scale_size, master)
         self._buttons = ttk.Frame(master, padding=px((24, 8, 24, 16)))
@@ -223,6 +232,7 @@ class SettingsDialog(Dialog):
         self._error = tk.StringVar()
         self._cache_status = tk.StringVar(value="results kept up to a week")
 
+    @override
     def create_body(self, master: tk.Misc) -> None:
         px = partial(scale_size, master)  # sizes at 100% display scaling
         # Scrolls only on a screen too short for it all; elsewhere it's sized to fit, with no scrollbar.
@@ -231,8 +241,7 @@ class SettingsDialog(Dialog):
         body = self._body = ttk.Frame(self._scroller, padding=px((20, 16, 20, 4)))
         body.pack(fill=tk.BOTH, expand=True)
         body.columnconfigure(2, weight=1)  # extra width from the key field goes after the hints
-        heading = tkfont.nametofont("TkDefaultFont").copy()
-        heading.configure(weight="bold")
+        heading = _heading_font()
         row = 0
 
         def section(title: str) -> None:
@@ -309,6 +318,7 @@ class SettingsDialog(Dialog):
         self._error_label.grid_remove()
         self._initial_focus = self._key_entry
 
+    @override
     def create_buttonbox(self, master: tk.Misc) -> None:
         px = partial(scale_size, master)
         buttons = self._buttons = ttk.Frame(master, padding=px((20, 8, 20, 16)))
@@ -320,6 +330,7 @@ class SettingsDialog(Dialog):
         )
         self._toplevel.bind("<Return>", self._on_return)
 
+    @override
     def build(self) -> None:
         super().build()
         self._toplevel.bind("<FocusIn>", self._scroll_to_focus, add=True)

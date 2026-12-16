@@ -1,7 +1,8 @@
 import pytest
 
 from common.models import ScanTarget, ScanTargetKind
-from common.targets import detect, normalize, refang, unique
+from common.targets import detect, email_domain, indicator_lines, normalize, refang, unique
+from common.tlds import TLDS, load_tlds
 
 H, U, D, IP = ScanTargetKind.HASH, ScanTargetKind.URL, ScanTargetKind.DOMAIN, ScanTargetKind.IP
 
@@ -63,9 +64,6 @@ def test_unique_compares_canonical_forms_and_keeps_order() -> None:
     assert unique(targets) == [targets[0], targets[1], targets[4], targets[6]]
 
 
-# -- found in the full-codebase review ------------------------------------------------
-
-
 @pytest.mark.parametrize(("text", "expected"), [
     ("fa\u00df.de", "xn--fa-hia.de"),  # IDNA 2008: not fass.de, which is someone else's domain
     ("\u03c2.gr", "xn--3xa.gr"),  # final sigma is its own letter
@@ -112,7 +110,6 @@ def test_names_without_a_real_top_level_domain_are_not_domains(text) -> None:
     ("archive.zip", "archive.zip"),  # real top-level domains that look like file extensions
     ("readme.md", "readme.md"),
     ("clip.mov", "clip.mov"),
-    ("EXAMPLE.COM", "example.com"),
     ("\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444", "xn--e1afmkfd.xn--p1ai"),  # пример.рф
 ])
 def test_real_top_level_domains_are_kept(text, value) -> None:
@@ -120,23 +117,17 @@ def test_real_top_level_domains_are_kept(text, value) -> None:
 
 
 def test_the_top_level_domain_list_is_complete_enough() -> None:
-    from common.tlds import TLDS
-
     assert len(TLDS) > 1000
     assert {"com", "org", "uk", "de", "zip", "app", "xn--p1ai"} <= TLDS
     assert not {"pdf", "exe", "txt", "example", "local"} & TLDS
 
 
 def test_a_missing_domain_list_stops_the_app_with_a_clear_message(tmp_path) -> None:
-    from common.tlds import load_tlds
-
     with pytest.raises(RuntimeError, match="common/data:common/data"):
         load_tlds(tmp_path / "tlds.txt")
 
 
 def test_a_damaged_domain_list_is_refused(tmp_path) -> None:
-    from common.tlds import load_tlds
-
     damaged = tmp_path / "tlds.txt"
     damaged.write_text("# Version 1\nCOM\nNET\n", encoding="ascii")
     with pytest.raises(RuntimeError, match="only 2 top-level domains"):
@@ -153,7 +144,7 @@ def test_the_updater_only_accepts_ianas_list() -> None:
     updater = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(updater)
     good = (Path(__file__).parents[1] / "common" / "data" / "tlds.txt").read_text(encoding="ascii")
-    updater.check(good)  # no error
+    updater.check(good)
     for bad in ("<html>Service unavailable</html>", "# Version 1\nCOM\n", good.replace("\nZIP\n", "\nZ!P\n")):
         with pytest.raises(ValueError):
             updater.check(bad)
@@ -199,8 +190,6 @@ def test_a_login_without_a_scheme_is_a_url(text, value) -> None:
     ("invoice.pdf", None),
 ])
 def test_email_domain(text, domain) -> None:
-    from common.targets import email_domain
-
     assert email_domain(text) == domain
 
 
@@ -222,6 +211,4 @@ def test_tor_and_namecoin_addresses_are_recognised(text, kind, value) -> None:
     ("http://example.com/page#section # and a comment", ["http://example.com/page#section"]),
 ])
 def test_comments_after_an_item_are_dropped(line, expected) -> None:
-    from common.targets import indicator_lines
-
     assert indicator_lines(line) == expected

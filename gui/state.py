@@ -17,8 +17,12 @@ SCANNING = "Scanning…"
 SUBMITTING = "Uploading…"
 
 _SUBMITTABLE_KINDS = (ScanTargetKind.FILE, ScanTargetKind.URL)
-_COPY_WHAT = frozendict({ScanTargetKind.FILE: "path", ScanTargetKind.URL: "URL", ScanTargetKind.DOMAIN: "domain",
-              ScanTargetKind.IP: "IP"})
+_COPY_WHAT = frozendict({
+    ScanTargetKind.FILE: "path",
+    ScanTargetKind.URL: "URL",
+    ScanTargetKind.DOMAIN: "domain",
+    ScanTargetKind.IP: "IP",
+})
 
 
 def virustotal_link(kind: ScanTargetKind, value: str, file_hash: str = "") -> str | None:
@@ -35,7 +39,7 @@ def virustotal_link(kind: ScanTargetKind, value: str, file_hash: str = "") -> st
     return f"{base}/search/{quote(value, safe='')}"
 
 
-@dataclass
+@dataclass(slots=True)
 class Row:
     iid: str
     target: ScanTarget
@@ -177,7 +181,6 @@ class ItemList:
 
 
 # The first click's order (A to Z, most hits, worst verdict first); a second click reverses it.
-SORT_COLUMNS = ("item", "type", "hits", "verdict")
 _SEVERITY = frozendict({
     level: rank
     for rank, level in enumerate((
@@ -202,7 +205,7 @@ def sort_keys(row: Row) -> SortKeys:
 
 
 @functools.total_ordering
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Reversed:
     key: tuple
 

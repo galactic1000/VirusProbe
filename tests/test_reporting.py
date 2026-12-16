@@ -1,6 +1,5 @@
 import csv
 import json
-from pathlib import Path
 
 import pytest
 
@@ -89,17 +88,11 @@ def test_write_report_creates_parent_dirs(tmp_path) -> None:
     out = tmp_path / "nested" / "deep" / "report.json"
     write_report(SAMPLE_RESULTS, str(out), "json")
     assert out.exists()
-    assert Path(out).parent.exists()
 
 
 _ERROR_RESULT = ScanResult(
     item="bad.exe",
     kind=ScanTargetKind.FILE,
-    file_hash="",
-    malicious=0,
-    suspicious=0,
-    harmless=0,
-    undetected=0,
     threat_level=ThreatLevel.ERROR,
     status=ResultStatus.ERROR,
     message="File not found",
@@ -114,18 +107,7 @@ def test_write_report_includes_errors_in_summary(tmp_path, fmt) -> None:
 
 
 def test_write_report_md_escapes_pipe_in_item(tmp_path) -> None:
-    result = ScanResult(
-        item="path|with|pipes.exe",
-        kind=ScanTargetKind.FILE,
-        file_hash="c" * 64,
-        malicious=0,
-        suspicious=0,
-        harmless=10,
-        undetected=0,
-        threat_level=ThreatLevel.CLEAN,
-        status=ResultStatus.OK,
-        message="",
-    )
+    result = ScanResult(item="path|with|pipes.exe", kind=ScanTargetKind.FILE)
     out = tmp_path / "report.md"
     write_report([result], str(out), "md")
     assert r"path\|with\|pipes.exe" in out.read_text(encoding="utf-8")

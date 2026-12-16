@@ -13,7 +13,14 @@ lazy from vt import Client as VTClient
 lazy from vt.client import ClientResponse
 
 lazy from .models import Stats
-lazy from .rate_limit import AsyncRateLimiter, ScanCancelledError, check_cancel, is_cancelled, sleep_with_cancel_async
+lazy from .rate_limit import (
+    CANCEL_CHECK_INTERVAL,
+    AsyncRateLimiter,
+    ScanCancelledError,
+    check_cancel,
+    is_cancelled,
+    sleep_with_cancel_async,
+)
 lazy from .service_results import extract_stats
 
 __all__ = [
@@ -59,7 +66,7 @@ async def _until_cancelled[T](awaitable: Awaitable[T], cancel_event: threading.E
     task = asyncio.ensure_future(awaitable)
     try:
         while not task.done():
-            await asyncio.wait({task}, timeout=0.25)
+            await asyncio.wait({task}, timeout=CANCEL_CHECK_INTERVAL)
             if not task.done() and is_cancelled(cancel_event):
                 raise ScanCancelledError()
         return task.result()

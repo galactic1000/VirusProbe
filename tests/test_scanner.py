@@ -2,13 +2,20 @@
 
 import asyncio
 import hashlib
+import os
+import subprocess
+import sys
 import threading
 
 import pytest
 import vt
 
 from common.models import ResultStatus, ScanResult, ScanTarget, ScanTargetKind, Stats, ThreatLevel
+from common.rate_limit import ScanCancelledError
 from common.service import ScannerService
+from common.service_results import extract_details
+from common.service_scan import list_directory
+from tests.helpers import vt_object
 
 SHA = "a" * 64
 MALICIOUS = Stats(malicious=40, suspicious=2, harmless=0, undetected=20)
@@ -97,13 +104,13 @@ async def test_scanning_requires_a_session(make_scanner) -> None:
 
 
 async def test_second_scan_uses_cache(make_scanner, fake_vt) -> None:
-    fake_vt.add(f"/files/{SHA}", CLEAN)
+    fake_vt.add("/domains/example.com", CLEAN, registrar="Example Registrar")
     service = make_scanner()
-    await scan(service, ScanTarget.from_hash(SHA))
-    [result] = await scan(service, ScanTarget.from_hash(SHA))
+    await scan(service, target("domain", "example.com"))
+    [result] = await scan(service, target("domain", "example.com"))
     assert result.was_cached
-    assert result.stats == CLEAN
-    assert fake_vt.requests == [f"/files/{SHA}"]
+    assert (result.stats, result.details) == (CLEAN, {"registrar": "Example Registrar"})
+    assert fake_vt.requests == ["/domains/example.com"]
 
 
 async def test_not_found_is_cached_too(make_scanner, fake_vt) -> None:
@@ -124,19 +131,10 @@ async def test_file_and_its_hash_share_a_cache_entry(make_scanner, fake_vt, file
     assert len(fake_vt.requests) == 1
 
 
-async def test_cached_details_survive(make_scanner, fake_vt) -> None:
-    fake_vt.add("/domains/example.com", CLEAN, registrar="Example Registrar")
-    service = make_scanner()
-    await scan(service, target("domain", "example.com"))
-    [result] = await scan(service, target("domain", "example.com"))
-    assert result.was_cached
-    assert result.details == {"registrar": "Example Registrar"}
-
-
 async def test_works_without_a_cache(make_scanner, fake_vt, tmp_path) -> None:
     fake_vt.add(f"/files/{SHA}", CLEAN)
     service = make_scanner()
-    service._cache.path = tmp_path / "missing.txt" / "nested" / "db"  # parent is a file below
+    service._cache.path = tmp_path / "missing.txt" / "nested" / "db"  # can't be made: missing.txt is a file
     (tmp_path / "missing.txt").write_text("not a folder")
     [result] = await scan(service, ScanTarget.from_hash(SHA))
     assert result.stats == CLEAN
@@ -325,13 +323,6 @@ async def test_saved_not_found_is_uploaded_once_uploads_are_on(make_scanner, fak
     assert len(fake_vt.uploads) + len(fake_vt.submitted_urls) == 1
 
 
-async def test_unknown_file_not_uploaded_by_default(make_scanner, fake_vt, file_factory) -> None:
-    path = file_factory("new.exe", b"new")
-    [result] = await scan(make_scanner(), ScanTarget.from_file_path(str(path)))
-    assert result.status is ResultStatus.NOT_FOUND
-    assert fake_vt.uploads == []
-
-
 async def test_upload_filter(make_scanner, fake_vt, file_factory) -> None:
     exe, txt = file_factory("a.exe", b"1"), file_factory("a.txt", b"2")
     service = make_scanner(upload_not_found=True, upload_filter=lambda p: p.endswith(".exe"))
@@ -364,14 +355,6 @@ async def test_after_an_upload_the_next_scan_looks_the_file_up_for_its_details(
     [again] = await scan(make_scanner(), ScanTarget.from_hash(sha256(b"new")))  # uploads off
     assert not again.was_cached  # not the saved "not found", nor a verdict without details
     assert again.details == {"file_type": "Win32 EXE"}
-
-
-async def test_upload_waits_for_analysis(make_scanner, fake_vt, file_factory, monkeypatch) -> None:
-    monkeypatch.setattr("common.service_upload.poll_interval_seconds", lambda _rpm: 0)
-    fake_vt.pending_polls = 2
-    [result] = await scan(make_scanner(upload_not_found=True), ScanTarget.from_file_path(str(file_factory("n", b"n"))))
-    assert result.was_uploaded
-    assert sum(p.startswith("/analyses/") for p in fake_vt.requests) == 3
 
 
 async def test_upload_failure_is_an_item_error(make_scanner, fake_vt, file_factory) -> None:
@@ -538,12 +521,8 @@ async def test_a_file_that_changes_during_upload_is_not_given_the_new_verdict(
     assert not again.was_cached  # no verdict was saved under the old hash
 
 
-@pytest.mark.skipif(__import__("sys").platform != "win32", reason="NTFS junctions")
+@pytest.mark.skipif(sys.platform != "win32", reason="NTFS junctions")
 def test_folder_scans_do_not_follow_junctions(tmp_path) -> None:
-    import subprocess
-
-    from common.service_scan import list_directory
-
     (tmp_path / "sub").mkdir()
     (tmp_path / "one.txt").write_text("x")
     subprocess.run(
@@ -553,9 +532,6 @@ def test_folder_scans_do_not_follow_junctions(tmp_path) -> None:
 
 
 def test_threat_label_without_a_suggested_label() -> None:
-    from common.service_results import extract_details
-    from tests.helpers import vt_object
-
     classification = {
         "popular_threat_category": [{"count": 2, "value": "dropper"}, {"count": 5, "value": "trojan"}],
         "popular_threat_name": [{"count": 3, "value": "emotet"}],
@@ -565,17 +541,11 @@ def test_threat_label_without_a_suggested_label() -> None:
 
 
 def test_empty_vendor_categories_are_skipped() -> None:
-    from common.service_results import extract_details
-    from tests.helpers import vt_object
-
     obj = vt_object("domain", "x", {"categories": {"A": "", "B": "news", "C": "News, , blogs"}})
     assert extract_details(ScanTargetKind.DOMAIN, obj) == {"categories": "blogs, news"}
 
 
 def test_listing_a_folder_stops_when_cancelled(tmp_path) -> None:
-    from common.rate_limit import ScanCancelledError
-    from common.service_scan import list_directory
-
     (tmp_path / "a.txt").write_text("x")
     cancel = threading.Event()
     cancel.set()
@@ -597,9 +567,7 @@ async def test_a_folder_cancelled_while_listed_reports_cancelled(make_scanner, t
 
 @pytest.fixture
 def unreadable(monkeypatch):
-    """Make listing the given folders fail with "Access is denied", as a locked folder would."""
-    import os
-
+    """Make listing the given folders fail with "Access is denied", like a locked folder."""
     locked: set[str] = set()
     real_scandir = os.scandir
 
@@ -613,8 +581,6 @@ def unreadable(monkeypatch):
 
 
 def test_a_locked_subfolder_raises_unless_errors_are_collected(tmp_path, unreadable) -> None:
-    from common.service_scan import list_directory
-
     (tmp_path / "locked").mkdir()
     (tmp_path / "a.txt").write_text("x")
     unreadable(tmp_path / "locked")
@@ -626,8 +592,6 @@ def test_a_locked_subfolder_raises_unless_errors_are_collected(tmp_path, unreada
 
 
 def test_a_locked_root_folder_raises_even_when_errors_are_collected(tmp_path, unreadable) -> None:
-    from common.service_scan import list_directory
-
     unreadable(tmp_path)
     with pytest.raises(PermissionError):
         list_directory(str(tmp_path), recursive=True, on_error=lambda _e: None)

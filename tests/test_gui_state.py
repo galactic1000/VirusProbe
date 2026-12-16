@@ -99,8 +99,6 @@ def test_row_display_fields() -> None:
     assert Row("row2", ScanTarget(K.HASH, "c" * 32)).file_hash == "c" * 32
 
 
-
-
 @pytest.mark.parametrize("kind,value,file_hash,expected", [
     (K.FILE, "C:/a.exe", "f" * 64, "https://www.virustotal.com/gui/file/" + "f" * 64),
     (K.FILE, "C:/Users/me/tax return.pdf", "", None),  # not hashed yet: never the path

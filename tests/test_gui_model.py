@@ -26,7 +26,7 @@ def test_load_ignores_malformed_key(saved) -> None:
 
 
 @pytest.mark.parametrize("rpm,workers,saved", [
-    (4, 4, None),  # the default: nothing saved, so it follows a later change of rate
+    (4, 4, None),  # the default: not saved, so it follows the rate
     (0, 4, None),  # no rate limit: the default is 4
     (500, 4, 4),  # chosen by hand
 ])

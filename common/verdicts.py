@@ -14,7 +14,7 @@ lazy from .models import ScanTargetKind, Stats, ThreatLevel
 SUSPICIOUS_FLAGS_NEEDED = 3
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Rule:
     noun: str  # used in reasons: "the bar for <noun> is ..."
     suspicious_at: int  # malicious flags that make an item Suspicious

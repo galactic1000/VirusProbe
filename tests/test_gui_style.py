@@ -31,15 +31,14 @@ def test_system_prefers_dark(monkeypatch, mocker, platform, stdout, expected) ->
     assert system_prefers_dark() is expected
 
 
-@pytest.mark.parametrize("error", [FileNotFoundError("gdbus"), subprocess.TimeoutExpired("gdbus", 3)])
-def test_run_returns_empty_when_command_unavailable(mocker, error) -> None:
-    mocker.patch("gui.style.subprocess.run", side_effect=error)
+@pytest.mark.parametrize("outcome", [
+    {"side_effect": FileNotFoundError("gdbus")},
+    {"side_effect": subprocess.TimeoutExpired("gdbus", 3)},
+    {"return_value": subprocess.CompletedProcess([], 1, stdout="Dark")},
+])
+def test_run_returns_empty_when_the_command_is_missing_or_fails(mocker, outcome) -> None:
+    mocker.patch("gui.style.subprocess.run", **outcome)
     assert style._run(["gdbus"]) == ""
-
-
-def test_run_returns_empty_on_failure(mocker) -> None:
-    mocker.patch("gui.style.subprocess.run", return_value=subprocess.CompletedProcess([], 1, stdout="Dark"))
-    assert style._run(["defaults"]) == ""
 
 
 @pytest.mark.skipif(not style.sys.platform.startswith("win"), reason="reads the Windows registry")

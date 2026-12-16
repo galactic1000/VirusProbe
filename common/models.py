@@ -55,7 +55,7 @@ class Stats(NamedTuple):
     undetected: int = 0
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ScanTarget:
     kind: ScanTargetKind
     value: str
@@ -74,7 +74,7 @@ class ScanTarget:
         return cls(ScanTargetKind.DIRECTORY, path, recursive)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ScanResult:
     item: str  # file path, or the normalised hash / URL / domain / IP
     kind: ScanTargetKind
@@ -119,7 +119,7 @@ class ScanResult:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ScannerConfig:
     requests_per_minute: int = DEFAULT_REQUESTS_PER_MINUTE
     max_workers: int | None = None  # None: match requests_per_minute

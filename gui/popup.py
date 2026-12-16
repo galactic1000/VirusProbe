@@ -5,6 +5,7 @@ lazy import tkinter as tk
 lazy from collections.abc import Callable, Sequence
 lazy from pathlib import Path
 lazy from tkinter import font as tkfont
+lazy from typing import override
 
 lazy import ttkbootstrap as ttk
 lazy from PIL import Image, ImageTk
@@ -113,6 +114,7 @@ class _Notice(ttk.ToastNotification):
         super().__init__(title, message, duration=duration, icon="", position=position, topmost=True, alpha=1.0)
         self._image, self._on_click = icon, on_click
 
+    @override
     def show_toast(self) -> _Notice:
         super().show_toast()
         self.container.configure(bootstyle=_PANEL)

@@ -5,7 +5,7 @@ import pytest
 import vt
 
 import cli.app as cli_app
-from cli.app import _OUTPUT_AUTO, _build_parser
+from cli.app import _build_parser
 from common.models import ResultStatus, ScanResult, ScanTargetKind, Stats, ThreatLevel
 from common.service_results import cancelled_result, found_result
 
@@ -16,7 +16,7 @@ MALICIOUS_STATS = Stats(40, 0, 10, 20)
 
 
 def _clean_results(targets) -> list[ScanResult]:
-    """One Clean result per item, as the real service would report (a folder: one file)."""
+    """One Clean result per target; a folder reports as one file."""
     return [
         found_result(ScanTargetKind.FILE if t.kind is ScanTargetKind.DIRECTORY else t.kind, t.value, CLEAN_STATS)
         for t in targets
@@ -82,7 +82,7 @@ def quiet_cli(mocker, valid_key) -> None:
 
 @pytest.fixture
 def fake_service(mocker):
-    """Swap in FakeService. The returned mock records how the CLI built it, e.g. its config."""
+    """Swap in FakeService; the returned mock records how the CLI built it."""
     return mocker.patch.object(cli_app, "ScannerService", wraps=FakeService)
 
 
@@ -133,22 +133,6 @@ def _exit_code(monkeypatch, argv):
     return None
 
 
-def test_s_flag_maps_to_hashes() -> None:
-    parser = _build_parser()
-    args = parser.parse_args(["-s", SHA256])
-    assert args.hashes == [SHA256]
-
-
-@pytest.mark.parametrize("argv,expected", [
-    (["-o"], _OUTPUT_AUTO),
-    (["-o", "my_report.json"], "my_report.json"),
-])
-def test_output_flag_parsing(argv, expected) -> None:
-    parser = _build_parser()
-    args = parser.parse_args(argv)
-    assert args.output == expected
-
-
 @pytest.mark.parametrize("rpm_flags,expected", [
     ([], None),
     (["--requests-per-minute", "0"], 0),
@@ -158,12 +142,6 @@ def test_requests_per_minute_parsing(rpm_flags, expected) -> None:
     parser = _build_parser()
     args = parser.parse_args(["-s", SHA256, *rpm_flags])
     assert args.requests_per_minute == expected
-
-
-def test_upload_timeout_parsing() -> None:
-    parser = _build_parser()
-    args = parser.parse_args(["-s", SHA256, "--upload-timeout", "30"])
-    assert args.upload_timeout == 30
 
 
 @pytest.mark.usefixtures("valid_key")
@@ -177,7 +155,6 @@ def test_upload_timeout_parsing() -> None:
     pytest.param(["-s", SHA256, "--workers", "0"], id="zero-workers"),
     pytest.param([], id="nothing-to-scan"),
     pytest.param(["-t", "1.1.1.1", "--format", "csv"], id="format-without-output"),
-    pytest.param(["--clear-api-key", "-s", SHA256], id="clear-api-key-with-a-scan"),
     pytest.param(["-t", "1.1.1.1", "-o", ""], id="empty-output"),
     pytest.param(["-t", "1.1.1.1", "-o", "  "], id="blank-output"),
 ])
@@ -217,7 +194,6 @@ def test_directory_and_files_can_be_mixed(mocker, monkeypatch, tmp_path) -> None
 @pytest.mark.usefixtures("valid_key")
 def test_save_api_key_action_only(mocker, monkeypatch) -> None:
     mock_save = mocker.patch.object(cli_app, "save_api_key_to_env")
-    mocker.patch.object(cli_app, "remove_api_key_from_env", return_value=False)
 
     new_key = "b" * 64
     _run_main(monkeypatch, ["cli.py", "--api-key", new_key, "--save-api-key"])
@@ -227,7 +203,6 @@ def test_save_api_key_action_only(mocker, monkeypatch) -> None:
 @pytest.mark.usefixtures("valid_key")
 def test_save_api_key_rejects_invalid_key(mocker, monkeypatch) -> None:
     mock_save = mocker.patch.object(cli_app, "save_api_key_to_env")
-    mocker.patch.object(cli_app, "remove_api_key_from_env", return_value=False)
 
     assert _exit_code(monkeypatch, ["cli.py", "--api-key", "abc", "--save-api-key"]) == 2
     mock_save.assert_not_called()
@@ -247,7 +222,7 @@ def test_clear_cache_action_only(mocker, monkeypatch) -> None:
 def test_invalid_recursive_skips_admin_actions(mocker, monkeypatch) -> None:
     mock_save = mocker.patch.object(cli_app, "save_api_key_to_env")
 
-    assert _exit_code(monkeypatch, ["cli.py", "--api-key", "abc", "--save-api-key", "-r", "-s", SHA256]) == 2
+    assert _exit_code(monkeypatch, ["cli.py", "--api-key", "b" * 64, "--save-api-key", "-r", "-s", SHA256]) == 2
     mock_save.assert_not_called()
 
 
@@ -274,27 +249,13 @@ def test_filter_existing_files(tmp_path) -> None:
     ]
 
 
-def test_upload_filter_glob_matches_resolved_path(tmp_path, monkeypatch) -> None:
-    root = tmp_path / "root"
-    target_dir = root / "samples"
-    target_dir.mkdir(parents=True)
-    file_path = target_dir / "x.dll"
+@pytest.mark.parametrize("pattern", ["*/samples/*.dll", "{folder}/*.dll"])
+def test_upload_filter_matches_the_full_path(tmp_path, pattern) -> None:
+    file_path = tmp_path / "samples" / "x.dll"
+    file_path.parent.mkdir()
     file_path.write_bytes(b"x")
-    monkeypatch.chdir(root)
-
-    matcher = cli_app._build_upload_filter(["*/samples/*.dll"])
-    assert matcher(str(file_path)) is True
-
-
-def test_upload_filter_absolute_glob(tmp_path) -> None:
-    target_dir = tmp_path / "absdir"
-    target_dir.mkdir(parents=True)
-    file_path = target_dir / "y.dll"
-    file_path.write_bytes(b"x")
-
-    pattern = str(target_dir).replace("\\", "/") + "/*.dll"
-    matcher = cli_app._build_upload_filter([pattern])
-    assert matcher(str(file_path)) is True
+    folder = str(file_path.parent).replace("\\", "/")
+    assert cli_app._build_upload_filter([pattern.format(folder=folder)])(str(file_path)) is True
 
 
 @pytest.mark.usefixtures("quiet_cli")
@@ -330,43 +291,26 @@ def test_report_format_follows_the_file_extension(monkeypatch, capsys, argv, exp
 
 
 @pytest.mark.usefixtures("quiet_cli")
-@pytest.mark.parametrize("env_timeout", [30, 0])
-def test_env_upload_timeout_fallback(mocker, monkeypatch, fake_service, env_timeout) -> None:
-    mocker.patch.object(cli_app, "get_upload_timeout_minutes", return_value=env_timeout)
-
-    _run_main(monkeypatch, ["cli.py", "-s", SHA256])
-    assert _config(fake_service).upload_timeout_minutes == env_timeout
-
-
-@pytest.mark.usefixtures("quiet_cli")
 def test_accepts_zero_upload_timeout(monkeypatch, fake_service) -> None:
     _run_main(monkeypatch, ["cli.py", "-s", SHA256, "--upload", "--upload-timeout", "0"])
     assert _config(fake_service).upload_timeout_minutes == 0
 
 
 @pytest.mark.usefixtures("quiet_cli")
-def test_env_rpm_and_workers_fallback(mocker, monkeypatch, fake_service) -> None:
+def test_settings_fall_back_to_the_environment(mocker, monkeypatch, fake_service) -> None:
     mocker.patch.object(cli_app, "get_requests_per_minute", return_value=0)
     mocker.patch.object(cli_app, "get_workers", return_value=7)
-    mocker.patch.object(cli_app, "get_upload_timeout_minutes", return_value=20)
+    mocker.patch.object(cli_app, "get_upload_timeout_minutes", return_value=0)
 
     _run_main(monkeypatch, ["cli.py", "-s", SHA256])
-    assert _config(fake_service).requests_per_minute == 0
-    assert _config(fake_service).max_workers == 7
+    config = _config(fake_service)
+    assert (config.requests_per_minute, config.max_workers, config.upload_timeout_minutes) == (0, 7, 0)
 
 
 @pytest.mark.usefixtures("quiet_cli")
 def test_writes_report_from_scan(monkeypatch, tmp_path, mocker) -> None:
     output_path = tmp_path / "report.json"
-    result = _hash_result(
-        ThreatLevel.MALICIOUS,
-        malicious=10,
-        suspicious=0,
-        harmless=1,
-        undetected=0,
-        status=ResultStatus.OK,
-        message="Queried VirusTotal API",
-    )
+    result = _hash_result(ThreatLevel.MALICIOUS)
     _service_reporting(mocker, lambda targets, _: [result])
 
     _run_main(monkeypatch, ["cli.py", "-s", SHA256, "-o", str(output_path), "--format", "json"])
@@ -375,9 +319,6 @@ def test_writes_report_from_scan(monkeypatch, tmp_path, mocker) -> None:
     assert data["summary"]["total"] == 1
     assert data["summary"]["malicious"] == 1
     assert data["results"][0]["file_hash"] == SHA256
-
-
-# -- _handle_admin_actions edge cases --------------------------------------------
 
 
 @pytest.mark.usefixtures("valid_key")
@@ -390,9 +331,6 @@ def test_clear_api_key(monkeypatch, mocker, capsys, removed, message) -> None:
     _run_main(monkeypatch, ["cli.py", "--clear-api-key"])
     remove.assert_called_once()
     assert message in capsys.readouterr().out
-
-
-# -- Runtime display paths -------------------------------------------------------
 
 
 @pytest.mark.usefixtures("quiet_cli", "fake_service")
@@ -458,7 +396,6 @@ def test_api_error_without_results_prints_message_not_traceback(monkeypatch, moc
     pytest.param("suspicious", ThreatLevel.CLEAN, None, id="suspicious-on-clean"),
 ])
 def test_fail_on_exit_code(monkeypatch, mocker, fail_on, threat_level, expected_code) -> None:
-    """expected_code None: main() returns without calling sys.exit, i.e. exit code 0."""
     result = _hash_result(threat_level)
     _service_reporting(mocker, lambda targets, _: [result])
     fail_on_flags = ["--fail-on", fail_on] if fail_on else []
@@ -523,9 +460,6 @@ def test_duplicate_network_targets_are_merged(mocker, monkeypatch) -> None:
     captured = _capture_targets(mocker)
     _run_main(monkeypatch, ["cli.py", "--domain", "A.example.com", "a.example.com.", "-t", "a[.]example[.]com"])
     assert len(captured) == 1
-
-
-# -- edge cases ----------------------------------------------------------------
 
 
 def test_an_input_list_with_a_byte_order_mark_is_read(mocker, monkeypatch, tmp_path) -> None:

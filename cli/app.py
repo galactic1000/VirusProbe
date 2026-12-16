@@ -44,6 +44,7 @@ lazy from common import (
     unique,
     write_report,
 )
+lazy from common.defaults import or_default
 lazy from common.reporting import check_report_path
 lazy from common.targets import unrecognised_hint
 
@@ -74,7 +75,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=prog,
         description="VirusProbe - check files, hashes, URLs, domains and IPs against VirusTotal",
-        # Keeps the examples' line breaks; the options' help is wrapped to the terminal as usual.
+        # Keep the examples' line breaks.
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"
@@ -213,17 +214,17 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _validate_and_fill_defaults(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if args.requests_per_minute is None:
-        args.requests_per_minute = v if (v := get_requests_per_minute()) is not None else DEFAULT_REQUESTS_PER_MINUTE
+        args.requests_per_minute = or_default(get_requests_per_minute(), DEFAULT_REQUESTS_PER_MINUTE)
     if args.requests_per_minute < 0:
         parser.error("--requests-per-minute must be >= 0")
     if args.upload_timeout is not None and not args.upload:
         parser.error("--upload-timeout requires --upload")
     if args.upload_timeout is None:
-        args.upload_timeout = v if (v := get_upload_timeout_minutes()) is not None else DEFAULT_UPLOAD_TIMEOUT_MINUTES
+        args.upload_timeout = or_default(get_upload_timeout_minutes(), DEFAULT_UPLOAD_TIMEOUT_MINUTES)
     if args.upload_timeout < 0:
         parser.error("--upload-timeout must be >= 0")
     if args.workers is None:
-        args.workers = v if (v := get_workers()) is not None else default_workers(args.requests_per_minute)
+        args.workers = or_default(get_workers(), default_workers(args.requests_per_minute))
     if args.workers < 1:
         parser.error("--workers must be >= 1")
     if args.recursive and not args.directory:
@@ -264,7 +265,7 @@ def _handle_admin_actions(
         service.init_cache()
         deleted = service.clear_cache()
         print(f"Cleared SQLite cache ({deleted} entr{'y' if deleted == 1 else 'ies'}).")
-    return bool(args.save_api_key or args.clear_api_key or args.clear_cache)
+    return args.save_api_key or args.clear_api_key or args.clear_cache
 
 
 def _build_upload_filter(patterns: list[str]) -> Callable[[str], bool]:
@@ -382,7 +383,7 @@ def _check_output_path(parser: argparse.ArgumentParser, output: str) -> None:
         fd, probe = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
         os.close(fd)
         Path(probe).unlink()
-        if path.exists():  # an earlier report: read-only, or open in Excel?
+        if path.exists():  # an earlier report may be read-only or open in Excel
             with path.open("ab"):  # changes nothing
                 pass
     except OSError as exc:
@@ -419,7 +420,6 @@ def _main() -> None:
         report_format = args.format or "json"
         args.output = f"scan_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{report_format}"
     else:
-        # -o results.csv means a CSV report; anything without a known extension gets JSON.
         report_format = args.format or format_for_path(args.output or "") or "json"
 
     explicit_api_key = (args.api_key or "").strip()
@@ -481,7 +481,7 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService, report_f
     if not targets:
         print(format_colored("Nothing to scan: every item was skipped.", Fore.RED), file=sys.stderr)
         sys.exit(_EXIT_NOTHING_TO_SCAN)
-    # A folder's size isn't known until it's listed, so only show "n of total" without one.
+    # A folder's file count isn't known up front, so show "n of total" only when there's no folder.
     total = None if args.directory else len(targets)
     results: list[ScanResult] = []
     shown = 0

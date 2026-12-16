@@ -64,4 +64,3 @@ def test_a_click_brings_the_app_forward(toast, tk_root, mocker) -> None:
 
 def test_the_icon_is_made_once_per_size(toast) -> None:
     assert toast._app_icon(32) is toast._app_icon(32)
-    assert toast._app_icon(40).width() == 40

@@ -33,13 +33,10 @@ lazy from common import (
     save_workers_to_env,
 )
 lazy from common.cache import ScanCache
+lazy from common.defaults import or_default
 
 
-def _or_default(value: int | None, default: int) -> int:
-    return default if value is None else value
-
-
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Settings:
     api_key: str | None = None
     requests_per_minute: int = DEFAULT_REQUESTS_PER_MINUTE
@@ -55,12 +52,12 @@ class Settings:
         """Read settings from the environment. The flag is set when a saved API key was malformed."""
         key = get_api_key()
         bad_key = bool(key) and not is_valid_api_key(key)
-        rpm = _or_default(get_requests_per_minute(), DEFAULT_REQUESTS_PER_MINUTE)
+        rpm = or_default(get_requests_per_minute(), DEFAULT_REQUESTS_PER_MINUTE)
         settings = cls(
             api_key=None if bad_key else key,
             requests_per_minute=rpm,
-            workers=_or_default(get_workers(), default_workers(rpm)),
-            upload_timeout_minutes=_or_default(get_upload_timeout_minutes(), DEFAULT_UPLOAD_TIMEOUT_MINUTES),
+            workers=or_default(get_workers(), default_workers(rpm)),
+            upload_timeout_minutes=or_default(get_upload_timeout_minutes(), DEFAULT_UPLOAD_TIMEOUT_MINUTES),
             upload_mode=get_upload_mode(),
             theme_mode=get_theme_mode(),
             confirm_clear=get_confirm_clear(),

@@ -51,17 +51,6 @@ async def test_rejects_over_650mb_without_opening_file(file_factory, monkeypatch
     open_spy.assert_not_called()
 
 
-async def test_error_response_is_raised(file_factory, limiter) -> None:
-    client = FakeVT()
-
-    async def error_for(_response):
-        return vt.APIError("ForbiddenError", "forbidden")
-
-    client.get_error_async = error_for
-    with pytest.raises(vt.APIError, match="forbidden"):
-        await service_upload.upload_file_async(client, limiter, str(file_factory("x.bin")))
-
-
 @pytest.fixture
 def opened_files(monkeypatch) -> list:
     """Every file opened through Path.open while the test runs."""
@@ -87,8 +76,8 @@ async def test_the_file_is_closed_however_the_upload_ends(file_factory, limiter,
     async def error_for(_response):
         return vt.APIError("ForbiddenError", "forbidden")
 
-    failing.get_error_async = error_for
-    with pytest.raises(vt.APIError):
+    failing.get_error_async = error_for  # an error response is raised
+    with pytest.raises(vt.APIError, match="forbidden"):
         await service_upload.upload_file_async(failing, limiter, sample)
 
     async def endless_upload(path, data=None):
@@ -97,8 +86,10 @@ async def test_the_file_is_closed_however_the_upload_ends(file_factory, limiter,
     fake_vt.post_async = endless_upload
     cancel = threading.Event()
     threading.Timer(0.2, cancel.set).start()
-    with pytest.raises(ScanCancelledError):
+    started = asyncio.get_running_loop().time()
+    with pytest.raises(ScanCancelledError):  # at once, not after the 30 s upload
         await service_upload.upload_file_async(fake_vt, limiter, sample, cancel)
+    assert asyncio.get_running_loop().time() - started < 2
 
     assert len(opened_files) == 3
     assert all(file.closed for file in opened_files)
@@ -167,26 +158,9 @@ async def test_a_slow_upload_outlasts_the_clients_own_timeout(file_factory) -> N
             await client.close_async()
 
 
-async def test_cancel_interrupts_an_upload_in_progress(fake_vt, limiter, file_factory) -> None:
-    import threading
-
-    async def endless_upload(path, data=None):
-        await asyncio.sleep(30)
-
-    fake_vt.post_async = endless_upload
-    cancel = threading.Event()
-    threading.Timer(0.2, cancel.set).start()
-    started = asyncio.get_running_loop().time()
-    with pytest.raises(ScanCancelledError):
-        await service_upload.upload_file_async(fake_vt, limiter, str(file_factory("big.bin")), cancel)
-    assert asyncio.get_running_loop().time() - started < 2
-
-
 def test_upload_timeout_grows_with_the_file() -> None:
-    from common.service_upload import upload_timeout
-
-    assert upload_timeout(0).total == 300
-    assert upload_timeout(650 * 1024 * 1024).total > 2 * 60 * 60
+    assert service_upload.upload_timeout(0).total == 300
+    assert service_upload.upload_timeout(650 * 1024 * 1024).total > 2 * 60 * 60
 
 
 async def test_an_upload_stops_when_its_scan_task_is_cancelled(limiter, file_factory, fake_vt) -> None:

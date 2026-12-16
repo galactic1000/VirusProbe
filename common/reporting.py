@@ -135,21 +135,19 @@ def write_report(results: Sequence[ScanResult], output_path: str, report_format:
     text = _RENDERERS[report_format](results, datetime.now().isoformat(timespec="seconds"))
     output = check_report_path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp_name = tempfile.mkstemp(dir=output.parent, prefix=f".{output.name}.", suffix=".tmp")
-    temp = Path(temp_name)
     # CSV gets a byte-order mark: without one, Excel reads it in the Windows code page (café → cafÃ©).
     encoding = "utf-8-sig" if report_format == "csv" else "utf-8"
-    try:
-        with open(fd, "w", encoding=encoding, newline="") as f:
-            f.write(text)
-        _replace(temp, output)
-    finally:
-        temp.unlink(missing_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding=encoding, newline="", dir=output.parent, prefix=f".{output.name}.", suffix=".tmp",
+        delete_on_close=False,  # still deleted when the block ends, if not renamed
+    ) as temp:
+        temp.write(text)
+        temp.close()
+        _replace(Path(temp.name), output)
 
 
 def _replace(source: Path, target: Path, attempts: int = 4) -> None:
-    """Path.replace, retried for about half a second: on Windows, antivirus or OneDrive can hold a
-    new file briefly."""
+    """Path.replace, retried briefly: on Windows, antivirus or OneDrive can hold a new file open."""
     for attempt in range(attempts):
         try:
             source.replace(target)
@@ -161,7 +159,7 @@ def _replace(source: Path, target: Path, attempts: int = 4) -> None:
 
 
 def check_report_path(output_path: str) -> Path:
-    """The report's path, or OSError if it can't be a file (e.g. a folder), so the CLI can refuse it early."""
+    """The report's Path; OSError if it can't be a file (e.g. a folder)."""
     output = Path(output_path)
     if not output.name or output.is_dir():
         raise IsADirectoryError(errno.EISDIR, "That is a folder, not a file name", output_path)

@@ -44,12 +44,12 @@ def smooth_square(left: float, top: float, side: float) -> list[tuple[float, flo
     return points
 
 
-def draw(margin: float, corner: float | SMOOTH, size: int = CANVAS) -> Image.Image:
-    """The icon on a `size` px canvas, the square `margin` in from each edge. `corner` is the
+def draw(margin: float, corner: float | SMOOTH) -> Image.Image:
+    """The icon on a CANVAS px canvas, the square `margin` in from each edge. `corner` is the
     corners' radius as a share of the square, or SMOOTH for Apple's smooth corners."""
-    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    image = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
     pen = ImageDraw.Draw(image)
-    start, side = margin * size, (1 - 2 * margin) * size
+    start, side = margin * CANVAS, (1 - 2 * margin) * CANVAS
 
     def at(fraction: float) -> float:
         return start + fraction * side

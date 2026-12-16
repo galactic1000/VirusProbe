@@ -108,7 +108,9 @@ def _is_email_address(value: str) -> bool:
     if value[:7].lower() == "mailto:":
         return True
     userinfo, _, host = host_part.rpartition("@")
-    has_password, has_port, has_path = ":" in userinfo, _PORT_RE.search(host), len(value) > len(host_part)
+    has_password = ":" in userinfo
+    has_port = _PORT_RE.search(host) is not None
+    has_path = len(value) > len(host_part)
     return not (has_password or has_port or has_path)
 
 

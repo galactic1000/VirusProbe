@@ -17,7 +17,7 @@ class BackgroundAsyncRunner:
         self._thread = threading.Thread(target=self._run, name="virusprobe-async", daemon=True)
 
     def _run(self) -> None:
-        # On exit, Runner cancels leftover tasks and shuts down the loop cleanly.
+        # On exit, Runner cancels leftover tasks.
         with asyncio.Runner() as runner:
             self._loop = runner.get_loop()
             self._ready.set()

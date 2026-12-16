@@ -117,16 +117,13 @@ def test_clear(make_cache) -> None:
     assert cache.get("file:a") is None
 
 
-def test_replaces_old_schema(tmp_path) -> None:
-    conn = sqlite3.connect(tmp_path / "vt_cache.db")
-    conn.execute("CREATE TABLE scans (hash BLOB PRIMARY KEY, stats BLOB)")
-    conn.commit()
-    conn.close()
-    cache = ScanCache(tmp_path / "vt_cache.db")
-    cache.open()
+def test_replaces_old_schema(make_cache, tmp_path) -> None:
+    with closing(sqlite3.connect(tmp_path / "vt_cache.db")) as conn:
+        conn.execute("CREATE TABLE scans (hash BLOB PRIMARY KEY, stats BLOB)")
+        conn.commit()
+    cache = make_cache()
     cache.put("file:abc", STATS)
     assert cache.get("file:abc").stats == STATS
-    cache.close()
 
 
 def test_use_before_open_is_an_error(tmp_path) -> None:
@@ -134,16 +131,11 @@ def test_use_before_open_is_an_error(tmp_path) -> None:
         ScanCache(tmp_path / "db").get("file:abc")
 
 
-def test_a_corrupt_cache_file_is_rebuilt(tmp_path) -> None:
-    path = tmp_path / "vt_cache.db"
-    path.write_bytes(b"not a database" * 100)
-    cache = ScanCache(path)
-    cache.open()
-    try:
-        cache.put("file:abc", Stats(1, 0, 0, 0))
-        assert cache.get("file:abc").stats == Stats(1, 0, 0, 0)
-    finally:
-        cache.close()
+def test_a_corrupt_cache_file_is_rebuilt(make_cache, tmp_path) -> None:
+    (tmp_path / "vt_cache.db").write_bytes(b"not a database" * 100)
+    cache = make_cache()
+    cache.put("file:abc", STATS)
+    assert cache.get("file:abc").stats == STATS
 
 
 def test_threads_see_each_others_writes(make_cache) -> None:

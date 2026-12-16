@@ -1,5 +1,6 @@
 """Widgets for the main window. Event handling lives in app.py."""
 
+lazy import math
 lazy import tkinter as tk
 lazy from collections import Counter
 lazy from collections.abc import Iterable
@@ -8,7 +9,7 @@ lazy from tkinter import font as tkfont
 
 from tkinterdnd2 import DND_FILES  # not lazy: loading it gives widgets drop_target_register
 lazy import ttkbootstrap as ttk
-lazy from ttkbootstrap.utils import scale_size
+lazy from ttkbootstrap.utils import scale_size, windowing_system
 lazy from ttkbootstrap.widgets.scrolled import ScrolledFrame
 
 lazy from common import ResultStatus, ScanTargetKind, ThreatLevel, detail_label
@@ -199,7 +200,7 @@ class MainWindow:
             self.tree.bind(key, lambda _e: self._popup_menu_from_keyboard())
         self.tree.bind("<<Copy>>", lambda _e: self.root.on_copy())  # Ctrl+C, or Cmd+C on a Mac
         self.tree.bind("<Button-3>", self._popup_menu)
-        if self.tree.tk.call("tk", "windowingsystem") == "aqua":
+        if windowing_system(self.tree) == "aqua":
             self.tree.bind("<Button-2>", self._popup_menu)  # right click on some Mac mice; elsewhere the middle button
             self.tree.bind("<BackSpace>", lambda _e: self.root.on_remove_selected())  # the key labelled delete
 
@@ -216,7 +217,7 @@ class MainWindow:
             widget.lift()
 
     def _keep_panes_visible(self) -> None:
-        """Don't let the split hide either side: keep three table rows and three drawer lines."""
+        """Don't let the split hide either side: keep the headings, three table rows and three drawer lines."""
         line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
         table_min = 4 * _row_height(line)
         details_min = 3 * line + self._px(14)  # and the drawer's padding
@@ -254,9 +255,9 @@ class MainWindow:
             bar, text="Clear list", icon="trash3", command=self.root.on_clear, bootstyle="neutral-outline"
         )
         self.clear_btn.pack(side=tk.RIGHT, padx=self._px((0, 8)))
-        self.header_label = ttk.Label(bar, textvariable=self.header_var, cursor="hand2", style="Muted.TLabel")
-        self.header_label.pack(side=tk.RIGHT, padx=self._px((10, 16)))
-        self.header_label.bind("<Button-1>", lambda _e: self.root.on_settings())
+        header = ttk.Label(bar, textvariable=self.header_var, cursor="hand2", style="Muted.TLabel")
+        header.pack(side=tk.RIGHT, padx=self._px((10, 16)))
+        header.bind("<Button-1>", lambda _e: self.root.on_settings())
         # Packed last: it takes the space left and wraps there.
         self.status_label = ttk.Label(bar, textvariable=self.status_var, style="Muted.TLabel")
         self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -358,7 +359,7 @@ class MainWindow:
         style.configure("Treeview", rowheight=_row_height(tkfont.nametofont("TkDefaultFont").metrics("linespace")))
         style.configure("Treeview.Heading", relief=tk.RAISED, borderwidth=1)  # its edges are coloured below
         # ttkbootstrap's 2 px sash is too thin to grab.
-        style.configure("Sash", sashthickness=scale_size(self.root, 6), gripcount=0)
+        style.configure("Sash", sashthickness=self._px(6), gripcount=0)
 
     def _configure_styles(self) -> str:
         """Set the theme-dependent styles; returns the table's background."""
@@ -374,20 +375,21 @@ class MainWindow:
         line = mix(heading, colors.fg, 0.16)
         style.configure("Treeview.Heading", lightcolor=heading, darkcolor=line, bordercolor=heading)
         # A subtle grey: the theme's selection drowns coloured text, and blue reads as Not found.
-        selected, on_selected = mix(field, colors.fg, 0.16), colors.fg
+        selected = mix(field, colors.fg, 0.16)
         # Rows show selection with tags (see _tags), so drop the table's own selection colours.
         for option in ("background", "foreground"):
             _replace_states(style, "Treeview", option, "selected")
         self._selection_colour = selected
         # The hovered item in the right-click menu looks like a selected table row.
-        style.configure("PopupActive.TLabel", background=selected, foreground=on_selected)
+        style.configure("PopupActive.TLabel", background=selected, foreground=colors.fg)
         return field
 
     def refresh_theme(self) -> None:
         """(Re)apply colours that come from the current light or dark theme."""
         field = self._configure_styles()
-        colors = ttk.Style().colors
-        dark = ttk.Style().theme.mode == "dark"
+        style = ttk.Style()
+        colors = style.colors
+        dark = style.theme.mode == "dark"
         # Tints strong enough to keep their hue on white and grey.
         red = _MALICIOUS_RED_DARK if dark else _MALICIOUS_RED_LIGHT
         tints = {
@@ -430,7 +432,7 @@ class MainWindow:
         for value, colour in outlines.items():
             self._chips[value][0].configure(bootstyle=f"{colour}-outline-toolbutton")
         # All is in the text colour, filled light grey when chosen: Bootstrap's neutral looks disabled.
-        style, all_style = ttk.Style(), self._chips[_ALL][0].cget("style")
+        all_style = self._chips[_ALL][0].cget("style")
         style.configure(all_style, foreground=colors.fg, bordercolor=colors.fg)
         fill = mix(colors.bg, colors.fg, 0.2 if dark else 0.14)
         chosen = {"background": fill, "lightcolor": fill, "darkcolor": fill, "bordercolor": colors.fg}
@@ -482,7 +484,7 @@ class MainWindow:
         if self.tree.exists(row.iid):
             self.tree.item(row.iid, values=values, tags=tags)
         else:
-            self.tree.insert("", tk.END, iid=row.iid, values=values, tags=tags)  # the newest row goes last
+            self.tree.insert("", tk.END, iid=row.iid, values=values, tags=tags)
         self._rows.update(row.iid, level, sort_keys(row))
         self._sync_visibility(row.iid)
 
@@ -531,7 +533,7 @@ class MainWindow:
         every, shown = self._rows.all(), self._rows.shown()
         if every:
             self.tree.detach(*every)
-        for iid in shown:  # reattached one by one, in order
+        for iid in shown:
             self.tree.move(iid, "", tk.END)
         self._hidden = set(every) - set(shown)
         self._show_selection()  # a row the filter hid comes back still selected
@@ -635,7 +637,7 @@ class MainWindow:
 
         fields = self._fields(row)
         identity = ttk.Frame(body)
-        rows = max(1, -(-len(fields) // self._field_columns))
+        rows = math.ceil(len(fields) / self._field_columns)  # fields always has the verdict
         identity.grid(row=0, column=0, rowspan=rows, sticky=tk.NW, padx=self._px((0, 24)))
         is_hash = row.kind is ScanTargetKind.HASH
         title = f"{hash_type(row.target.value)} hash" if is_hash else row.name
@@ -666,19 +668,19 @@ class MainWindow:
     @staticmethod
     def _fields(row: Row) -> list[tuple[str, str]]:
         fields = [("Verdict", row.status)]
-        if row.result is not None:
-            if row.result.reason:
-                fields.append(("Why", row.result.reason))
-            if row.result.status is ResultStatus.OK:
-                r = row.result
+        result = row.result
+        if result is not None:
+            if result.reason:
+                fields.append(("Why", result.reason))
+            if result.status is ResultStatus.OK:
                 breakdown = (
-                    f"{r.malicious} malicious · {r.suspicious} suspicious\n"
-                    f"{r.harmless} harmless · {r.undetected} undetected"
+                    f"{result.malicious} malicious · {result.suspicious} suspicious\n"
+                    f"{result.harmless} harmless · {result.undetected} undetected"
                 )
                 fields.append(("Detections", breakdown))
-            fields += [(detail_label(key), value) for key, value in row.result.details.items()]
-            if row.result.status is ResultStatus.ERROR:
-                fields.append(("Error", row.result.message))
+            fields += [(detail_label(key), value) for key, value in result.details.items()]
+            if result.status is ResultStatus.ERROR:
+                fields.append(("Error", result.message))
         if row.kind is ScanTargetKind.FILE:
             fields.append(("Location", str(Path(row.target.value).parent)))
         return fields

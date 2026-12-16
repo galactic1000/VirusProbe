@@ -27,10 +27,11 @@ def no_real_env_file(monkeypatch, tmp_path):
 def no_real_virustotal(monkeypatch) -> None:
     """Fail loudly if any test would talk to the real VirusTotal API."""
 
-    def _refuse(*_args, **_kwargs):
-        raise AssertionError("test tried to create a real vt.Client; use the fake_vt fixture")
+    class _Refuse:  # a class, so isinstance(client, vt.Client) still works
+        def __init__(self, *_args, **_kwargs):
+            raise AssertionError("test tried to create a real vt.Client; use the fake_vt fixture")
 
-    monkeypatch.setattr(vt, "Client", _refuse)
+    monkeypatch.setattr(vt, "Client", _Refuse)
 
 
 @pytest.fixture(autouse=True)
@@ -99,7 +100,7 @@ def app_stub(mocker):
     app.items = ItemList()
     app.view = mocker.MagicMock()
     app.view.selected_iids.return_value = []
-    app.view.entry_var.get.return_value = ""  # the input box starts empty
+    app.view.entry_var.get.return_value = ""
     app.scanners = mocker.MagicMock()
     app.runner = mocker.MagicMock()
     app.cancel_event = Event()

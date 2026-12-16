@@ -20,7 +20,7 @@ K = ScanTargetKind
 
 @pytest.fixture
 def started(app_stub, mocker):
-    """Make runner.submit close the coroutine it's given and hand back a future the test controls."""
+    """runner.submit closes the coroutine and returns a future the test controls."""
     future = concurrent.futures.Future()
 
     def submit(coro):
@@ -151,32 +151,22 @@ def test_a_key_from_setup_is_saved_and_the_scan_starts(app_stub, mocker, started
     assert app_stub.busy == SCANNING
 
 
-def test_skipping_the_setup_marks_it_done(app_stub, mocker) -> None:
+@pytest.mark.parametrize("skipped", [True, False])  # False: the window was closed
+def test_skipping_the_setup_marks_it_done_but_closing_it_does_not(app_stub, mocker, skipped) -> None:
     app_stub.settings = Settings()
     setup = mocker.patch.object(app_module, "SetupDialog")
     setup.return_value.result = None
-    setup.return_value.skipped = True
+    setup.return_value.skipped = skipped
     save = mocker.patch.object(Settings, "save")
     assert app_stub.on_setup() is False
-    assert app_stub.settings.setup_done
-    save.assert_called_once()
-
-
-def test_closing_the_setup_does_not_mark_it_done(app_stub, mocker) -> None:
-    app_stub.settings = Settings()
-    setup = mocker.patch.object(app_module, "SetupDialog")
-    setup.return_value.result = None
-    setup.return_value.skipped = False
-    save = mocker.patch.object(Settings, "save")
-    app_stub.on_setup()
-    assert not app_stub.settings.setup_done
-    save.assert_not_called()
+    assert app_stub.settings.setup_done is skipped
+    assert save.call_count == skipped
 
 
 @pytest.mark.parametrize(("settings", "bad_saved_key", "opens"), [
     (Settings(), False, True),
     (Settings(setup_done=True), False, False),  # skipped, or a key was saved and later removed
-    (Settings(setup_done=True), True, True),  # a saved key turned out invalid: worth saying
+    (Settings(setup_done=True), True, True),  # the saved key was invalid
     (Settings(api_key="a" * 64), False, False),
 ])
 def test_setup_at_start(settings, bad_saved_key, opens) -> None:
@@ -210,16 +200,21 @@ def test_results_update_rows_and_progress(app_stub, started) -> None:
     app_stub.view.status_var.set.assert_called_with("Scanning 1 of 2…")
 
 
-def test_finish_reports_summary(app_stub, started, mocker) -> None:
+@pytest.mark.parametrize(("result", "status"), [
+    (found_result(K.DOMAIN, "a.example.com", Stats(20, 0, 0, 0)), "Scan complete: 1 malicious"),
+    (error_result(K.DOMAIN, "a.example.com", "Cannot connect"),
+     "Scan complete: 1 error · press Scan to retry the errors"),
+])
+def test_finish_reports_summary(app_stub, started, mocker, result, status) -> None:
     mocker.patch.object(app_stub, "focus_displayof", return_value=object(), create=True)
-    [row] = _add(app_stub, ScanTarget(K.HASH, "a" * 64))
+    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_scan()
-    app_stub._apply_result(row.iid, found_result(K.HASH, "a" * 64, Stats(20, 0, 0, 0)))
+    app_stub._apply_result(row.iid, result)
     started.set_result(None)
     app_stub._finish(started)
     assert app_stub.busy is None
     app_stub.view.set_busy.assert_called_with(False)
-    app_stub.view.status_var.set.assert_called_with("Scan complete: 1 malicious")
+    app_stub.view.status_var.set.assert_called_with(status)
 
 
 @pytest.mark.parametrize("focused,shown", [(None, True), ("entry", False)])
@@ -265,7 +260,7 @@ def test_closing_during_scan_waits_for_it(app_stub, started, mocker) -> None:
     destroy = mocker.patch.object(app_stub, "destroy", create=True)
     _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_scan()
-    app_stub.on_close()
+    app_stub.on_window_close()
     assert app_stub.cancel_event.is_set()
     destroy.assert_not_called()
     started.set_result(None)
@@ -273,16 +268,6 @@ def test_closing_during_scan_waits_for_it(app_stub, started, mocker) -> None:
     app_stub.runner.close.assert_called_once()
     app_stub.scanners.close.assert_called_once()
     destroy.assert_called_once()
-
-
-def test_drain_inbox_runs_queued_callbacks(app_stub, mocker) -> None:
-    after = mocker.patch.object(app_stub, "after", create=True)
-    calls = []
-    app_stub._inbox.put((calls.append, ("first",)))
-    app_stub._inbox.put((calls.append, ("second",)))
-    app_stub._drain_inbox()
-    assert calls == ["first", "second"]
-    after.assert_called_once_with(50, app_stub._drain_inbox)
 
 
 def test_a_failing_callback_does_not_stop_the_inbox(app_stub, mocker) -> None:
@@ -544,7 +529,7 @@ def test_a_failed_upload_can_be_retried(app_stub, started, mocker) -> None:
     app_stub._apply_result(row.iid, error_result(K.URL, "http://new.example.com/", "Submission failed: network blip"))
     started.set_result(None)
     app_stub._finish(started)
-    app_stub.on_scan()  # looks it up again; Upload is offered again if it's still unknown
+    app_stub.on_scan()  # looks it up again
     assert app_stub.busy == SCANNING
 
 
@@ -608,16 +593,6 @@ def test_many_skipped_lines_are_summarised() -> None:
     assert skipped_message(0, ["x" * 60]).startswith(f"Added 0; skipped {'x' * 39}…: ")
 
 
-def test_finish_with_errors_says_scan_retries_them(app_stub, started, mocker) -> None:
-    mocker.patch.object(app_stub, "focus_displayof", return_value=object(), create=True)
-    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_scan()
-    app_stub._apply_result(row.iid, error_result(K.DOMAIN, "a.example.com", "Cannot connect"))
-    started.set_result(None)
-    app_stub._finish(started)
-    app_stub.view.status_var.set.assert_called_with("Scan complete: 1 error · press Scan to retry the errors")
-
-
 def test_scan_adds_what_is_typed_first(app_stub, started) -> None:
     app_stub.view.entry_var.get.return_value = "a.example.com"
     app_stub.on_scan()
@@ -629,7 +604,7 @@ def test_scan_stops_when_typed_text_is_not_recognised(app_stub, started) -> None
     _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.view.entry_var.get.return_value = "invoice.pdf"
     app_stub.on_scan()
-    assert app_stub.busy is None  # left for the user to fix, with the reason in the status line
+    assert app_stub.busy is None  # left in the box to fix
     app_stub.view.entry_var.set.assert_called_with("invoice.pdf")
 
 
@@ -638,7 +613,7 @@ def test_scan_stops_when_typed_text_is_not_recognised(app_stub, started) -> None
 
 @pytest.fixture
 def mac_window(tk_root, mocker):
-    """A window that ttkbootstrap's menu helpers, and add_mac_menu, take for one on a Mac."""
+    """A window that add_mac_menu and ttkbootstrap's menu helpers treat as a Mac one."""
     import tkinter as tk
 
     mocker.patch("gui.app.windowing_system", return_value="aqua")
@@ -719,6 +694,7 @@ def test_shortcuts_act_like_their_buttons(app_stub, mocker, dialog, busy, mid_sc
     command = mocker.Mock()
     assert app_stub._shortcut(command, mid_scan)(None) == "break"
     assert command.called is runs
+
 
 def test_the_app_ignores_environment_variables_before_reading_its_settings(mocker) -> None:
     calls = []

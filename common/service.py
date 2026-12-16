@@ -16,7 +16,7 @@ lazy from .api_errors import NOT_FOUND_ERROR_CODE, describe_error, is_batch_fata
 lazy from .cache import CacheEntry, ScanCache
 lazy from .defaults import default_workers
 lazy from .models import ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, Stats
-lazy from .rate_limit import AsyncRateLimiter, ScanCancelledError, is_cancelled
+lazy from .rate_limit import AsyncRateLimiter, ScanCancelledError, check_cancel, is_cancelled
 lazy from .service_results import (
     cancelled_result,
     error_result,
@@ -65,8 +65,7 @@ def _sha256_file(path: str, cancel_event: threading.Event | None) -> str:
     digest = hashlib.sha256()
     with file.open("rb") as f:
         while chunk := f.read(_HASH_CHUNK_SIZE):
-            if is_cancelled(cancel_event):
-                raise ScanCancelledError()
+            check_cancel(cancel_event)
             digest.update(chunk)
     return digest.hexdigest()
 

@@ -8,7 +8,6 @@ lazy from .defaults import (
 )
 lazy from .env import (
     API_KEY_RULE,
-    BASE_DIR,
     THEME_AUTO,
     THEME_DARK,
     THEME_LIGHT,
@@ -35,18 +34,17 @@ lazy from .env import (
     save_workers_to_env,
     use_env_file_only,
 )
-lazy from .models import ResultStatus, ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, Stats, ThreatLevel
+lazy from .models import ResultStatus, ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, ThreatLevel
 lazy from .reporting import REPORT_FORMATS, build_summary, format_for_path, write_report
 lazy from .service import ScannerService
 lazy from .service_results import detail_label
-lazy from .targets import detect, indicator_lines, normalize, refang, unique
+lazy from .targets import detect, indicator_lines, unique
 
 TOOL_NAME = "VirusProbe"
 TOOL_VERSION = "1.3.2"  # release.yml checks that a release's tag matches this
 
 __all__ = [
     "API_KEY_RULE",
-    "BASE_DIR",
     "CACHE_DB",
     "DEFAULT_REQUESTS_PER_MINUTE",
     "DEFAULT_SCAN_WORKERS",
@@ -66,7 +64,6 @@ __all__ = [
     "ScanTargetKind",
     "ScannerConfig",
     "ScannerService",
-    "Stats",
     "ThreatLevel",
     "build_summary",
     "default_workers",
@@ -84,8 +81,6 @@ __all__ = [
     "get_workers",
     "indicator_lines",
     "is_valid_api_key",
-    "normalize",
-    "refang",
     "remove_api_key_from_env",
     "save_api_key_to_env",
     "save_confirm_clear_to_env",

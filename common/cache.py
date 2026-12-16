@@ -41,7 +41,7 @@ class ScanCache:
         self._max_rows = max_rows
         self._local = threading.local()  # this thread's (generation, connection)
         self._connections: list[sqlite3.Connection] = []  # every thread's, so close() can close them all
-        # Only taken to open or close the cache and to add a thread's connection, never to read or write.
+        # Taken to open, close or add a connection; never to read or write.
         self._connections_lock = threading.Lock()
         self._generation = 0  # bumped by close(), so threads stop using the connections it closed
         self._is_open = False

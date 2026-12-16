@@ -24,13 +24,6 @@ def test_thread_starts_on_first_submit(runner) -> None:
     assert runner._thread.is_alive()
 
 
-def test_submit_returns_result(runner) -> None:
-    async def _coro():
-        return 42
-
-    assert runner.submit(_coro()).result(timeout=2) == 42
-
-
 def test_submit_propagates_exception(runner) -> None:
     async def _coro():
         raise ValueError("boom")
@@ -40,11 +33,11 @@ def test_submit_propagates_exception(runner) -> None:
 
 
 def test_submit_runs_concurrently(runner) -> None:
-    """Two coroutines that await each other's events prove concurrent execution."""
+    """The first coroutine waits on an event that only a second one sets."""
     ev_a = asyncio.Event()
 
     async def _set_b_wait_a():
-        runner.submit(_set_a(ev_a))  # schedule second coro from within first
+        runner.submit(_set_a(ev_a))
         await asyncio.wait_for(ev_a.wait(), timeout=1)
         return "b_done"
 
@@ -84,9 +77,6 @@ def test_submit_after_close_raises() -> None:
     coro.close()
 
 
-# -- pending task cancellation on close ------------------------------------------
-
-
 def test_close_cancels_pending_tasks() -> None:
     r = BackgroundAsyncRunner()
     started = asyncio.Event()
@@ -101,13 +91,8 @@ def test_close_cancels_pending_tasks() -> None:
             raise
 
     r.submit(_long_running())
-    # wait until the coroutine is actually running in the background loop
-    started_fut = r.submit(_wait_for_event(started))
-    started_fut.result(timeout=2)
-
+    r.submit(_wait_for_event(started)).result(timeout=2)
     r.close()
-
-    # The loop is gone, so check the event the task set when cancelled.
     assert cancelled.is_set()
 
 

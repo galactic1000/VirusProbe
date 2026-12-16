@@ -1,6 +1,6 @@
 lazy import asyncio
 lazy import threading
-lazy from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+lazy from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
 lazy from contextlib import asynccontextmanager
 lazy from pathlib import Path
 
@@ -13,7 +13,7 @@ def _first_error(group: BaseExceptionGroup) -> BaseException:
 
 
 @asynccontextmanager
-async def task_group() -> AsyncIterator[asyncio.TaskGroup]:
+async def task_group() -> AsyncGenerator[asyncio.TaskGroup]:
     """A TaskGroup that re-raises the first error, rather than an ExceptionGroup that hides it."""
     try:
         async with asyncio.TaskGroup() as tg:
@@ -57,5 +57,8 @@ def list_directory(
     files = []
     for folder, _dirs, names in root.walk(on_error=unreadable):
         check_cancel(cancel_event)  # a big tree takes a while: don't make Ctrl+C wait for it
-        files += (str(path) for name in names if (path := folder / name).is_file())
+        for name in names:
+            file = folder / name
+            if file.is_file():
+                files.append(str(file))
     return sorted(files)

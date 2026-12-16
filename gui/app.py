@@ -150,8 +150,8 @@ class VirusProbeGUI(ttk.Window):
         self.view = MainWindow(self)
         self.toast = Toast(self, icon)
         self._refresh()
-        self.protocol("WM_DELETE_WINDOW", self.on_close)
-        add_mac_menu(self, on_about=self._show_about, on_settings=self.on_settings, on_quit=self.on_close)
+        self.protocol("WM_DELETE_WINDOW", self.on_window_close)
+        add_mac_menu(self, on_about=self._show_about, on_settings=self.on_settings, on_quit=self.on_window_close)
         self._bind_shortcuts()
         self.bind_all("<Map>", self._style_new_window, add=True)
         self.place_window_center()
@@ -176,7 +176,7 @@ class VirusProbeGUI(ttk.Window):
         if system != "aqua":
             shortcuts.append(("comma", self.on_settings, False))
         if system == "x11":
-            shortcuts.append(("q", self.on_close, True))
+            shortcuts.append(("q", self.on_window_close, True))
         for key, command, mid_scan in shortcuts:
             keys = {key, key.upper()} if len(key) == 1 else {key}  # a letter works with Caps Lock on too
             for name in keys:
@@ -288,17 +288,16 @@ class VirusProbeGUI(ttk.Window):
             else:
                 problems.append(f"Skipped {path}: not a file or folder")
         self._add_targets(ScanTarget.from_file_path(os.path.abspath(path)) for path in files)
-        if problems:  # after _add_targets, which would otherwise replace the message at once
+        if problems:  # after _add_targets, which sets its own status
             more = f" (and {_plural(len(problems) - 1, 'other problem')})" if len(problems) > 1 else ""
             self._set_status(problems[0] + more)
 
     def _add_targets(self, targets: Iterable[ScanTarget]) -> int:
         rows = [row for target in targets if (row := self.items.add(target)) is not None]
         self.view.show_rows(rows)
-        added = len(rows)
         self._set_status(f"{_plural(len(self.items.pending()), 'item')} ready to scan")
         self._refresh()
-        return added
+        return len(rows)
 
     # -- the table -------------------------------------------------------------
 
@@ -441,7 +440,7 @@ class VirusProbeGUI(ttk.Window):
         self.view.set_progress(0, 0)
         self._refresh()
         if self.closing:
-            self.on_close()
+            self.on_window_close()
             return
         action = "Scan" if kind == SCANNING else "Upload"
         if error is not None:
@@ -558,10 +557,10 @@ class VirusProbeGUI(ttk.Window):
             return f"Couldn't clear it: {exc}"
         return f"Removed {_plural(removed, 'saved result')}"
 
-    def on_close(self) -> None:
+    def on_window_close(self) -> None:
         self.closing = True
         if self.busy:
-            self._cancel()  # _finish calls on_close again once the run has stopped
+            self._cancel()  # _finish calls on_window_close again once the run has stopped
             return
         self.runner.close()
         self.scanners.close()
