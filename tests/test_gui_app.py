@@ -151,45 +151,45 @@ def test_a_key_from_setup_is_saved_and_the_scan_starts(app_stub, mocker, started
     assert app_stub.busy == SCANNING
 
 
-def test_skipping_setup_is_remembered(app_stub, mocker) -> None:
+def test_skipping_the_setup_marks_it_done(app_stub, mocker) -> None:
     app_stub.settings = Settings()
     setup = mocker.patch.object(app_module, "SetupDialog")
     setup.return_value.result = None
     setup.return_value.skipped = True
     save = mocker.patch.object(Settings, "save")
     assert app_stub.on_setup() is False
-    assert app_stub.settings.setup_skipped
+    assert app_stub.settings.setup_done
     save.assert_called_once()
 
 
-def test_closing_setup_is_not_a_skip(app_stub, mocker) -> None:
+def test_closing_the_setup_does_not_mark_it_done(app_stub, mocker) -> None:
     app_stub.settings = Settings()
     setup = mocker.patch.object(app_module, "SetupDialog")
     setup.return_value.result = None
     setup.return_value.skipped = False
     save = mocker.patch.object(Settings, "save")
     app_stub.on_setup()
-    assert not app_stub.settings.setup_skipped
+    assert not app_stub.settings.setup_done
     save.assert_not_called()
 
 
 @pytest.mark.parametrize(("settings", "bad_saved_key", "opens"), [
     (Settings(), False, True),
-    (Settings(setup_skipped=True), False, False),
-    (Settings(setup_skipped=True), True, True),  # a saved key turned out invalid: worth saying
+    (Settings(setup_done=True), False, False),  # skipped, or a key was saved and later removed
+    (Settings(setup_done=True), True, True),  # a saved key turned out invalid: worth saying
     (Settings(api_key="a" * 64), False, False),
 ])
 def test_setup_at_start(settings, bad_saved_key, opens) -> None:
     assert app_module.setup_at_start(settings, bad_saved_key) is opens
 
 
-def test_a_key_from_setup_keeps_the_other_settings_and_clears_the_skip(app_stub, mocker) -> None:
-    app_stub.settings = Settings(requests_per_minute=500, theme_mode="dark", setup_skipped=True)
+def test_a_key_from_setup_keeps_the_other_settings_and_marks_the_setup_done(app_stub, mocker) -> None:
+    app_stub.settings = Settings(requests_per_minute=500, theme_mode="dark")
     setup = mocker.patch.object(app_module, "SetupDialog")
     setup.return_value.result = "b" * 64
     mocker.patch.object(Settings, "save")
     assert app_stub.on_setup() is True
-    assert app_stub.settings == Settings(api_key="b" * 64, requests_per_minute=500, theme_mode="dark")
+    assert app_stub.settings == Settings(api_key="b" * 64, requests_per_minute=500, theme_mode="dark", setup_done=True)
 
 
 def test_scan_button_cancels_a_running_scan(app_stub, started) -> None:

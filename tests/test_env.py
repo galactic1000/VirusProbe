@@ -6,14 +6,14 @@ from common.env import (
     API_KEY_ENV_VAR,
     CONFIRM_CLEAR_ENV_VAR,
     RPM_ENV_VAR,
-    SETUP_SKIPPED_ENV_VAR,
+    SETUP_DONE_ENV_VAR,
     THEME_MODE_ENV_VAR,
     UPLOAD_MODE_ENV_VAR,
     UPLOAD_TIMEOUT_ENV_VAR,
     WORKERS_ENV_VAR,
     get_confirm_clear,
     get_requests_per_minute,
-    get_setup_skipped,
+    get_setup_done,
     get_theme_mode,
     get_upload_mode,
     get_upload_timeout_minutes,
@@ -21,7 +21,7 @@ from common.env import (
     remove_api_key_from_env,
     save_confirm_clear_to_env,
     save_requests_per_minute_to_env,
-    save_setup_skipped_to_env,
+    save_setup_done_to_env,
     save_theme_mode_to_env,
     save_upload_mode_to_env,
     save_upload_timeout_minutes_to_env,
@@ -103,10 +103,12 @@ def test_get_theme_mode(monkeypatch, value: str, expected: str) -> None:
 
 @pytest.mark.parametrize("fn,var,value,expected", [
     (save_requests_per_minute_to_env, RPM_ENV_VAR, 60, "60"),
+    (save_requests_per_minute_to_env, RPM_ENV_VAR, 4, None),  # the default: left out
     (save_workers_to_env, WORKERS_ENV_VAR, 4, "4"),
-    (save_upload_timeout_minutes_to_env, UPLOAD_TIMEOUT_ENV_VAR, 20, "20"),
+    (save_upload_timeout_minutes_to_env, UPLOAD_TIMEOUT_ENV_VAR, 30, "30"),
+    (save_upload_timeout_minutes_to_env, UPLOAD_TIMEOUT_ENV_VAR, 20, None),
 ])
-def test_save_numeric_env(mocker, monkeypatch, fn, var: str, value: int, expected: str) -> None:
+def test_save_numeric_env(mocker, monkeypatch, fn, var: str, value: int, expected: str | None) -> None:
     mocker.patch("common.env.dotenv.set_key")
     monkeypatch.delenv(var, raising=False)
     fn(value)
@@ -114,12 +116,12 @@ def test_save_numeric_env(mocker, monkeypatch, fn, var: str, value: int, expecte
 
 
 @pytest.mark.parametrize("mode,expected", [
-    ("never", "never"),
+    ("never", None),  # the default: left out
     ("manual", "manual"),
     ("auto", "auto"),
-    ("invalid", "never"),
+    ("invalid", None),
 ])
-def test_save_upload_mode(mocker, monkeypatch, mode: str, expected: str) -> None:
+def test_save_upload_mode(mocker, monkeypatch, mode: str, expected: str | None) -> None:
     mocker.patch("common.env.dotenv.set_key")
     monkeypatch.delenv(UPLOAD_MODE_ENV_VAR, raising=False)
     save_upload_mode_to_env(mode)
@@ -127,12 +129,12 @@ def test_save_upload_mode(mocker, monkeypatch, mode: str, expected: str) -> None
 
 
 @pytest.mark.parametrize("mode,expected", [
-    ("auto", "auto"),
+    ("auto", None),  # the default: left out
     ("dark", "dark"),
     ("light", "light"),
-    ("invalid", "auto"),
+    ("invalid", None),
 ])
-def test_save_theme_mode(mocker, monkeypatch, mode: str, expected: str) -> None:
+def test_save_theme_mode(mocker, monkeypatch, mode: str, expected: str | None) -> None:
     mocker.patch("common.env.dotenv.set_key")
     monkeypatch.delenv(THEME_MODE_ENV_VAR, raising=False)
     save_theme_mode_to_env(mode)
@@ -232,7 +234,7 @@ def test_saving_no_worker_count_removes_it(env_file) -> None:
 # -- yes/no settings -------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("value", "confirm", "skipped"), [
+@pytest.mark.parametrize(("value", "confirm", "done"), [
     ("", True, False),
     ("0", False, False),
     ("1", True, True),
@@ -240,11 +242,11 @@ def test_saving_no_worker_count_removes_it(env_file) -> None:
     ("Yes", True, True),
     ("maybe", True, False),
 ])
-def test_flags_read(monkeypatch, value, confirm, skipped) -> None:
+def test_flags_read(monkeypatch, value, confirm, done) -> None:
     monkeypatch.setenv(CONFIRM_CLEAR_ENV_VAR, value)
-    monkeypatch.setenv(SETUP_SKIPPED_ENV_VAR, value)
+    monkeypatch.setenv(SETUP_DONE_ENV_VAR, value)
     assert get_confirm_clear() is confirm
-    assert get_setup_skipped() is skipped
+    assert get_setup_done() is done
 
 
 def test_flags_are_written_only_away_from_the_default(monkeypatch, tmp_path) -> None:
@@ -252,15 +254,15 @@ def test_flags_are_written_only_away_from_the_default(monkeypatch, tmp_path) -> 
     env_file.write_text("VT_OTHER=value\n", encoding="utf-8")
     monkeypatch.setattr("common.env.DOTENV_PATH", env_file)
     monkeypatch.delenv(CONFIRM_CLEAR_ENV_VAR, raising=False)
-    monkeypatch.delenv(SETUP_SKIPPED_ENV_VAR, raising=False)
+    monkeypatch.delenv(SETUP_DONE_ENV_VAR, raising=False)
     save_confirm_clear_to_env(False)
-    save_setup_skipped_to_env(True)
+    save_setup_done_to_env(True)
     text = env_file.read_text(encoding="utf-8")
-    assert f"{CONFIRM_CLEAR_ENV_VAR}=0" in text and f"{SETUP_SKIPPED_ENV_VAR}=1" in text
+    assert f"{CONFIRM_CLEAR_ENV_VAR}=0" in text and f"{SETUP_DONE_ENV_VAR}=1" in text
     save_confirm_clear_to_env(True)
-    save_setup_skipped_to_env(False)
+    save_setup_done_to_env(False)
     assert env_file.read_text(encoding="utf-8") == "VT_OTHER=value\n"
-    assert get_confirm_clear() and not get_setup_skipped()
+    assert get_confirm_clear() and not get_setup_done()
 
 
 def test_the_app_uses_only_what_env_file_says(monkeypatch, tmp_path) -> None:

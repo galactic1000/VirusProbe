@@ -16,7 +16,7 @@ from common import (
     get_api_key,
     get_confirm_clear,
     get_requests_per_minute,
-    get_setup_skipped,
+    get_setup_done,
     get_theme_mode,
     get_upload_mode,
     get_upload_timeout_minutes,
@@ -26,7 +26,7 @@ from common import (
     save_api_key_to_env,
     save_confirm_clear_to_env,
     save_requests_per_minute_to_env,
-    save_setup_skipped_to_env,
+    save_setup_done_to_env,
     save_theme_mode_to_env,
     save_upload_mode_to_env,
     save_upload_timeout_minutes_to_env,
@@ -48,7 +48,7 @@ class Settings:
     upload_mode: str = UPLOAD_NEVER
     theme_mode: str = THEME_AUTO
     confirm_clear: bool = True  # ask before Clear list empties the list
-    setup_skipped: bool = False  # the setup was skipped, so it doesn't open at startup
+    setup_done: bool = False  # the setup was saved or skipped, so it doesn't open at startup
 
     @classmethod
     def load(cls) -> tuple[Settings, bool]:
@@ -64,7 +64,7 @@ class Settings:
             upload_mode=get_upload_mode(),
             theme_mode=get_theme_mode(),
             confirm_clear=get_confirm_clear(),
-            setup_skipped=get_setup_skipped(),
+            setup_done=get_setup_done(),
         )
         return settings, bad_key
 
@@ -80,7 +80,7 @@ class Settings:
         save_upload_mode_to_env(self.upload_mode)
         save_theme_mode_to_env(self.theme_mode)
         save_confirm_clear_to_env(self.confirm_clear)
-        save_setup_skipped_to_env(self.setup_skipped)
+        save_setup_done_to_env(self.setup_done)
 
     def scanner_config(self) -> ScannerConfig:
         return ScannerConfig(

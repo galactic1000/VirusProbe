@@ -49,22 +49,13 @@ def test_submit_runs_concurrently(runner) -> None:
 # -- close -----------------------------------------------------------------------
 
 
-def test_close_stops_thread(runner) -> None:
+def test_close_stops_the_thread_and_can_be_repeated(runner) -> None:
     thread = runner._thread
     runner.close()
     thread.join(timeout=2)
     assert not thread.is_alive()
-
-
-def test_close_sets_loop_none(runner) -> None:
-    runner.close()
     assert runner._loop is None
-
-
-def test_close_idempotent() -> None:
-    r = BackgroundAsyncRunner()
-    r.close()
-    r.close()  # second call must not raise
+    runner.close()  # a second close does nothing
 
 
 def test_submit_after_close_raises() -> None:

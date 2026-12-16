@@ -381,17 +381,15 @@ def test_writes_report_from_scan(monkeypatch, tmp_path, mocker) -> None:
 
 
 @pytest.mark.usefixtures("valid_key")
-def test_clear_api_key_action(monkeypatch, mocker) -> None:
-    mock_remove = mocker.patch.object(cli_app, "remove_api_key_from_env", return_value=True)
+@pytest.mark.parametrize(("removed", "message"), [
+    (True, "Removed saved API key from .env"),
+    (False, "No saved API key found"),
+])
+def test_clear_api_key(monkeypatch, mocker, capsys, removed, message) -> None:
+    remove = mocker.patch.object(cli_app, "remove_api_key_from_env", return_value=removed)
     _run_main(monkeypatch, ["cli.py", "--clear-api-key"])
-    mock_remove.assert_called_once()
-
-
-@pytest.mark.usefixtures("valid_key")
-def test_clear_api_key_not_found(monkeypatch, mocker, capsys) -> None:
-    mocker.patch.object(cli_app, "remove_api_key_from_env", return_value=False)
-    _run_main(monkeypatch, ["cli.py", "--clear-api-key"])
-    assert "No saved API key found" in capsys.readouterr().out
+    remove.assert_called_once()
+    assert message in capsys.readouterr().out
 
 
 # -- Runtime display paths -------------------------------------------------------

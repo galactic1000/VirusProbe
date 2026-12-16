@@ -9,6 +9,8 @@ from pathlib import Path
 
 import dotenv
 
+from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_MINUTES
+
 if getattr(sys, "frozen", False):
     BASE_DIR = Path(sys.executable).resolve().parent
 else:
@@ -32,7 +34,7 @@ THEME_DARK = "dark"
 THEME_LIGHT = "light"
 
 CONFIRM_CLEAR_ENV_VAR = "VT_GUI_CONFIRM_CLEAR"
-SETUP_SKIPPED_ENV_VAR = "VT_GUI_SETUP_SKIPPED"
+SETUP_DONE_ENV_VAR = "VT_GUI_SETUP_DONE"
 
 
 def _drop_byte_order_mark() -> None:
@@ -94,12 +96,16 @@ def _get_flag_env(var: str, default: bool) -> bool:
     return default
 
 
-def _save_flag_env(var: str, value: bool, default: bool) -> None:
-    """At the default, take the setting out rather than write it."""
+def _save_unless_default(var: str, value: str, default: str) -> None:
+    """At the default, take the setting out rather than write it, so .env holds only what was changed."""
     if value == default:
         _remove_env(var)
     else:
-        _save_env(var, "1" if value else "0")
+        _save_env(var, value)
+
+
+def _save_flag_env(var: str, value: bool, default: bool) -> None:
+    _save_unless_default(var, "1" if value else "0", "1" if default else "0")
 
 
 def _save_env(var: str, value: str, *, quote_mode: str = "never") -> None:
@@ -122,7 +128,7 @@ def get_requests_per_minute() -> int | None:
 
 
 def save_requests_per_minute_to_env(rpm: int) -> None:
-    _save_env(RPM_ENV_VAR, str(rpm))
+    _save_unless_default(RPM_ENV_VAR, str(rpm), str(DEFAULT_REQUESTS_PER_MINUTE))
 
 
 def get_workers() -> int | None:
@@ -142,7 +148,7 @@ def get_upload_timeout_minutes() -> int | None:
 
 
 def save_upload_timeout_minutes_to_env(timeout_minutes: int) -> None:
-    _save_env(UPLOAD_TIMEOUT_ENV_VAR, str(timeout_minutes))
+    _save_unless_default(UPLOAD_TIMEOUT_ENV_VAR, str(timeout_minutes), str(DEFAULT_UPLOAD_TIMEOUT_MINUTES))
 
 
 def get_upload_mode() -> str:
@@ -152,7 +158,7 @@ def get_upload_mode() -> str:
 def save_upload_mode_to_env(mode: str) -> None:
     if mode not in (UPLOAD_NEVER, UPLOAD_MANUAL, UPLOAD_AUTO):
         mode = UPLOAD_NEVER
-    _save_env(UPLOAD_MODE_ENV_VAR, mode)
+    _save_unless_default(UPLOAD_MODE_ENV_VAR, mode, UPLOAD_NEVER)
 
 
 def get_theme_mode() -> str:
@@ -162,7 +168,7 @@ def get_theme_mode() -> str:
 def save_theme_mode_to_env(mode: str) -> None:
     if mode not in (THEME_AUTO, THEME_DARK, THEME_LIGHT):
         mode = THEME_AUTO
-    _save_env(THEME_MODE_ENV_VAR, mode)
+    _save_unless_default(THEME_MODE_ENV_VAR, mode, THEME_AUTO)
 
 
 def get_confirm_clear() -> bool:
@@ -173,12 +179,12 @@ def save_confirm_clear_to_env(confirm: bool) -> None:
     _save_flag_env(CONFIRM_CLEAR_ENV_VAR, confirm, default=True)
 
 
-def get_setup_skipped() -> bool:
-    return _get_flag_env(SETUP_SKIPPED_ENV_VAR, default=False)
+def get_setup_done() -> bool:
+    return _get_flag_env(SETUP_DONE_ENV_VAR, default=False)
 
 
-def save_setup_skipped_to_env(skipped: bool) -> None:
-    _save_flag_env(SETUP_SKIPPED_ENV_VAR, skipped, default=False)
+def save_setup_done_to_env(done: bool) -> None:
+    _save_flag_env(SETUP_DONE_ENV_VAR, done, default=False)
 
 
 def remove_api_key_from_env() -> bool:

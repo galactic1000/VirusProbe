@@ -239,7 +239,7 @@ over the file; the desktop app uses only `.env`:
 | `VT_GUI_UPLOAD_MODE` | Desktop app: `never`, `manual` or `auto` |
 | `VT_GUI_THEME_MODE` | Desktop app: `auto`, `light` or `dark` |
 | `VT_GUI_CONFIRM_CLEAR` | Desktop app: `0` to clear the list without asking |
-| `VT_GUI_SETUP_SKIPPED` | Desktop app: `1` once the setup was skipped |
+| `VT_GUI_SETUP_DONE` | Desktop app: `1` once the setup was saved or skipped |
 
 Options given on the command line win over `.env`.
 

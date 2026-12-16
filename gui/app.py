@@ -52,9 +52,9 @@ _REPORT_TYPES = [("JSON", "*.json"), ("CSV", "*.csv"), ("Markdown", "*.md"), ("T
 
 
 def setup_at_start(settings: Settings, bad_saved_key: bool) -> bool:
-    """Open the setup at startup when there's no key, unless it was skipped. A saved key that
-    turned out invalid is news, so that opens it even after a skip."""
-    return not settings.api_key and (bad_saved_key or not settings.setup_skipped)
+    """Open the setup at startup when there's no key, unless it was already done (saved or skipped).
+    A saved key that turned out invalid is news, so that opens it even then."""
+    return not settings.api_key and (bad_saved_key or not settings.setup_done)
 
 
 def add_mac_menu(
@@ -526,9 +526,9 @@ class VirusProbeGUI(ttk.Window):
         dialog = SetupDialog(self, note)
         dialog.show()
         if dialog.result:
-            self._apply_settings(replace(self.settings, api_key=dialog.result, setup_skipped=False))
+            self._apply_settings(replace(self.settings, api_key=dialog.result, setup_done=True))
         elif dialog.skipped:
-            self._apply_settings(replace(self.settings, setup_skipped=True))
+            self._apply_settings(replace(self.settings, setup_done=True))
         return bool(self.settings.api_key)
 
     def _apply_settings(self, new: Settings) -> None:

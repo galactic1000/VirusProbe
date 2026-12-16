@@ -1,8 +1,9 @@
 import pytest
 
+from common import env
 from common.cache import ScanCache
 from common.models import Stats
-from gui.dialogs import KeyField, SettingsDialog, SetupDialog, check_api_key, read_settings
+from gui.dialogs import KeyField, SettingsDialog, SetupDialog, read_settings
 from gui.model import Scanners, Settings
 
 
@@ -14,52 +15,14 @@ def saved(mocker):
     stubs["get_upload_mode"] = mocker.patch("gui.model.get_upload_mode", return_value="never")
     stubs["get_theme_mode"] = mocker.patch("gui.model.get_theme_mode", return_value="auto")
     stubs["get_confirm_clear"] = mocker.patch("gui.model.get_confirm_clear", return_value=True)
-    stubs["get_setup_skipped"] = mocker.patch("gui.model.get_setup_skipped", return_value=False)
+    stubs["get_setup_done"] = mocker.patch("gui.model.get_setup_done", return_value=False)
     return stubs
-
-
-def test_load_defaults(saved) -> None:
-    settings, bad_key = Settings.load()
-    assert settings == Settings()
-    assert not bad_key
-
-
-def test_load_saved_values(saved) -> None:
-    saved["get_api_key"].return_value = "a" * 64
-    saved["get_requests_per_minute"].return_value = 0
-    saved["get_workers"].return_value = 8
-    saved["get_theme_mode"].return_value = "dark"
-    saved["get_confirm_clear"].return_value = False
-    saved["get_setup_skipped"].return_value = True
-    settings, _ = Settings.load()
-    assert settings == Settings(
-        api_key="a" * 64, requests_per_minute=0, workers=8, theme_mode="dark", confirm_clear=False, setup_skipped=True
-    )
 
 
 def test_load_ignores_malformed_key(saved) -> None:
     saved["get_api_key"].return_value = "not-a-key"
     settings, bad_key = Settings.load()
     assert settings.api_key is None and bad_key
-
-
-@pytest.mark.parametrize("api_key,removed", [("a" * 64, False), (None, True)])
-def test_save(mocker, api_key, removed) -> None:
-    savers = {
-        name: mocker.patch(f"gui.model.{name}")
-        for name in [
-            "save_api_key_to_env", "remove_api_key_from_env", "save_requests_per_minute_to_env",
-            "save_workers_to_env", "save_upload_timeout_minutes_to_env", "save_upload_mode_to_env",
-            "save_theme_mode_to_env", "save_confirm_clear_to_env", "save_setup_skipped_to_env",
-        ]
-    }
-    Settings(api_key=api_key, workers=3, theme_mode="light", confirm_clear=False).save()
-    assert savers["remove_api_key_from_env"].called is removed
-    assert savers["save_api_key_to_env"].called is not removed
-    savers["save_workers_to_env"].assert_called_once_with(3)
-    savers["save_theme_mode_to_env"].assert_called_once_with("light")
-    savers["save_confirm_clear_to_env"].assert_called_once_with(False)
-    savers["save_setup_skipped_to_env"].assert_called_once_with(False)
 
 
 @pytest.mark.parametrize("rpm,workers,saved", [
@@ -70,7 +33,7 @@ def test_save(mocker, api_key, removed) -> None:
 def test_save_leaves_out_a_default_worker_count(mocker, rpm, workers, saved) -> None:
     for name in ["save_api_key_to_env", "remove_api_key_from_env", "save_requests_per_minute_to_env",
                  "save_upload_timeout_minutes_to_env", "save_upload_mode_to_env", "save_theme_mode_to_env",
-                 "save_confirm_clear_to_env", "save_setup_skipped_to_env"]:
+                 "save_confirm_clear_to_env", "save_setup_done_to_env"]:
         mocker.patch(f"gui.model.{name}")
     save_workers = mocker.patch("gui.model.save_workers_to_env")
     Settings(requests_per_minute=rpm, workers=workers).save()
@@ -190,9 +153,18 @@ def test_a_greyed_out_wait_doesnt_block_saving() -> None:
     assert _read(upload_timeout_minutes="5").upload_timeout_minutes == 5
 
 
-@pytest.mark.parametrize(("typed", "kept"), [("", ""), ("  " + "a" * 64 + " ", "a" * 64)])
-def test_check_api_key_trims(typed, kept) -> None:
-    assert check_api_key(typed) == kept
+def test_settings_survive_a_restart_and_defaults_write_nothing() -> None:
+    changed = Settings(
+        api_key="a" * 64, requests_per_minute=0, workers=8, upload_timeout_minutes=5, upload_mode="auto",
+        theme_mode="dark", confirm_clear=False, setup_done=True,
+    )
+    changed.save()
+    env.use_env_file_only()  # as the next start does: only what's in the file
+    assert Settings.load() == (changed, False)
+    Settings().save()
+    assert not env.DOTENV_PATH.exists()
+    env.use_env_file_only()
+    assert Settings.load() == (Settings(), False)
 
 
 @pytest.fixture

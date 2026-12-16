@@ -159,7 +159,10 @@ def test_the_updater_only_accepts_ianas_list() -> None:
             updater.check(bad)
 
 
-@pytest.mark.parametrize("text", ["a@example.com", "mailto:a@example.com", "javascript:alert(1)", "data:text/html,hi"])
+@pytest.mark.parametrize("text", [
+    "a@example.com", "mailto:a@example.com", "MAILTO:a@example.com/x", "mailto:a@example.com?subject=hi",
+    "javascript:alert(1)", "data:text/html,hi",
+])
 def test_email_addresses_and_other_schemes_are_not_urls(text) -> None:
     assert detect(text) is None
 
@@ -183,11 +186,6 @@ def test_an_at_sign_is_kept_where_it_belongs(text, value) -> None:
 ])
 def test_a_login_without_a_scheme_is_a_url(text, value) -> None:
     assert detect(text).value == value
-
-
-@pytest.mark.parametrize("text", ["a@example.com", "MAILTO:a@example.com/x", "mailto:a@example.com?subject=hi"])
-def test_email_addresses_stay_rejected(text) -> None:
-    assert detect(text) is None
 
 
 @pytest.mark.parametrize(("text", "domain"), [
