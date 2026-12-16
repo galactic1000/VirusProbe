@@ -572,7 +572,7 @@ class VirusProbeGUI(ttk.Window):
         """Bring the key and rate line, filter counts, details and Upload button up to date."""
         rpm = self.settings.requests_per_minute
         limit = f"{rpm} requests/min" if rpm else "no rate limit"
-        key = "API key set" if self.settings.api_key else "No API key: open Settings"
+        key = "API key set" if self.settings.api_key else "No API key set"
         self.view.header_var.set(f"{key} · {limit}")
         self.view.set_has_key(bool(self.settings.api_key))
         self.view.set_counts(self.items.counts())
