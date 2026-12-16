@@ -19,7 +19,7 @@ lazy from common.targets import hash_type
 lazy from .app import VirusProbeGUI
 lazy from .popup import MenuItem, PopupMenu
 lazy from .state import Row, TableRows, sort_keys
-lazy from .style import READABLE, contrast, mix, readable
+lazy from .style import READABLE, contrast, link_button, mix, readable
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 _ALL = ""  # the filter that shows every row
@@ -259,6 +259,9 @@ class MainWindow:
         header = ttk.Label(bar, textvariable=self.header_var, cursor="hand2", style="Muted.TLabel")
         header.pack(side=tk.RIGHT, padx=self._px((10, 16)))
         header.bind("<Button-1>", lambda _e: self.root.on_settings())
+        # Full-strength text under the pointer shows that it can be clicked.
+        header.bind("<Enter>", lambda _e: header.configure(style="TLabel"))
+        header.bind("<Leave>", lambda _e: header.configure(style="Muted.TLabel"))
         # Packed last: it takes the space left and wraps there.
         self.status_label = ttk.Label(bar, textvariable=self.status_var, style="Muted.TLabel")
         self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -650,12 +653,9 @@ class MainWindow:
         links = ttk.Frame(identity)
         links.pack(anchor=tk.W, pady=self._px((8, 0)))
         if row.link is not None:
-            ttk.Button(
-                links, text="Open in VirusTotal ↗", command=self.root.on_open_link, bootstyle="primary-link", padding=0
-            ).pack(side=tk.LEFT, padx=self._px((0, 14)))
-        ttk.Button(
-            links, text=f"Copy {row.copy_what}", command=self.root.on_copy, bootstyle="primary-link", padding=0
-        ).pack(side=tk.LEFT)
+            open_link = link_button(links, "Open in VirusTotal ↗", self.root.on_open_link)
+            open_link.pack(side=tk.LEFT, padx=self._px((0, 14)))
+        link_button(links, f"Copy {row.copy_what}", self.root.on_copy).pack(side=tk.LEFT)
 
         for index, (caption, value) in enumerate(fields):
             cell = ttk.Frame(body)

@@ -1,4 +1,4 @@
-"""Light and dark themes, including following the system setting, and colour helpers."""
+"""Light and dark themes, including following the system setting, colour helpers and links."""
 
 import re
 lazy import ctypes  # Windows only, like winreg
@@ -6,7 +6,9 @@ lazy import subprocess
 lazy import sys
 lazy import tkinter as tk
 lazy import winreg
+lazy from collections.abc import Callable
 
+lazy import ttkbootstrap as ttk
 lazy from ttkbootstrap import Style
 
 lazy from common import THEME_DARK, THEME_LIGHT
@@ -61,6 +63,11 @@ def light_or_dark(theme_mode: str) -> str:
 def apply_theme(theme_mode: str) -> None:
     """Switch to the light or dark theme; on_theme_change hooks recolour the rest."""
     Style.get_instance().theme_mode = light_or_dark(theme_mode)
+
+
+def link_button(parent: tk.Misc, text: str, command: Callable[[], object]) -> ttk.Button:
+    """Blue link text that shows a hand on hover."""
+    return ttk.Button(parent, text=text, command=command, bootstyle="primary-link", padding=0, cursor="hand2")
 
 
 def apply_titlebar_theme(window: tk.Misc) -> None:

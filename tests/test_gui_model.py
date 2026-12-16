@@ -219,15 +219,17 @@ def test_key_field_shows_the_key_only_when_asked(tk_root) -> None:
     field.destroy()
 
 
-def test_settings_show_the_version(built) -> None:
+def test_settings_version_links_to_the_releases(built, mocker) -> None:
+    browser = mocker.patch("webbrowser.open")
     box = built(Settings())
-    labels, stack = [], [box._toplevel]
+    buttons, stack = {}, [box._toplevel]
     while stack:
         widget = stack.pop()
         stack.extend(widget.winfo_children())
-        if widget.winfo_class() == "TLabel":
-            labels.append(str(widget.cget("text")))
-    assert f"VirusProbe {TOOL_VERSION}" in labels
+        if widget.winfo_class() == "TButton":
+            buttons[str(widget.cget("text"))] = widget
+    buttons[f"VirusProbe {TOOL_VERSION} ↗"].invoke()
+    browser.assert_called_once_with("https://github.com/galactic1000/VirusProbe/releases/latest")
 
 
 def _screen(mocker, height: int) -> None:

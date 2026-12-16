@@ -19,7 +19,7 @@ from common import THEME_AUTO, THEME_DARK, THEME_LIGHT, UPLOAD_AUTO, UPLOAD_MANU
 lazy from common import API_KEY_RULE, TOOL_VERSION, default_workers, is_valid_api_key
 
 lazy from .model import Settings
-lazy from .style import mix, readable
+lazy from .style import link_button, mix, readable
 
 _UPLOAD_CHOICES = (
     (UPLOAD_NEVER, "Leave as not found"),
@@ -28,6 +28,7 @@ _UPLOAD_CHOICES = (
 )
 _SIGN_UP = "https://www.virustotal.com/gui/join-us"
 _API_KEY_PAGE = "https://www.virustotal.com/gui/my-apikey"
+_RELEASES = "https://github.com/galactic1000/VirusProbe/releases/latest"
 _THEMES = frozendict({THEME_AUTO: "System", THEME_LIGHT: "Light", THEME_DARK: "Dark"})  # System follows the OS
 _SCREEN_MARGIN = 120  # kept free for the taskbar or dock and the title bar, at 100% scaling
 
@@ -116,9 +117,7 @@ class SetupDialog(Dialog):
             cell.grid(row=index, column=1, sticky=tk.W, pady=px(3))
             ttk.Label(cell, text=text).pack(anchor=tk.W)
             if link:
-                ttk.Button(
-                    cell, text=link, command=partial(webbrowser.open, url), bootstyle="primary-link", padding=0
-                ).pack(anchor=tk.W)
+                link_button(cell, link, partial(webbrowser.open, url)).pack(anchor=tk.W)
         ttk.Label(
             self._guide,
             text="Not now? Skip, and it won't open by itself again: Scan brings it back, or add the key in Settings.",
@@ -314,7 +313,7 @@ class SettingsDialog(Dialog):
         px = partial(scale_size, master)
         buttons = self._buttons = ttk.Frame(master, padding=px((20, 8, 20, 16)))
         buttons.pack(fill=tk.X)
-        ttk.Label(buttons, text=f"VirusProbe {TOOL_VERSION}", style="Muted.TLabel").pack(side=tk.LEFT)
+        link_button(buttons, f"VirusProbe {TOOL_VERSION} ↗", partial(webbrowser.open, _RELEASES)).pack(side=tk.LEFT)
         ttk.Button(buttons, text="Save", command=self._on_save, bootstyle="primary").pack(side=tk.RIGHT)
         ttk.Button(buttons, text="Cancel", command=self._toplevel.destroy, bootstyle="neutral-outline").pack(
             side=tk.RIGHT, padx=px((0, 8))
