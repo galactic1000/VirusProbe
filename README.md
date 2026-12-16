@@ -77,7 +77,7 @@ looked up:
 
 ```text
 $ VirusProbe-CLI -t 1.1.1.1 275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f
-VirusProbe 1.3.3 · VirusTotal scanner
+VirusProbe 1.3.4 · VirusTotal scanner
 
 [1/2] IP      1.1.1.1
       Clean       1/92  Only 1 of 92 engines flags it as malicious; one listing alone is common for
