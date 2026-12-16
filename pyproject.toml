@@ -7,6 +7,19 @@ extend-exclude = [".venv", "build", "dist"]
 extend-select = [
     "UP",  # pyupgrade: flag syntax that Python 3.15 has a newer form for
     "E501",  # lines over line-length; not in ruff's default rules
+    # Whole rule families the code already follows, so new code keeps to them:
+    "I",  # import order
+    "A",  # shadowing builtins
+    "BLE",  # bare `except Exception`
+    "C4",  # comprehensions
+    "ERA",  # commented-out code
+    "FLY", "FURB", "PIE", "RUF",  # simpler forms
+    "G", "LOG",  # logging calls
+    "ISC",  # implicit string concatenation
+    "N",  # naming
+    "PGH",  # blanket `noqa` and `type: ignore`
+    "RET", "RSE",  # return and raise
+    "TID",  # tidy imports
 ]
 
 [tool.pytest.ini_options]

@@ -22,7 +22,7 @@ def is_cancelled(cancel_event: threading.Event | None) -> bool:
 
 def check_cancel(cancel_event: threading.Event | None) -> None:
     if is_cancelled(cancel_event):
-        raise ScanCancelledError()
+        raise ScanCancelledError
 
 
 async def sleep_with_cancel_async(seconds: float, cancel_event: threading.Event | None = None) -> None:

@@ -68,7 +68,7 @@ async def _until_cancelled[T](awaitable: Awaitable[T], cancel_event: threading.E
         while not task.done():
             await asyncio.wait({task}, timeout=CANCEL_CHECK_INTERVAL)
             if not task.done() and is_cancelled(cancel_event):
-                raise ScanCancelledError()
+                raise ScanCancelledError
         return task.result()
     finally:
         # Even if this task is cancelled: the upload mustn't outlive its file and connection.
