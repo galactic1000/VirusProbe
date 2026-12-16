@@ -1,13 +1,8 @@
-"""Refresh common/data/tlds.txt, IANA's list of top-level domains.
-
-    python scripts/update_tlds.py                # download the current list
-    python scripts/update_tlds.py --from FILE    # use a copy already downloaded
-"""
+"""Refresh common/data/tlds.txt with IANA's current list of top-level domains."""
 
 import re
 import sys
 from pathlib import Path
-lazy import argparse
 lazy import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,15 +28,9 @@ def check(text: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--from", dest="source", metavar="FILE", help="Read the list from a file instead of IANA")
-    args = parser.parse_args()
     try:
-        if args.source:
-            text = Path(args.source).read_text(encoding="ascii")
-        else:
-            with urllib.request.urlopen(IANA_URL, timeout=30) as response:
-                text = response.read().decode("ascii")
+        with urllib.request.urlopen(IANA_URL, timeout=30) as response:
+            text = response.read().decode("ascii")
         check(text)
     except (OSError, ValueError) as exc:  # URLError is an OSError; UnicodeDecodeError a ValueError
         sys.exit(f"Not updating {OUTPUT.name}: {exc}")
