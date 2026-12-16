@@ -348,8 +348,8 @@ class SettingsDialog(Dialog):
         if not isinstance(widget, tk.Misc) or not str(widget).startswith(f"{self._body}."):
             return
         canvas = self._scroller.master  # the content sits in a canvas that does the scrolling
-        view = canvas.winfo_height()
-        total = self._body.winfo_height()
+        view = int(canvas.cget("height"))  # the sizes _fit asked for, not what's drawn so far
+        total = self._body.winfo_reqheight()
         if total <= view:
             return
         top = widget.winfo_rooty() - self._body.winfo_rooty()
