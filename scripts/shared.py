@@ -4,16 +4,6 @@ import re
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.win32.versioninfo import (
-    FixedFileInfo,
-    StringFileInfo,
-    StringStruct,
-    StringTable,
-    VarFileInfo,
-    VarStruct,
-    VSVersionInfo,
-)
-
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = sys.platform == "win32"
 MACOS = sys.platform == "darwin"
@@ -30,6 +20,16 @@ def windows_details(description):
     """The details Windows shows in a file's Properties, and the name Task Manager shows."""
     if not WINDOWS:
         return None
+    # Only on Windows: it needs pefile, which PyInstaller installs only there.
+    from PyInstaller.utils.win32.versioninfo import (
+        FixedFileInfo,
+        StringFileInfo,
+        StringStruct,
+        StringTable,
+        VarFileInfo,
+        VarStruct,
+        VSVersionInfo,
+    )
 
     version_numbers = (*map(int, VERSION.split(".")), 0)
     texts = [
