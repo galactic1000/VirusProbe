@@ -1,3 +1,6 @@
+import importlib.util
+from pathlib import Path
+
 import pytest
 
 from common.models import ScanTarget, ScanTargetKind
@@ -135,9 +138,6 @@ def test_a_damaged_domain_list_is_refused(tmp_path) -> None:
 
 
 def test_the_updater_only_accepts_ianas_list() -> None:
-    import importlib.util
-    from pathlib import Path
-
     spec = importlib.util.spec_from_file_location(
         "update_tlds", Path(__file__).parents[1] / "scripts" / "update_tlds.py"
     )

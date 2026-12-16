@@ -1,31 +1,22 @@
 """The Settings dialog, the setup dialog shown when there's no API key, and questions with "Don't ask again"."""
 
+from typing import override
 lazy import tkinter as tk
 lazy import webbrowser
 lazy from collections.abc import Callable
 lazy from dataclasses import replace
 lazy from functools import partial
 lazy from tkinter import font as tkfont
-lazy from typing import Any, override
+lazy from typing import Any
 
-lazy import ttkbootstrap as ttk
-lazy from ttkbootstrap.dialogs.base import Dialog
-lazy from ttkbootstrap.dialogs.message import MessageDialog
+import ttkbootstrap as ttk
+from ttkbootstrap.dialogs.base import Dialog
+from ttkbootstrap.dialogs.message import MessageDialog
 lazy from ttkbootstrap.utils import scale_size
 lazy from ttkbootstrap.widgets.scrolled import ScrolledFrame
 
-lazy from common import (
-    API_KEY_RULE,
-    THEME_AUTO,
-    THEME_DARK,
-    THEME_LIGHT,
-    TOOL_VERSION,
-    UPLOAD_AUTO,
-    UPLOAD_MANUAL,
-    UPLOAD_NEVER,
-    default_workers,
-    is_valid_api_key,
-)
+from common import THEME_AUTO, THEME_DARK, THEME_LIGHT, UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
+lazy from common import API_KEY_RULE, TOOL_VERSION, default_workers, is_valid_api_key
 
 lazy from .model import Settings
 lazy from .style import mix, readable

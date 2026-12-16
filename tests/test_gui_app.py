@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import json
+import tkinter as tk
 from dataclasses import replace
 
 import pytest
@@ -614,8 +615,6 @@ def test_scan_stops_when_typed_text_is_not_recognised(app_stub, started) -> None
 @pytest.fixture
 def mac_window(tk_root, mocker):
     """A window that add_mac_menu and ttkbootstrap's menu helpers treat as a Mac one."""
-    import tkinter as tk
-
     mocker.patch("gui.app.windowing_system", return_value="aqua")
     mocker.patch("ttkbootstrap.menu.windowing_system", return_value="aqua")
     window = tk.Toplevel(tk_root)
@@ -652,8 +651,6 @@ def test_mac_menu_opens_nothing_over_a_dialog(mac_window, mocker) -> None:
 
 
 def test_no_menu_bar_off_a_mac(tk_root, mocker) -> None:
-    import tkinter as tk
-
     mocker.patch("gui.app.windowing_system", return_value="win32")
     window = tk.Toplevel(tk_root)
     try:

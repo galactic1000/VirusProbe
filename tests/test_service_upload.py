@@ -5,10 +5,12 @@ import threading
 
 import pytest
 import vt
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 
 from common import service_upload
 from common.models import Stats
-from common.rate_limit import ScanCancelledError
+from common.rate_limit import AsyncRateLimiter, ScanCancelledError
 from tests.helpers import FakeVT
 
 
@@ -137,11 +139,6 @@ def test_poll_interval_follows_rate_limit(rpm, expected) -> None:
 
 async def test_a_slow_upload_outlasts_the_clients_own_timeout(file_factory) -> None:
     """Uploads get a timeout scaled to the file, not vt-py's fixed one for every request."""
-    from aiohttp import web
-    from aiohttp.test_utils import TestServer
-
-    from common.rate_limit import AsyncRateLimiter
-
     async def slow_upload(request: web.Request) -> web.Response:
         await request.read()
         await asyncio.sleep(1.5)

@@ -1,14 +1,15 @@
 """Recognising and normalising scan inputs (hashes, URLs, domains, IPs)."""
 
+import re
 lazy import ipaddress
 lazy import os
-lazy import re
 lazy from collections.abc import Iterable
 lazy from urllib.parse import urlsplit, urlunsplit
 
 lazy import idna
 
-lazy from .models import ScanTarget, ScanTargetKind
+from .models import ScanTargetKind
+lazy from .models import ScanTarget
 lazy from .tlds import TLDS
 
 _HEX = frozenset("0123456789abcdef")

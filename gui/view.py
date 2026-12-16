@@ -1,10 +1,10 @@
 """Widgets for the main window. Event handling lives in app.py."""
 
+from pathlib import Path
 lazy import math
 lazy import tkinter as tk
 lazy from collections import Counter
 lazy from collections.abc import Iterable
-lazy from pathlib import Path
 lazy from tkinter import font as tkfont
 
 from tkinterdnd2 import DND_FILES  # not lazy: loading it gives widgets drop_target_register
@@ -12,7 +12,8 @@ lazy import ttkbootstrap as ttk
 lazy from ttkbootstrap.utils import scale_size, windowing_system
 lazy from ttkbootstrap.widgets.scrolled import ScrolledFrame
 
-lazy from common import ResultStatus, ScanTargetKind, ThreatLevel, detail_label
+from common import ThreatLevel
+lazy from common import ResultStatus, ScanTargetKind, detail_label
 lazy from common.targets import hash_type
 
 lazy from .app import VirusProbeGUI

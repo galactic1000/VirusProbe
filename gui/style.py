@@ -1,7 +1,7 @@
 """Light and dark themes, including following the system setting, and colour helpers."""
 
+import re
 lazy import ctypes  # Windows only, like winreg
-lazy import re
 lazy import subprocess
 lazy import sys
 lazy import tkinter as tk

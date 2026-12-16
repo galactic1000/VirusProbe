@@ -1,10 +1,12 @@
 """Building ScanResults from VirusTotal objects. The verdict rule itself is in verdicts.py."""
 
+from datetime import UTC, datetime
 lazy from collections.abc import Mapping
-lazy from datetime import UTC, datetime, timedelta
+lazy from datetime import timedelta
 lazy from typing import Any
 
-lazy from .models import ResultStatus, ScanResult, ScanTargetKind, Stats, ThreatLevel
+from .models import ScanTargetKind
+lazy from .models import ResultStatus, ScanResult, Stats, ThreatLevel
 lazy from .verdicts import judge
 
 # Detail fields worth showing per lookup type: (VirusTotal attribute, our label).

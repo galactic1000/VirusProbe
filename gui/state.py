@@ -1,16 +1,17 @@
 """The list of items in the main window and what is known about each. No Tk in here."""
 
+import functools
+from dataclasses import dataclass
 lazy import bisect
-lazy import functools
 lazy import itertools
 lazy import os
 lazy from collections import Counter
 lazy from collections.abc import Iterable, Iterator, Sequence
-lazy from dataclasses import dataclass
 lazy from pathlib import Path
 lazy from urllib.parse import quote
 
-lazy from common import ResultStatus, ScanResult, ScanTarget, ScanTargetKind, ThreatLevel
+from common import ScanTargetKind, ThreatLevel
+lazy from common import ResultStatus, ScanResult, ScanTarget
 
 PENDING = "Pending"
 SCANNING = "Scanning…"

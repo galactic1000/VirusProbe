@@ -5,22 +5,14 @@
                   Network owner: Cloudflare, Inc. · Network: 1.1.1.0/24
 """
 
-lazy import re
+import re
 lazy import shutil
 lazy import textwrap
 
-lazy from colorama import Fore, Style
+from colorama import Fore, Style
 
-lazy from common import (
-    TOOL_NAME,
-    TOOL_VERSION,
-    ResultStatus,
-    ScanResult,
-    ScanTargetKind,
-    ThreatLevel,
-    build_summary,
-    detail_label,
-)
+from common import ThreatLevel
+lazy from common import TOOL_NAME, TOOL_VERSION, ResultStatus, ScanResult, ScanTargetKind, build_summary, detail_label
 lazy from common.targets import hash_type, normalize_hash
 
 _COLOR = frozendict({

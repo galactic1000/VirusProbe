@@ -1,6 +1,8 @@
+import tkinter as tk
+
 import pytest
 
-from common import env
+from common import TOOL_VERSION, env
 from common.cache import ScanCache
 from common.models import Stats
 from gui.dialogs import KeyField, SettingsDialog, SetupDialog, read_settings
@@ -206,8 +208,6 @@ def test_setup_remembers_skip(setup) -> None:
 
 
 def test_key_field_shows_the_key_only_when_asked(tk_root) -> None:
-    import tkinter as tk
-
     field = KeyField(tk_root, tk.StringVar(value="a" * 64))
     assert field.entry.cget("show") == "•"
     field._reveal.set(True)
@@ -220,8 +220,6 @@ def test_key_field_shows_the_key_only_when_asked(tk_root) -> None:
 
 
 def test_settings_show_the_version(built) -> None:
-    from common import TOOL_VERSION
-
     box = built(Settings())
     labels, stack = [], [box._toplevel]
     while stack:
@@ -233,8 +231,6 @@ def test_settings_show_the_version(built) -> None:
 
 
 def _screen(mocker, height: int) -> None:
-    import tkinter as tk
-
     mocker.patch.object(tk.Misc, "winfo_screenheight", return_value=height)
 
 

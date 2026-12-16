@@ -1,21 +1,23 @@
 """The VirusTotal scanner shared by the CLI and GUI."""
 
+from collections.abc import Callable
 lazy import asyncio
 lazy import contextlib
 lazy import hashlib
 lazy import sqlite3
 lazy import threading
-lazy from collections.abc import Awaitable, Callable, Iterable, Sequence
+lazy from collections.abc import Awaitable, Iterable, Sequence
 lazy from dataclasses import replace
 lazy from pathlib import Path
 lazy from typing import Any, Self, cast
 
 lazy import vt
 
+from .models import ScanResult, ScanTargetKind
 lazy from .api_errors import NOT_FOUND_ERROR_CODE, describe_error, is_batch_fatal_api_error
 lazy from .cache import CacheEntry, ScanCache
 lazy from .defaults import default_workers
-lazy from .models import ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, Stats
+lazy from .models import ScannerConfig, ScanTarget, Stats
 lazy from .rate_limit import AsyncRateLimiter, ScanCancelledError, check_cancel, is_cancelled
 lazy from .service_results import (
     cancelled_result,

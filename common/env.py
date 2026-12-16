@@ -1,8 +1,8 @@
+import string
+import sys
 lazy import codecs
 lazy import io
 lazy import os
-lazy import string
-lazy import sys
 lazy from pathlib import Path
 
 lazy import dotenv

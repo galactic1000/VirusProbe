@@ -10,7 +10,8 @@ lazy from collections.abc import Sequence
 lazy from datetime import datetime
 lazy from pathlib import Path
 
-lazy from .models import ScanResult, ThreatLevel
+from .models import ThreatLevel
+lazy from .models import ScanResult
 
 _RULE_WIDTH = 72  # the ==== and ---- lines in a text report
 

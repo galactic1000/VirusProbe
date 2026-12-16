@@ -1,8 +1,8 @@
 """Settings both spec files use."""
 
-lazy import re
-lazy import sys
-lazy from pathlib import Path
+import re
+import sys
+from pathlib import Path
 
 lazy from PyInstaller.utils.win32.versioninfo import (  # Windows only: it needs pefile
     FixedFileInfo,

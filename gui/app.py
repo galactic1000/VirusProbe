@@ -14,11 +14,12 @@ lazy from dataclasses import replace
 lazy from datetime import datetime
 lazy from pathlib import Path
 
-lazy import ttkbootstrap as ttk
+import ttkbootstrap as ttk
 lazy from tkinterdnd2 import TkinterDnD
 lazy from ttkbootstrap.dialogs import Messagebox, Querybox  # Querybox: the OS file dialogs; themed ones on Linux
 lazy from ttkbootstrap.utils import scale_size, windowing_system
 
+from common import ThreatLevel
 lazy from common import (
     CACHE_DB,
     TOOL_VERSION,
@@ -28,7 +29,6 @@ lazy from common import (
     ScanResult,
     ScanTarget,
     ScanTargetKind,
-    ThreatLevel,
     describe_error,
     detect,
     format_for_path,

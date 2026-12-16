@@ -3,8 +3,8 @@
 A magnifying glass on a blue rounded square: icon.ico for Windows, icon.png for macOS and Linux.
 """
 
+from pathlib import Path
 lazy import math
-lazy from pathlib import Path
 
 lazy from PIL import Image, ImageDraw
 

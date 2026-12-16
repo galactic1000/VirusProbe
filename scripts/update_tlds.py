@@ -4,11 +4,11 @@
     python scripts/update_tlds.py --from FILE    # use a copy already downloaded
 """
 
+import re
+import sys
+from pathlib import Path
 lazy import argparse
-lazy import re
-lazy import sys
 lazy import urllib.request
-lazy from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

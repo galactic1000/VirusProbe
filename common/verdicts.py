@@ -5,11 +5,12 @@ URL, domain or IP needs two flags to be Suspicious where a file needs one. Malic
 of the engines that answered (at least 5). Community reputation is left out: it swings with votes.
 """
 
+from dataclasses import dataclass
+from typing import NamedTuple
 lazy import math
-lazy from dataclasses import dataclass
-lazy from typing import NamedTuple
 
-lazy from .models import ScanTargetKind, Stats, ThreatLevel
+from .models import ScanTargetKind
+lazy from .models import Stats, ThreatLevel
 
 SUSPICIOUS_FLAGS_NEEDED = 3
 

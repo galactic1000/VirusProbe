@@ -1,15 +1,17 @@
 """GUI settings (stored in .env) and the scanner they configure."""
 
-lazy from dataclasses import dataclass
+from dataclasses import dataclass
 lazy from pathlib import Path
 
-lazy from common import (
+from common import (
     DEFAULT_REQUESTS_PER_MINUTE,
     DEFAULT_SCAN_WORKERS,
     DEFAULT_UPLOAD_TIMEOUT_MINUTES,
     THEME_AUTO,
-    UPLOAD_AUTO,
     UPLOAD_NEVER,
+)
+lazy from common import (
+    UPLOAD_AUTO,
     ScannerConfig,
     ScannerService,
     default_workers,

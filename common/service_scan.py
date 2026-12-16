@@ -1,7 +1,7 @@
+from contextlib import asynccontextmanager
 lazy import asyncio
 lazy import threading
 lazy from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
-lazy from contextlib import asynccontextmanager
 lazy from pathlib import Path
 
 lazy from .rate_limit import check_cancel

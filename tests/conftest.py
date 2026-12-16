@@ -1,5 +1,6 @@
 import os
 import queue
+import tkinter as tk
 from threading import Event
 from unittest import mock
 
@@ -115,8 +116,6 @@ def app_stub(mocker):
 @pytest.fixture(scope="session")
 def tk_root():
     """One Tk for the whole run, as in the app: on Windows a second one sometimes fails to start."""
-    import tkinter as tk
-
     try:
         root = tk.Tk()
     except tk.TclError as exc:

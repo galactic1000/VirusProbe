@@ -1,9 +1,10 @@
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import NamedTuple
 lazy from collections.abc import Callable
-lazy from dataclasses import dataclass, field
-lazy from enum import StrEnum
-lazy from typing import Any, NamedTuple
+lazy from typing import Any
 
-lazy from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_MINUTES
+from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_MINUTES
 
 
 class ScanTargetKind(StrEnum):

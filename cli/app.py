@@ -11,9 +11,11 @@ lazy from collections.abc import Callable
 lazy from datetime import datetime
 lazy from pathlib import Path
 
+from colorama import init
 lazy import vt
-lazy from colorama import Fore, init
+lazy from colorama import Fore
 
+from common import ThreatLevel
 lazy from common import (
     API_KEY_RULE,
     CACHE_DB,
@@ -28,7 +30,6 @@ lazy from common import (
     ScanResult,
     ScanTarget,
     ScanTargetKind,
-    ThreatLevel,
     default_workers,
     describe_error,
     detect,
