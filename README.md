@@ -64,16 +64,15 @@ VirusProbe-CLI -s 275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd
 - MD5, SHA-1 and SHA-256 hashes.
 - URLs, domains, and IPv4 and IPv6 addresses.
 
+A file or item given twice is only looked up once.
+
 Text you paste or list can be mixed: the type of each item is worked out for you, and defanged
 forms such as `hxxp://evil[.]com` are fine. A few things are skipped with a hint instead of being
 looked up:
 
 - A file name given as an item, like `invoice.pdf`: `.pdf` isn't a real top-level domain, so it
-  isn't checked as one. Scan the file with `-f`. (`archive.zip` *is* checked as a domain, because
-  `.zip` is a real top-level domain.)
+  isn't checked as one. Scan the file with `-f`.
 - An email address: VirusTotal can't check those, so you're pointed to its domain.
-
-A file or item given twice is only looked up once.
 
 ## Command line
 
@@ -159,8 +158,7 @@ drop files and folders onto the window. Press `Scan` to check everything that's 
 runs, the same button cancels, and anything unfinished stays in the list for next time.
 
 - The buttons above the table filter by verdict and show how many of each there are. Click a
-  column heading to sort, again to reverse, and a third time to go back to the order items were
-  added.
+  column heading to sort, and click again to reverse.
 - Select a row to see its details underneath, with a link to its VirusTotal page. Double-click a
   row to open that page.
 - Right-click a row (or press the Menu key) to open it, copy it, upload it, or remove it.
@@ -228,8 +226,8 @@ Both tools keep two things next to the program (or in the project folder when ru
 - `.cache/vt_cache.db`: past results, so a rescan doesn't use your quota. Results are kept for
   7 days; "not found" only for 1 day, in case someone uploads the item meanwhile.
 
-Settings in `.env`. The command-line tool also takes them from environment variables, which win
-over the file; the desktop app uses only `.env`:
+Settings go in `.env`. The command-line tool also reads environment variables: its options win over
+them, and they win over `.env`. The desktop app reads only `.env`.
 
 | Name | Meaning |
 |---|---|
@@ -241,8 +239,6 @@ over the file; the desktop app uses only `.env`:
 | `VT_GUI_THEME_MODE` | Desktop app: `auto`, `light` or `dark` |
 | `VT_GUI_CONFIRM_CLEAR` | Desktop app: `0` to clear the list without asking |
 | `VT_GUI_SETUP_DONE` | Desktop app: `1` once the setup was saved or skipped |
-
-Options given on the command line win over `.env`.
 
 ## Development
 
@@ -264,3 +260,7 @@ pyinstaller scripts/VirusProbe-GUI.spec
 ```
 
 The programs land in `dist/`.
+
+## License
+
+MIT; see [LICENSE](LICENSE).
