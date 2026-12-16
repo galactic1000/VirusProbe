@@ -396,7 +396,8 @@ class VirusProbeGUI(ttk.Window):
             self._start(SUBMITTING, rows)
 
     def _start(self, kind: str, rows: list[Row]) -> None:
-        if not self.settings.api_key and not self.on_setup():
+        if not self.settings.api_key and not self.on_setup(key_page=True):
+            self._set_status("Add an API key to scan." if kind == SCANNING else "Add an API key to upload.")
             return
         self.busy = kind
         self.cancel_event.clear()
@@ -529,9 +530,9 @@ class VirusProbeGUI(ttk.Window):
         if dialog.result is not None:
             self._apply_settings(dialog.result)
 
-    def on_setup(self, note: str = "") -> bool:
+    def on_setup(self, note: str = "", *, key_page: bool = False) -> bool:
         """Where to get a key, then a place to paste it. True once a key is set."""
-        dialog = SetupDialog(self, note)
+        dialog = SetupDialog(self, note, key_page=key_page)
         dialog.show()
         if dialog.result:
             self._apply_settings(replace(self.settings, api_key=dialog.result, setup_done=True))

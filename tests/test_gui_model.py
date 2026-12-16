@@ -188,6 +188,17 @@ def test_setup_starts_on_the_guide_and_moves_to_the_key(setup) -> None:
     assert setup._page == "guide"
 
 
+def test_setup_from_scan_starts_on_the_key(tk_root) -> None:
+    box = SetupDialog(tk_root, key_page=True)
+    box.build()
+    try:
+        assert box._page == "key"
+        box._on_back()  # the sign-up links are one click away
+        assert box._page == "guide"
+    finally:
+        box._toplevel.destroy()
+
+
 @pytest.mark.parametrize(("typed", "message"), [("", "Paste your API key first."), ("nope", "doesn't look right")])
 def test_setup_wants_a_real_key(setup, typed, message) -> None:
     setup._on_next()

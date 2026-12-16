@@ -136,8 +136,10 @@ def test_scan_without_key_opens_setup(app_stub, mocker) -> None:
     setup.return_value.skipped = False
     _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_scan()
+    assert setup.call_args.kwargs["key_page"] is True  # the welcome page was seen at startup
     setup.return_value.show.assert_called_once()
     assert app_stub.busy is None
+    app_stub.view.status_var.set.assert_called_with("Add an API key to scan.")
 
 
 def test_a_key_from_setup_is_saved_and_the_scan_starts(app_stub, mocker, started) -> None:

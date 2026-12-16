@@ -73,16 +73,16 @@ class ConfirmDialog(MessageDialog):
 
 
 class SetupDialog(Dialog):
-    """Where to get a free API key, then a page to paste it. After show(), `result` is the key, or None;
-    `skipped` is set when Skip was pressed."""
+    """Where to get a free API key, then a page to paste it; `key_page` starts on the second page.
+    After show(), `result` is the key, or None; `skipped` is set when Skip was pressed."""
 
-    def __init__(self, parent: tk.Misc, note: str = "") -> None:
+    def __init__(self, parent: tk.Misc, note: str = "", *, key_page: bool = False) -> None:
         super().__init__(parent, "Set up VirusProbe")
         self.skipped = False
         self._note = note
         self._key = tk.StringVar()
         self._error = tk.StringVar()
-        self._page = "guide"
+        self._page = "key" if key_page else "guide"
 
     @override
     def create_body(self, master: tk.Misc) -> None:
@@ -142,7 +142,10 @@ class SetupDialog(Dialog):
             style="Muted.TLabel",
             wraplength=wrap,
         ).pack(side=tk.BOTTOM, anchor=tk.W, pady=px((10, 0)))
-        self._guide.tkraise()
+        if self._page == "key":
+            self._key_page.tkraise()
+        else:
+            self._guide.tkraise()
 
     @override
     def create_buttonbox(self, master: tk.Misc) -> None:
