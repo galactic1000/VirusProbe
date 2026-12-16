@@ -442,7 +442,7 @@ def test_report_format_follows_extension(app_stub, mocker, tmp_path, chosen, wri
     [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.items.apply(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 1, 0)))
     mocker.patch.object(app_module.Querybox, "get_save_filename", return_value=str(tmp_path / chosen))
-    mocker.patch.object(app_module.Messagebox, "yesno", return_value="Not now")
+    _ask_to_open(mocker, "Not now")
     app_stub.on_report()
     text = (tmp_path / written).read_text(encoding="utf-8-sig")  # the CSV starts with a byte-order mark for Excel
     if written.endswith(".json"):
@@ -450,6 +450,46 @@ def test_report_format_follows_extension(app_stub, mocker, tmp_path, chosen, wri
     else:
         assert text.startswith("item,type")
     assert app_stub._report_dir == str(tmp_path)
+
+
+def _ask_to_open(mocker, answer: str | None, dont_ask: bool = False):
+    ask = mocker.patch.object(app_module, "ConfirmDialog")
+    ask.return_value.result = answer
+    ask.return_value.dont_ask.get.return_value = dont_ask
+    return ask
+
+
+def _save_a_report(app_stub, mocker, tmp_path) -> None:
+    if not app_stub.items.results():
+        [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+        app_stub.items.apply(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 1, 0)))
+    mocker.patch.object(app_module.Querybox, "get_save_filename", return_value=str(tmp_path / "report.json"))
+    app_stub.on_report()
+
+
+@pytest.mark.parametrize("answer,opened", [("Open", True), (None, False)])  # None: closed with X
+def test_report_asks_whether_to_open_it(app_stub, mocker, tmp_path, answer, opened) -> None:
+    ask = _ask_to_open(mocker, answer)
+    open_path = mocker.patch.object(app_module, "open_path")
+    save = mocker.patch.object(Settings, "save")
+    _save_a_report(app_stub, mocker, tmp_path)
+    assert "Open it now?" in ask.call_args.args[0]
+    assert open_path.called is opened
+    save.assert_not_called()
+    assert app_stub.settings.open_report is None
+
+
+@pytest.mark.parametrize("answer,opened", [("Open", True), ("Not now", False)])
+def test_report_answer_remembered(app_stub, mocker, tmp_path, answer, opened) -> None:
+    ask = _ask_to_open(mocker, answer, dont_ask=True)
+    open_path = mocker.patch.object(app_module, "open_path")
+    save = mocker.patch.object(Settings, "save")
+    _save_a_report(app_stub, mocker, tmp_path)
+    assert app_stub.settings.open_report is opened
+    save.assert_called_once()
+    _save_a_report(app_stub, mocker, tmp_path)  # the next save doesn't ask
+    ask.assert_called_once()
+    assert open_path.call_count == (2 if opened else 0)
 
 
 def test_settings_saved_and_theme_applied(app_stub, mocker) -> None:

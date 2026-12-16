@@ -17,6 +17,7 @@ def saved(mocker):
     stubs["get_upload_mode"] = mocker.patch("gui.model.get_upload_mode", return_value="never")
     stubs["get_theme_mode"] = mocker.patch("gui.model.get_theme_mode", return_value="auto")
     stubs["get_confirm_clear"] = mocker.patch("gui.model.get_confirm_clear", return_value=True)
+    stubs["get_open_report"] = mocker.patch("gui.model.get_open_report", return_value=None)
     stubs["get_setup_done"] = mocker.patch("gui.model.get_setup_done", return_value=False)
     return stubs
 
@@ -35,7 +36,7 @@ def test_load_ignores_malformed_key(saved) -> None:
 def test_save_leaves_out_a_default_worker_count(mocker, rpm, workers, saved_workers) -> None:
     for name in ["save_api_key_to_env", "remove_api_key_from_env", "save_requests_per_minute_to_env",
                  "save_upload_timeout_minutes_to_env", "save_upload_mode_to_env", "save_theme_mode_to_env",
-                 "save_confirm_clear_to_env", "save_setup_done_to_env"]:
+                 "save_confirm_clear_to_env", "save_open_report_to_env", "save_setup_done_to_env"]:
         mocker.patch(f"gui.model.{name}")
     save_workers = mocker.patch("gui.model.save_workers_to_env")
     Settings(requests_per_minute=rpm, workers=workers).save()
@@ -124,19 +125,21 @@ def test_clear_cache(tmp_path) -> None:
 # -- the Settings dialog's validation --------------------------------------------
 
 
-def _read(**overrides) -> Settings:
+def _read(current: Settings | None = None, **overrides) -> Settings:
     fields = {
         "api_key": "", "requests_per_minute": "4", "workers": "4", "upload_timeout_minutes": "20",
-        "upload_mode": "never", "theme_label": "System", "confirm_clear": True,
+        "upload_mode": "never", "theme_label": "System",
     }
-    return read_settings(Settings(), **{**fields, **overrides})
+    return read_settings(current or Settings(), **{**fields, **overrides})
 
 
 def test_read_settings() -> None:
     settings = _read(api_key=f" {'A' * 64} ", requests_per_minute="0", upload_mode="auto", theme_label="Dark")
     assert settings == Settings(api_key="A" * 64, requests_per_minute=0, upload_mode="auto", theme_mode="dark")
     assert _read().api_key is None
-    assert _read(confirm_clear=False).confirm_clear is False
+    # Settings doesn't show the remembered answers, so saving it keeps them.
+    kept = _read(Settings(confirm_clear=False, open_report=True))
+    assert kept.confirm_clear is False and kept.open_report is True
 
 
 @pytest.mark.parametrize("overrides,message", [
@@ -158,7 +161,7 @@ def test_a_greyed_out_wait_doesnt_block_saving() -> None:
 def test_settings_survive_a_restart_and_defaults_write_nothing() -> None:
     changed = Settings(
         api_key="a" * 64, requests_per_minute=0, workers=8, upload_timeout_minutes=5, upload_mode="auto",
-        theme_mode="dark", confirm_clear=False, setup_done=True,
+        theme_mode="dark", confirm_clear=False, open_report=False, setup_done=True,
     )
     changed.save()
     env.use_env_file_only()  # as the next start does: only what's in the file

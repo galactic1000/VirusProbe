@@ -503,13 +503,22 @@ class VirusProbeGUI(ttk.Window):
             return
         self._report_dir = str(Path(path).parent)
         self._set_status(f"Saved {Path(path).name}")
-        answer = Messagebox.yesno(
-            f"Saved {Path(path).name}. Open it now?",
-            title="Report saved",
-            parent=self,
-            buttons=["Not now:neutral-outline", "Open:primary"],
-        )
-        if answer == "Open":
+        open_it = self.settings.open_report
+        if open_it is None:
+            dialog = ConfirmDialog(
+                f"Saved {Path(path).name}. Open it now?",
+                title="Report saved",
+                parent=self,
+                buttons=["Not now:neutral-outline", "Open:primary"],
+                checkbox="Remember my choice",
+            )
+            dialog.show()
+            if dialog.result is None:  # closed without answering
+                return
+            open_it = dialog.result == "Open"
+            if dialog.dont_ask.get():
+                self._apply_settings(replace(self.settings, open_report=open_it))
+        if open_it:
             open_path(path)
 
     def on_settings(self) -> None:

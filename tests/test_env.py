@@ -5,6 +5,7 @@ import pytest
 from common.env import (
     API_KEY_ENV_VAR,
     CONFIRM_CLEAR_ENV_VAR,
+    OPEN_REPORT_ENV_VAR,
     RPM_ENV_VAR,
     SETUP_DONE_ENV_VAR,
     THEME_MODE_ENV_VAR,
@@ -13,6 +14,7 @@ from common.env import (
     WORKERS_ENV_VAR,
     get_api_key,
     get_confirm_clear,
+    get_open_report,
     get_requests_per_minute,
     get_setup_done,
     get_theme_mode,
@@ -23,6 +25,7 @@ from common.env import (
     remove_api_key_from_env,
     save_api_key_to_env,
     save_confirm_clear_to_env,
+    save_open_report_to_env,
     save_requests_per_minute_to_env,
     save_setup_done_to_env,
     save_theme_mode_to_env,
@@ -155,33 +158,38 @@ def test_saving_no_worker_count_removes_it(env_file) -> None:
 # -- yes/no settings -------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("value", "confirm", "done"), [
-    ("", True, False),
-    ("0", False, False),
-    ("1", True, True),
-    ("false", False, False),
-    ("Yes", True, True),
-    ("maybe", True, False),
+@pytest.mark.parametrize(("value", "confirm", "done", "open_report"), [
+    ("", True, False, None),  # unset: the default, and for the report, ask
+    ("0", False, False, False),
+    ("1", True, True, True),
+    ("false", False, False, False),
+    ("Yes", True, True, True),
+    ("maybe", True, False, None),
 ])
-def test_flags_read(monkeypatch, value, confirm, done) -> None:
-    monkeypatch.setenv(CONFIRM_CLEAR_ENV_VAR, value)
-    monkeypatch.setenv(SETUP_DONE_ENV_VAR, value)
+def test_flags_read(monkeypatch, value, confirm, done, open_report) -> None:
+    for var in (CONFIRM_CLEAR_ENV_VAR, SETUP_DONE_ENV_VAR, OPEN_REPORT_ENV_VAR):
+        monkeypatch.setenv(var, value)
     assert get_confirm_clear() is confirm
     assert get_setup_done() is done
+    assert get_open_report() is open_report
 
 
 def test_flags_are_written_only_away_from_the_default(monkeypatch, env_file) -> None:
     env_file.write_text("VT_OTHER=value\n", encoding="utf-8")
     monkeypatch.delenv(CONFIRM_CLEAR_ENV_VAR, raising=False)
     monkeypatch.delenv(SETUP_DONE_ENV_VAR, raising=False)
+    monkeypatch.delenv(OPEN_REPORT_ENV_VAR, raising=False)
     save_confirm_clear_to_env(False)
     save_setup_done_to_env(True)
+    save_open_report_to_env(False)
     text = env_file.read_text(encoding="utf-8")
     assert f"{CONFIRM_CLEAR_ENV_VAR}=0" in text and f"{SETUP_DONE_ENV_VAR}=1" in text
+    assert f"{OPEN_REPORT_ENV_VAR}=0" in text
     save_confirm_clear_to_env(True)
     save_setup_done_to_env(False)
+    save_open_report_to_env(None)
     assert env_file.read_text(encoding="utf-8") == "VT_OTHER=value\n"
-    assert get_confirm_clear() and not get_setup_done()
+    assert get_confirm_clear() and not get_setup_done() and get_open_report() is None
 
 
 def test_the_app_uses_only_what_env_file_says(monkeypatch, env_file) -> None:

@@ -32,6 +32,7 @@ THEME_DARK = "dark"
 THEME_LIGHT = "light"
 
 CONFIRM_CLEAR_ENV_VAR = "VT_GUI_CONFIRM_CLEAR"
+OPEN_REPORT_ENV_VAR = "VT_GUI_OPEN_REPORT"
 SETUP_DONE_ENV_VAR = "VT_GUI_SETUP_DONE"
 
 
@@ -83,13 +84,18 @@ def _get_enum_env(var: str, valid: tuple[str, ...], default: str) -> str:
     return raw if raw in valid else default
 
 
-def _get_flag_env(var: str, default: bool) -> bool:
+def _read_flag(var: str) -> bool | None:
     raw = os.environ.get(var, "").strip().lower()
     if raw in ("1", "true", "yes", "on"):
         return True
     if raw in ("0", "false", "no", "off"):
         return False
-    return default
+    return None
+
+
+def _get_flag_env(var: str, default: bool) -> bool:
+    flag = _read_flag(var)
+    return default if flag is None else flag
 
 
 def _save_unless_default(var: str, value: str, default: str) -> None:
@@ -173,6 +179,18 @@ def get_confirm_clear() -> bool:
 
 def save_confirm_clear_to_env(confirm: bool) -> None:
     _save_flag_env(CONFIRM_CLEAR_ENV_VAR, confirm, default=True)
+
+
+def get_open_report() -> bool | None:
+    """Whether to open a saved report without asking; None (no setting) asks."""
+    return _read_flag(OPEN_REPORT_ENV_VAR)
+
+
+def save_open_report_to_env(open_report: bool | None) -> None:
+    if open_report is None:
+        _remove_env(OPEN_REPORT_ENV_VAR)
+    else:
+        _save_env(OPEN_REPORT_ENV_VAR, "1" if open_report else "0")
 
 
 def get_setup_done() -> bool:

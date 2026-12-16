@@ -237,7 +237,11 @@ them, and they win over `.env`. The desktop app reads only `.env`.
 | `VT_GUI_UPLOAD_MODE` | Desktop app: `never`, `manual` or `auto` |
 | `VT_GUI_THEME_MODE` | Desktop app: `auto`, `light` or `dark` |
 | `VT_GUI_CONFIRM_CLEAR` | Desktop app: `0` to clear the list without asking |
+| `VT_GUI_OPEN_REPORT` | Desktop app: `1` to open a saved report without asking, `0` to never open it |
 | `VT_GUI_SETUP_DONE` | Desktop app: `1` once the setup was saved or skipped |
+
+"Don't ask again" (Clear list) and "Remember my choice" (Report saved) write `VT_GUI_CONFIRM_CLEAR`
+and `VT_GUI_OPEN_REPORT`; delete the line to be asked again.
 
 ## Development
 

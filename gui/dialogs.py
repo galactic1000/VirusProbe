@@ -57,16 +57,17 @@ class KeyField(ttk.Frame):
 
 
 class ConfirmDialog(MessageDialog):
-    """A question with a "Don't ask again" box. After show(), `result` is the button pressed; `dont_ask` is the box."""
+    """A question with a box to remember the answer. After show(), `result` is the button; `dont_ask` the box."""
 
-    def __init__(self, message: str, **kwargs: Any) -> None:
+    def __init__(self, message: str, *, checkbox: str = "Don't ask again", **kwargs: Any) -> None:
         super().__init__(message, **kwargs)
+        self._checkbox = checkbox
         self.dont_ask = tk.BooleanVar(value=False)
 
     @override
     def create_body(self, master: tk.Misc) -> None:
         super().create_body(master)
-        ttk.Checkbutton(master, text="Don't ask again", variable=self.dont_ask).pack(
+        ttk.Checkbutton(master, text=self._checkbox, variable=self.dont_ask).pack(
             anchor=tk.W, padx=scale_size(master, 20), pady=scale_size(master, (0, 12))
         )
 
@@ -218,7 +219,6 @@ class SettingsDialog(Dialog):
         self._timeout = tk.StringVar(value=str(settings.upload_timeout_minutes))
         self._upload_mode = tk.StringVar(value=settings.upload_mode)
         self._theme = tk.StringVar(value=_THEMES.get(settings.theme_mode, _THEMES[THEME_AUTO]))
-        self._confirm_clear = tk.BooleanVar(value=settings.confirm_clear)
         self._error = tk.StringVar()
         self._cache_status = tk.StringVar(value="results kept up to a week")
 
@@ -287,7 +287,6 @@ class SettingsDialog(Dialog):
             "Theme",
             ttk.Combobox(body, textvariable=self._theme, values=list(_THEMES.values()), state="readonly", width=14),
         )
-        field("Clear list", ttk.Checkbutton(body, text="Ask before clearing", variable=self._confirm_clear))
 
         cache_row = ttk.Frame(body)
         # The theme's yellow is faint on white, so light themes get a darker one.
@@ -403,7 +402,6 @@ class SettingsDialog(Dialog):
                 upload_timeout_minutes=self._timeout.get(),
                 upload_mode=self._upload_mode.get(),
                 theme_label=self._theme.get(),
-                confirm_clear=self._confirm_clear.get(),
             )
         except ValueError as exc:
             self._error.set(str(exc))
@@ -430,7 +428,6 @@ def read_settings(
     upload_timeout_minutes: str,
     upload_mode: str,
     theme_label: str,
-    confirm_clear: bool = True,
 ) -> Settings:
     """Validate what was typed into the dialog. Raises ValueError with a message to show."""
     key = check_api_key(api_key)
@@ -459,5 +456,4 @@ def read_settings(
         upload_timeout_minutes=timeout,
         upload_mode=upload_mode,
         theme_mode=theme,
-        confirm_clear=confirm_clear,
     )
