@@ -25,7 +25,9 @@ def check(text: str) -> None:
     lines = text.splitlines()
     if not lines or not lines[0].startswith("# Version"):
         raise ValueError("doesn't start with IANA's '# Version' line")
-    if bad := [line for line in lines[1:] if line.strip() and not _NAME.prefixmatch(line.strip())]:
+    names = [line.strip() for line in lines[1:] if line.strip()]
+    bad = [name for name in names if not _NAME.prefixmatch(name)]
+    if bad:
         raise ValueError(f"unexpected entries: {bad[:5]}")
     parse_tlds(text)
 

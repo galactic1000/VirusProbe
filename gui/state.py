@@ -177,7 +177,10 @@ class ItemList:
         return Counter(row.result.threat_level for row in self._rows.values() if row.result is not None)
 
     def submittable(self, iids: Iterable[str] | None = None) -> list[Row]:
-        rows = self._rows.values() if iids is None else (self._rows[iid] for iid in iids if iid in self._rows)
+        if iids is None:
+            rows = list(self._rows.values())
+        else:
+            rows = [self._rows[iid] for iid in iids if iid in self._rows]
         return [row for row in rows if row.can_submit]
 
 

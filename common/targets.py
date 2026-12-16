@@ -192,4 +192,8 @@ _COMMENT_RE = re.compile(r"(?:^|\s)#.*")
 
 def indicator_lines(text: str) -> list[str]:
     """Split a pasted block or list file into entries, skipping blank lines and # comments."""
-    return [s for line in text.splitlines() if (s := _COMMENT_RE.sub("", line, count=1).strip())]
+    entries = []
+    for line in text.splitlines():
+        if entry := _COMMENT_RE.sub("", line, count=1).strip():
+            entries.append(entry)
+    return entries

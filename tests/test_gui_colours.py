@@ -2,7 +2,10 @@ import pytest
 
 from gui.style import contrast, readable
 
-WHITE, BLACK, TEXT_ON_WHITE, TEXT_ON_DARK = "#ffffff", "#000000", "#212529", "#ffffff"
+WHITE = "#ffffff"
+BLACK = "#000000"
+TEXT_ON_WHITE = "#212529"
+TEXT_ON_DARK = "#ffffff"
 
 
 def test_contrast_runs_from_1_to_21() -> None:

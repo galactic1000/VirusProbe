@@ -295,7 +295,8 @@ class MainWindow:
     def _show_selection(self) -> None:
         """Redraw the rows that were selected or unselected since last time."""
         selected = set(self.tree.selection())
-        changed, self._selected = selected ^ self._selected, selected
+        changed = selected ^ self._selected
+        self._selected = selected
         for iid in changed:
             if self.tree.exists(iid):
                 self.tree.item(iid, tags=self._tags(iid))
@@ -443,10 +444,11 @@ class MainWindow:
         for option, colour in chosen.items():
             _replace_states(style, all_style, option, "selected", ("selected", "!disabled", colour))
         # Hover: a faint wash of the filter's colour, short of All's chosen fill.
-        washes = {**{value: (colour, 0.16 if dark else 0.1) for value, colour in outlines.items()},
-                  _ALL: (colors.fg, 0.07 if dark else 0.05)}
+        washes = {value: (colour, 0.16 if dark else 0.1) for value, colour in outlines.items()}
+        washes[_ALL] = (colors.fg, 0.07 if dark else 0.05)
         for value, (colour, strength) in washes.items():
-            chip_style, wash = self._chips[value][0].cget("style"), mix(colors.bg, colour, strength)
+            chip_style = self._chips[value][0].cget("style")
+            wash = mix(colors.bg, colour, strength)
             for option in ("background", "lightcolor", "darkcolor"):
                 _replace_states(style, chip_style, option, "hover", ("hover", "!selected", "!disabled", wash))
         # The sash, a shade off the window so it can be seen.
@@ -509,7 +511,7 @@ class MainWindow:
     def _on_filter(self) -> None:
         value = self.filter_var.get()
         current = str(self._rows.level) if self._rows.level is not None else _ALL
-        if value == current != _ALL:  # the filter on already: a second click turns it off
+        if value == current and value != _ALL:  # the filter on already: a second click turns it off
             value = _ALL
             self.filter_var.set(value)
         self._rows.level = ThreatLevel(value) if value else None
@@ -562,8 +564,12 @@ class MainWindow:
         # Counted, not get_children(), and redrawn only on a change: this runs for every row added.
         if len(self._rows) > len(self._hidden):
             message = None
+        elif len(self._rows):
+            message = _EMPTY_FILTERED
+        elif self._has_key:
+            message = _EMPTY
         else:
-            message = _EMPTY_FILTERED if len(self._rows) else _EMPTY if self._has_key else _NO_KEY
+            message = _NO_KEY
         if message == self._empty_message:
             return
         self._empty_message = message
@@ -616,7 +622,8 @@ class MainWindow:
     def show_details(self, row: Row | None, selected: int, *, force: bool = False) -> None:
         """Show one row's details, or how many are selected; unchanged ones aren't rebuilt, keeping the scroll."""
         self._shown_details = (row, selected)
-        content = (row and (row.iid, row.status, row.result), selected)
+        shown = (row.iid, row.status, row.result) if row is not None else None
+        content = (shown, selected)
         if content == self._details_content and not force:
             return
         self._details_content = content

@@ -22,7 +22,8 @@ APPLE = frozendict({"margin": 100 / 1024, "corner": SMOOTH})  # Apple's icon gri
 def smooth_square(left: float, top: float, side: float) -> list[tuple[float, float]]:
     """Apple's icon shape: straight sides, and corners that ease in rather than start curving at once.
 
-    Each corner is a quarter superellipse reaching 1.528 radii along the sides, as cut in as a circle.
+    Each corner is a quarter superellipse that reaches 1.528 radii along the sides and cuts in
+    as far as a circular corner of the same radius would.
     """
     radius = 0.225 * side
     reach = 1.528 * radius
@@ -61,7 +62,9 @@ def draw(margin: float, corner: float | SMOOTH) -> Image.Image:
         pen.polygon(smooth_square(at(0), at(0), side), fill=BACKGROUND)
     else:
         pen.rounded_rectangle((at(0), at(0), at(1), at(1)), radius=corner * side, fill=BACKGROUND)
-    centre, handle_end, handle_width = at(0.413), at(0.822), 0.139 * side
+    centre = at(0.413)
+    handle_end = at(0.822)
+    handle_width = 0.139 * side
     pen.line((centre, centre, handle_end, handle_end), fill=GLASS, width=round(handle_width))
     disc(handle_end, handle_end, handle_width / 2, GLASS)
     disc(centre, centre, 0.304 * side, GLASS)

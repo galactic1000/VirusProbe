@@ -35,9 +35,11 @@ def mix(color: str, other: str, amount: float) -> str:
 def contrast(color: str, other: str) -> float:
     """WCAG contrast ratio of two #rrggbb colours, from 1 (none) to 21 (black on white)."""
 
+    def linear(x: float) -> float:
+        return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
+
     def luminance(c: str) -> float:
-        channels = (x / 255 for x in _rgb(c))
-        r, g, b = (x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in channels)
+        r, g, b = (linear(x / 255) for x in _rgb(c))
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
     light, dark = sorted((luminance(color), luminance(other)), reverse=True)
@@ -73,7 +75,8 @@ def link_button(parent: tk.Misc, text: str, command: Callable[[], object]) -> tt
 def apply_titlebar_theme(window: tk.Misc) -> None:
     """Windows draws title bars itself; tell it to match the app's theme."""
     style = Style.get_instance()
-    _set_window_attribute(window, _DWMWA_USE_IMMERSIVE_DARK_MODE, int(style is not None and style.theme.mode == "dark"))
+    dark = style is not None and style.theme.mode == "dark"
+    _set_window_attribute(window, _DWMWA_USE_IMMERSIVE_DARK_MODE, int(dark))
 
 
 def round_corners(window: tk.Misc) -> None:

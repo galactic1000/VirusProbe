@@ -310,12 +310,15 @@ async def test_unknown_file_is_uploaded_when_enabled(make_scanner, fake_vt, file
     [result] = await scan(make_scanner(upload_not_found=True), ScanTarget.from_file_path(str(path)))
     assert result.was_uploaded and result.stats == fake_vt.analysis_stats
     assert result.item == str(path) and result.file_hash == sha256(b"new")
-    assert [path for path, _ in fake_vt.uploads] == ["/files"]
+    assert [upload_path for upload_path, _ in fake_vt.uploads] == ["/files"]
 
 
 @pytest.mark.parametrize("kind", ["file", "url"])
 async def test_saved_not_found_is_uploaded_once_uploads_are_on(make_scanner, fake_vt, file_factory, kind) -> None:
-    item = ScanTarget.from_file_path(str(file_factory("new.exe", b"new"))) if kind == "file" else target("url", "https://new.example.com/")
+    if kind == "file":
+        item = ScanTarget.from_file_path(str(file_factory("new.exe", b"new")))
+    else:
+        item = target("url", "https://new.example.com/")
     [first] = await scan(make_scanner(), item)  # uploads off: "not found" is saved
     assert first.status is ResultStatus.NOT_FOUND
     [second] = await scan(make_scanner(upload_not_found=True), item)  # like re-running with --upload
@@ -500,7 +503,7 @@ async def test_cancel_does_not_wait_for_the_rate_limit(make_scanner, fake_vt) ->
     results = await scan(service, *(target("hash", c * 64) for c in "abc"), cancel_event=cancel)
     assert asyncio.get_running_loop().time() - first_sent[0] < 2
     assert len(fake_vt.requests) == 1  # nothing is sent after Cancel
-    assert sorted(r.status for r in results).count(ResultStatus.CANCELLED) == 2
+    assert [r.status for r in results].count(ResultStatus.CANCELLED) == 2
 
 
 async def test_a_file_that_changes_during_upload_is_not_given_the_new_verdict(

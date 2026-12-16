@@ -11,10 +11,13 @@ _ALTERNATIVE_ROOTS = frozenset({"onion", "bit"})
 
 def parse_tlds(text: str) -> frozenset[str]:
     """IANA's format: a "# Version ..." line, then one upper-case name per line."""
-    names = frozenset(line.strip().lower() for line in text.splitlines() if line.strip() and not line.startswith("#"))
+    names = set()
+    for line in text.splitlines():
+        if (name := line.strip().lower()) and not line.startswith("#"):
+            names.add(name)
     if len(names) < _MIN_ENTRIES or "com" not in names:
         raise ValueError(f"only {len(names)} top-level domains, expected over {_MIN_ENTRIES}")
-    return names
+    return frozenset(names)
 
 
 def load_tlds(source: Traversable | None = None) -> frozenset[str]:

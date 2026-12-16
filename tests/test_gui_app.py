@@ -630,7 +630,8 @@ def test_mac_menu_has_about_settings_and_quit(mac_window, mocker) -> None:
     app_module.add_mac_menu(mac_window, on_about=about, on_settings=settings, on_quit=quit_)
     menubar = mac_window.nametowidget(mac_window.cget("menu"))
     app_menu, window_menu = menubar.children["apple"], menubar.children["window"]
-    assert app_menu.entrycget("About*", "label") == "About VirusProbe" and window_menu
+    assert app_menu.entrycget("About*", "label") == "About VirusProbe"
+    assert window_menu
 
     app_menu.invoke("About*")  # Tk adds a tear-off line off a Mac
     mac_window.tk.call("::tk::mac::ShowPreferences")  # what Settings… and Cmd+, run
@@ -695,7 +696,12 @@ def test_shortcuts_act_like_their_buttons(app_stub, mocker, dialog, busy, mid_sc
 
 def test_the_app_ignores_environment_variables_before_reading_its_settings(mocker) -> None:
     calls = []
+
+    def make_app():
+        calls.append("app")
+        return mocker.Mock()
+
     mocker.patch.object(app_module, "use_env_file_only", side_effect=lambda: calls.append("env"))
-    mocker.patch.object(app_module, "VirusProbeGUI", side_effect=lambda: calls.append("app") or mocker.Mock())
+    mocker.patch.object(app_module, "VirusProbeGUI", side_effect=make_app)
     app_module.main()
     assert calls == ["env", "app"]

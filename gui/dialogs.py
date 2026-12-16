@@ -357,10 +357,16 @@ class SettingsDialog(Dialog):
         bottom = top + widget.winfo_height()
         first = canvas.canvasy(0)
         context = scale_size(widget, 40)  # about a section heading, so its title shows too
-        if top < first:  # in the first screenful, go right to the top
-            canvas.yview_moveto(0 if bottom + context <= view else (top - context) / total)
-        elif bottom > first + view:  # likewise the last screenful and the bottom
-            canvas.yview_moveto(1 if total - top + context <= view else (bottom + context - view) / total)
+        if top < first:  # above the visible part; in the first screenful, go right to the top
+            if bottom + context <= view:
+                canvas.yview_moveto(0)
+            else:
+                canvas.yview_moveto((top - context) / total)
+        elif bottom > first + view:  # below it; in the last screenful, go right to the bottom
+            if total - top + context <= view:
+                canvas.yview_moveto(1)
+            else:
+                canvas.yview_moveto((bottom + context - view) / total)
 
     def _follow_rpm(self) -> None:
         """While Parallel lookups is at its default, keep it at the default for the new rate."""

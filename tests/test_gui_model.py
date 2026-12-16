@@ -27,19 +27,19 @@ def test_load_ignores_malformed_key(saved) -> None:
     assert settings.api_key is None and bad_key
 
 
-@pytest.mark.parametrize("rpm,workers,saved", [
+@pytest.mark.parametrize("rpm,workers,saved_workers", [
     (4, 4, None),  # the default: not saved, so it follows the rate
     (0, 4, None),  # no rate limit: the default is 4
     (500, 4, 4),  # chosen by hand
 ])
-def test_save_leaves_out_a_default_worker_count(mocker, rpm, workers, saved) -> None:
+def test_save_leaves_out_a_default_worker_count(mocker, rpm, workers, saved_workers) -> None:
     for name in ["save_api_key_to_env", "remove_api_key_from_env", "save_requests_per_minute_to_env",
                  "save_upload_timeout_minutes_to_env", "save_upload_mode_to_env", "save_theme_mode_to_env",
                  "save_confirm_clear_to_env", "save_setup_done_to_env"]:
         mocker.patch(f"gui.model.{name}")
     save_workers = mocker.patch("gui.model.save_workers_to_env")
     Settings(requests_per_minute=rpm, workers=workers).save()
-    save_workers.assert_called_once_with(saved)
+    save_workers.assert_called_once_with(saved_workers)
 
 
 @pytest.fixture
@@ -258,10 +258,10 @@ def test_tab_scrolls_to_the_setting_it_reaches(built, mocker) -> None:
     box._toplevel.update()
     canvas = box._scroller.master
     last = box._body.grid_content(column=1)[0]  # the bottom row: the cache
-    box._scroll_to_focus(type("Event", (), {"widget": last})())
+    box._scroll_to_focus(mocker.Mock(widget=last))
     box._toplevel.update()
     assert canvas.yview()[1] == 1.0
-    box._scroll_to_focus(type("Event", (), {"widget": box._key_entry})())
+    box._scroll_to_focus(mocker.Mock(widget=box._key_entry))
     box._toplevel.update()
     assert canvas.yview()[0] == 0.0
 

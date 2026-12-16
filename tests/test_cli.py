@@ -17,10 +17,11 @@ MALICIOUS_STATS = Stats(40, 0, 10, 20)
 
 def _clean_results(targets) -> list[ScanResult]:
     """One Clean result per target; a folder reports as one file."""
-    return [
-        found_result(ScanTargetKind.FILE if t.kind is ScanTargetKind.DIRECTORY else t.kind, t.value, CLEAN_STATS)
-        for t in targets
-    ]
+    results = []
+    for target in targets:
+        kind = ScanTargetKind.FILE if target.kind is ScanTargetKind.DIRECTORY else target.kind
+        results.append(found_result(kind, target.value, CLEAN_STATS))
+    return results
 
 
 def _hash_result(threat_level: ThreatLevel, **fields) -> ScanResult:

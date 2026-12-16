@@ -34,18 +34,18 @@ def test_submit_propagates_exception(runner) -> None:
 
 def test_submit_runs_concurrently(runner) -> None:
     """The first coroutine waits on an event that only a second one sets."""
-    ev_a = asyncio.Event()
+    event = asyncio.Event()
 
-    async def _set_b_wait_a():
-        runner.submit(_set_a(ev_a))
-        await asyncio.wait_for(ev_a.wait(), timeout=1)
-        return "b_done"
+    async def _set_event():
+        event.set()
 
-    async def _set_a(ev):
-        ev.set()
+    async def _submit_second_and_wait():
+        runner.submit(_set_event())
+        await asyncio.wait_for(event.wait(), timeout=1)
+        return "done"
 
-    result = runner.submit(_set_b_wait_a()).result(timeout=2)
-    assert result == "b_done"
+    result = runner.submit(_submit_second_and_wait()).result(timeout=2)
+    assert result == "done"
 
 
 # -- close -----------------------------------------------------------------------

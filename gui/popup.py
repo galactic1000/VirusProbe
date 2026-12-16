@@ -94,9 +94,13 @@ class PopupMenu:
         self._active = index
 
     def _move(self, step: int) -> None:
-        if self._items:
-            start = self._active if self._active >= 0 else (-1 if step > 0 else 0)
-            self._highlight((start + step) % len(self._items))
+        if not self._items:
+            return
+        if self._active >= 0:
+            start = self._active
+        else:  # nothing highlighted: Down goes to the first item, Up to the last
+            start = -1 if step > 0 else 0
+        self._highlight((start + step) % len(self._items))
 
     def _choose_active(self) -> None:
         if 0 <= self._active < len(self._items):

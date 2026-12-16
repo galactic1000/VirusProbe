@@ -97,12 +97,16 @@ def print_input_warnings(warnings: list[str]) -> None:
 
 
 def print_result(result: ScanResult, index: int | None = None, total: int | None = None) -> None:
-    counter = "" if index is None else f"[{index}/{total}]" if total else f"[{index}]"
-    source = _source(result)
-    print(
-        f"{counter:<{len(_INDENT) - 1}} {result.kind.label:<7} {item_label(result)}"
-        + (_dim(f"  ({source})") if source else "")
-    )
+    if index is None:
+        counter = ""
+    elif total:
+        counter = f"[{index}/{total}]"
+    else:
+        counter = f"[{index}]"
+    header = f"{counter:<{len(_INDENT) - 1}} {result.kind.label:<7} {item_label(result)}"
+    if source := _source(result):
+        header += _dim(f"  ({source})")
+    print(header)
 
     level = result.threat_level
     match result.status:
@@ -140,9 +144,8 @@ def print_scan_summary(results: list[ScanResult]) -> None:
         counts.append((summary["cancelled"], "cancelled", Fore.MAGENTA))
     total = summary["total"]
     parts = [format_colored(f"{total} item{'' if total == 1 else 's'}", Style.BRIGHT)]
-    parts += [
-        format_colored(f"{count} {label}", color) if count else _dim(f"0 {label}") for count, label, color in counts
-    ]
+    for count, label, color in counts:
+        parts.append(format_colored(f"{count} {label}", color if count else Style.DIM))
     print(" · ".join(parts))
 
     flagged = sorted(

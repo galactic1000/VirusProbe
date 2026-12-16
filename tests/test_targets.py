@@ -1,4 +1,5 @@
 import importlib.util
+import sys
 from pathlib import Path
 
 import pytest
@@ -97,7 +98,7 @@ def test_refanging_leaves_a_real_path_alone() -> None:
 def test_one_entry_per_file_however_its_path_is_spelled(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     spellings = ["a.bin", str(tmp_path / "a.bin"), "./a.bin"]
-    if __import__("sys").platform == "win32":
+    if sys.platform == "win32":
         spellings.append(r".\A.BIN")
     assert len(unique([ScanTarget.from_file_path(s) for s in spellings])) == 1
 

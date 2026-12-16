@@ -87,8 +87,9 @@ def skipped_message(added: int, rejected: list[str]) -> str:
         names += f" and {len(rejected) - 3} more"
     hints = (unrecognised_hint(line, "to scan a file, use the Files button or drop it here") for line in rejected)
     unique_hints = list(dict.fromkeys(filter(None, hints)))[:2]
-    message = f"Added {added}; skipped {names}: not a hash, URL, domain or IP"
-    return ". ".join([message, *(hint[0].upper() + hint[1:] for hint in unique_hints)])
+    sentences = [f"Added {added}; skipped {names}: not a hash, URL, domain or IP"]
+    sentences += [hint[0].upper() + hint[1:] for hint in unique_hints]
+    return ". ".join(sentences)
 
 
 def describe_input(text: str) -> str | None:
@@ -211,7 +212,10 @@ class VirusProbeGUI(ttk.Window):
         if not text.strip():
             return []
         rejected = self.add_text(text)
-        self.view.entry_var.set(rejected[0] if rejected and len(indicator_lines(text)) == 1 else "")
+        if rejected and len(indicator_lines(text)) == 1:
+            self.view.entry_var.set(rejected[0])  # a single unrecognised line stays in the box to fix
+        else:
+            self.view.entry_var.set("")
         return rejected
 
     def on_paste(self) -> str | None:
@@ -293,7 +297,7 @@ class VirusProbeGUI(ttk.Window):
             self._set_status(problems[0] + more)
 
     def _add_targets(self, targets: Iterable[ScanTarget]) -> int:
-        rows = [row for target in targets if (row := self.items.add(target)) is not None]
+        rows = [row for row in map(self.items.add, targets) if row is not None]
         self.view.show_rows(rows)
         self._set_status(f"{_plural(len(self.items.pending()), 'item')} ready to scan")
         self._refresh()
@@ -448,10 +452,8 @@ class VirusProbeGUI(ttk.Window):
             Messagebox.show_error(describe_error(error), title=f"{action} stopped", parent=self)
         elif self.cancel_event.is_set():
             done, total = self._progress
-            skipped = total - done
-            self._set_status(
-                f"{action} cancelled; {_plural(skipped, 'item')} not {'scanned' if kind == SCANNING else 'uploaded'}"
-            )
+            not_done = "not scanned" if kind == SCANNING else "not uploaded"
+            self._set_status(f"{action} cancelled; {_plural(total - done, 'item')} {not_done}")
         else:
             counts = self.items.counts()
             summary = summarize(counts)
@@ -535,7 +537,10 @@ class VirusProbeGUI(ttk.Window):
         try:
             new.save()
         except (OSError, UnicodeDecodeError) as exc:
-            reason = "the .env file isn't UTF-8 text" if isinstance(exc, UnicodeDecodeError) else exc.strerror or exc
+            if isinstance(exc, UnicodeDecodeError):
+                reason = "the .env file isn't UTF-8 text"
+            else:
+                reason = exc.strerror or exc
             Messagebox.show_warning(
                 f"These settings will be used until VirusProbe closes, but couldn't be saved:\n{reason}",
                 title="Settings not saved",

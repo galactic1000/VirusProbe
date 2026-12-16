@@ -259,7 +259,10 @@ def _handle_admin_actions(
             removed = remove_api_key_from_env()
             print("Removed saved API key from .env" if removed else "No saved API key found")
     except (OSError, UnicodeDecodeError) as exc:
-        reason = "it isn't UTF-8 text" if isinstance(exc, UnicodeDecodeError) else exc.strerror or exc
+        if isinstance(exc, UnicodeDecodeError):
+            reason = "it isn't UTF-8 text"
+        else:
+            reason = exc.strerror or exc
         print(format_colored(f"Couldn't update .env: {reason}", Fore.RED), file=sys.stderr)
         sys.exit(_EXIT_ERROR)
     if args.clear_cache:
@@ -277,8 +280,9 @@ def _build_upload_filter(patterns: list[str]) -> Callable[[str], bool]:
     def _matches(file_path: str) -> bool:
         path = Path(file_path).resolve()
         absolute = str(path).replace("\\", "/")
-        return any(fnmatch.fnmatch(path.name, p) for p in name_patterns) or any(
-            fnmatch.fnmatch(absolute, p) for p in path_patterns
+        return (
+            any(fnmatch.fnmatch(path.name, p) for p in name_patterns)
+            or any(fnmatch.fnmatch(absolute, p) for p in path_patterns)
         )
 
     return _matches
@@ -323,8 +327,10 @@ def _collect_targets(args: argparse.Namespace) -> tuple[list[ScanTarget], list[s
         if (target := detect(text)) is not None:
             targets.append(target)
         else:
-            hint = unrecognised_hint(text, "to scan a file, use -f")
-            warnings.append(f"Skipping unrecognised item: {text}" + (f" ({hint})" if hint else ""))
+            warning = f"Skipping unrecognised item: {text}"
+            if hint := unrecognised_hint(text, "to scan a file, use -f"):
+                warning += f" ({hint})"
+            warnings.append(warning)
 
     if args.directory:
         if Path(args.directory).is_dir():

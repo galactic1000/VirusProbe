@@ -115,7 +115,9 @@ def _render_txt(results: Sequence[ScanResult], generated_at: str) -> str:
         )
         if r.reason:
             line += f" - {r.reason}"
-        lines.append(f"{line} | {_details_text(r)}" if r.details else line)
+        if r.details:
+            line += f" | {_details_text(r)}"
+        lines.append(line)
     return "\n".join(lines) + "\n"
 
 
