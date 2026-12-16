@@ -1,5 +1,3 @@
-"""Command-line interface for VirusProbe."""
-
 import argparse
 import asyncio
 import fnmatch
@@ -71,7 +69,7 @@ _FAIL_ON_LEVELS = {
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    # How to run it, for the usage line and the examples: the built program by its own name.
+    # The built program's own name, for the usage line and examples.
     prog = Path(sys.executable).stem if getattr(sys, "frozen", False) else "python cli.py"
     parser = argparse.ArgumentParser(
         prog=prog,
@@ -368,8 +366,7 @@ def _run_scan(
 
 
 def _tolerate_unprintable_text() -> None:
-    """Print characters the console can't show as a replacement, not crash; piped output is UTF-8.
-    colorama wraps sys.stdout, so change the real streams underneath."""
+    """Print what the console can't show as "?" instead of crashing; piped output gets UTF-8."""
     for stream in (sys.__stdout__, sys.__stderr__):
         if isinstance(stream, io.TextIOWrapper):
             if stream.isatty():
@@ -409,8 +406,7 @@ def main() -> None:
         print(format_colored("\nCancelled.", Fore.YELLOW), file=sys.stderr)
         sys.exit(_EXIT_CANCELLED)
     except BrokenPipeError:
-        # Piped into a program that stopped reading (e.g. `| head`): stop quietly, and keep
-        # Python from reporting the same error again when it flushes stdout on exit.
+        # The reader quit early (e.g. `| head`): exit quietly, without a second error at exit.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.__stdout__.fileno())
         sys.exit(_EXIT_ERROR)
 

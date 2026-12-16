@@ -1,12 +1,9 @@
 """Draw the VirusProbe icons into gui/assets: python scripts/make_icons.py
 
-A white magnifying glass with a red dot in the lens, on a blue rounded square: the app's Scan
-button blue and Malicious red. Drawn large and scaled down so the edges stay smooth, and saved
-twice: icon.ico, which holds the sizes Windows picks from for the title bar, taskbar and the .exe
-in Explorer, and icon.png (macOS and Linux, including PyInstaller's --icon on macOS). Each also
-makes the notice's icon.
+A magnifying glass on a blue rounded square: icon.ico for Windows, icon.png for macOS and Linux.
 """
 
+import math
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -18,12 +15,37 @@ GLASS = (255, 255, 255)
 DOT = (220, 53, 69)  # the theme's danger red, as for Malicious
 ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)  # what Windows shows at 100% to 200% scaling, and Explorer
 WINDOWS = {"margin": 0.0, "corner": 0.18}  # edge to edge, like the other taskbar icons
-APPLE = {"margin": 100 / 1024, "corner": 0.225}  # Apple's app icon grid: an 824 px square on a 1024 px canvas
+APPLE = {"margin": 100 / 1024, "corner": None}  # Apple's app icon grid: an 824 px square on a 1024 px canvas
 
 
-def draw(margin: float, corner: float, size: int = CANVAS) -> Image.Image:
-    """The icon on a `size` px canvas, the square `margin` in from each edge; `corner` is the
-    corners' radius as a share of the square."""
+def smooth_square(left: float, top: float, side: float) -> list[tuple[float, float]]:
+    """Apple's icon shape: straight sides, and corners that ease in rather than start curving at once.
+
+    Each corner is a quarter superellipse reaching 1.528 radii along the sides, as cut in as a circle.
+    """
+    radius = 0.225 * side
+    reach = 1.528 * radius
+    n = -1 / math.log2(1 - radius * (1 - 1 / math.sqrt(2)) / reach)
+    right, bottom = left + side, top + side
+    centres = [  # each corner's centre, and which way it bulges out
+        (right - reach, bottom - reach, 1, 1),
+        (left + reach, bottom - reach, -1, 1),
+        (left + reach, top + reach, -1, -1),
+        (right - reach, top + reach, 1, -1),
+    ]
+    points = []
+    for corner, (x, y, sx, sy) in enumerate(centres):
+        for step in range(257):
+            angle = (corner + step / 256) * math.pi / 2
+            dx = abs(math.cos(angle)) ** (2 / n)
+            dy = abs(math.sin(angle)) ** (2 / n)
+            points.append((x + sx * reach * dx, y + sy * reach * dy))
+    return points
+
+
+def draw(margin: float, corner: float | None, size: int = CANVAS) -> Image.Image:
+    """The icon on a `size` px canvas, the square `margin` in from each edge. `corner` is the
+    corners' radius as a share of the square, or None for Apple's smooth corners."""
     image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     pen = ImageDraw.Draw(image)
     start, side = margin * size, (1 - 2 * margin) * size
@@ -34,7 +56,10 @@ def draw(margin: float, corner: float, size: int = CANVAS) -> Image.Image:
     def disc(x: float, y: float, radius: float, fill: tuple[int, int, int]) -> None:
         pen.ellipse((x - radius, y - radius, x + radius, y + radius), fill=fill)
 
-    pen.rounded_rectangle((at(0), at(0), at(1), at(1)), radius=corner * side, fill=BACKGROUND)
+    if corner is None:
+        pen.polygon(smooth_square(at(0), at(0), side), fill=BACKGROUND)
+    else:
+        pen.rounded_rectangle((at(0), at(0), at(1), at(1)), radius=corner * side, fill=BACKGROUND)
     centre, handle_end, handle_width = at(0.413), at(0.822), 0.139 * side
     pen.line((centre, centre, handle_end, handle_end), fill=GLASS, width=round(handle_width))
     disc(handle_end, handle_end, handle_width / 2, GLASS)

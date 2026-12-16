@@ -1,5 +1,3 @@
-"""Shared VirusTotal API error classification."""
-
 import vt
 
 NOT_FOUND_ERROR_CODE = "NotFoundError"

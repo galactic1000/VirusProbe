@@ -30,32 +30,10 @@ jobs:
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
-        include:
-          - os: windows-latest
-            artifact_suffix: windows
-            cli_name: VirusProbe-CLI.exe
-            gui_name: VirusProbe-GUI.exe
-            gui_mode: --onefile
-            cli_icon: --icon gui/assets/icon.ico
-            gui_icon: --icon gui/assets/icon.ico
-          - os: ubuntu-latest
-            artifact_suffix: linux
-            cli_name: VirusProbe-CLI
-            gui_name: VirusProbe-GUI
-            gui_mode: --onefile
-            strip: --strip
-          - os: macos-latest
-            artifact_suffix: macos
-            cli_name: VirusProbe-CLI
-            gui_name: VirusProbe-GUI.zip
-            gui_mode: --onedir
-            strip: --strip
-            gui_icon: --icon gui/assets/icon.png
-
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: Checkout code
+      - name: Check out the code
         uses: actions/checkout@v7
 
       - name: Set up Python
@@ -65,64 +43,51 @@ jobs:
           cache: 'pip'
           cache-dependency-path: '**/requirements*.txt'
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r .github/requirements-build.txt
+      - name: Install the build tools
+        run: pip install -r .github/requirements-build.txt
 
       - name: Refresh the list of top-level domains
         # Ship IANA's current list; if IANA can't be reached, the committed copy is used.
         continue-on-error: true
         run: python scripts/update_tlds.py
 
-      - name: Build CLI executable
-        run: >-
-          pyinstaller --onefile --name ${{ matrix.cli_name }}
-          ${{ matrix.strip }} ${{ matrix.cli_icon }}
-          --add-data "common/data:common/data"
-          cli.py
+      - name: Build the command-line tool
+        run: pyinstaller scripts/VirusProbe-CLI.spec
 
-      - name: Check the CLI executable runs
-        # Also proves the domain list was bundled: without it the CLI stops at startup.
+      - name: Check the command-line tool runs
+        # Also proves the domain list was bundled: without it the program stops at startup.
         shell: bash
         run: |
-          output=$(dist/${{ matrix.cli_name }} --version | tr -d '\r')
+          expected="VirusProbe ${GITHUB_REF_NAME#v}"
+          output=$(dist/VirusProbe-CLI --version | tr -d '\r')
           echo "$output"
-          [ "$output" = "VirusProbe ${GITHUB_REF_NAME#v}" ]
+          [ "$output" = "$expected" ]
 
-      - name: Ship only the icon the platform uses
-        # Windows uses icon.ico, for the window, the .exe and the notice; elsewhere it's icon.png.
+      - name: Build the desktop app
+        run: pyinstaller scripts/VirusProbe-GUI.spec
+
+      - name: Put the files in release/ under their download names
         shell: bash
-        run: rm gui/assets/${{ runner.os == 'Windows' && 'icon.png' || 'icon.ico' }}
+        run: |
+          mkdir release
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            mv dist/VirusProbe-CLI.exe release/VirusProbe-CLI.exe
+            mv dist/VirusProbe-GUI.exe release/VirusProbe-GUI.exe
+          elif [ "$RUNNER_OS" = "Linux" ]; then
+            mv dist/VirusProbe-CLI release/VirusProbe-CLI-linux
+            mv dist/VirusProbe-GUI release/VirusProbe-GUI-linux
+          else
+            mv dist/VirusProbe-CLI release/VirusProbe-CLI-macos
+            # ditto keeps the app's symlinks and metadata, which plain zip -r would break.
+            ditto -c -k --keepParent dist/VirusProbe-GUI.app release/VirusProbe-GUI-macos.zip
+          fi
+          ls -l release
 
-      - name: Build GUI executable
-        # On Linux Pillow imports PIL._tkinter_finder from C to reach Tk, so PyInstaller can't see it.
-        run: >-
-          pyinstaller ${{ matrix.gui_mode }} --name VirusProbe-GUI --windowed
-          ${{ matrix.strip }} ${{ matrix.gui_icon }}
-          --add-data "gui/assets:gui/assets"
-          --add-data "common/data:common/data"
-          --exclude-module PIL._avif --exclude-module PIL._webp --exclude-module PIL.ImageCms
-          --hidden-import PIL._tkinter_finder
-          gui.py
-
-      - name: Zip macOS GUI app bundle
-        if: runner.os == 'macOS'
-        # ditto keeps the bundle's symlinks and metadata, which plain zip -r would break.
-        run: cd dist && ditto -c -k --keepParent VirusProbe-GUI.app ${{ matrix.gui_name }}
-
-      - name: Upload CLI artifact
+      - name: Upload the files for the release job
         uses: actions/upload-artifact@v7
         with:
-          name: cli-${{ matrix.artifact_suffix }}
-          path: dist/${{ matrix.cli_name }}
-          if-no-files-found: error
-
-      - name: Upload GUI artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: gui-${{ matrix.artifact_suffix }}
-          path: dist/${{ matrix.gui_name }}
+          name: ${{ runner.os }}
+          path: release/*
           if-no-files-found: error
 
   release:
@@ -132,26 +97,14 @@ jobs:
       contents: write
 
     steps:
-      - name: Download all artifacts
+      - name: Download the files from all three systems
         uses: actions/download-artifact@v8
         with:
-          path: artifacts
+          path: release
+          merge-multiple: true
 
-      - name: Prepare release files
-        run: |
-          mkdir -p release
-          cp artifacts/cli-windows/VirusProbe-CLI.exe release/
-          cp artifacts/gui-windows/VirusProbe-GUI.exe release/
-          cp artifacts/cli-linux/VirusProbe-CLI release/VirusProbe-CLI-linux
-          cp artifacts/gui-linux/VirusProbe-GUI release/VirusProbe-GUI-linux
-          cp artifacts/cli-macos/VirusProbe-CLI release/VirusProbe-CLI-macos
-          cp artifacts/gui-macos/VirusProbe-GUI.zip release/VirusProbe-GUI-macos.zip
-          ls -l release
-
-      - name: Create Release
+      - name: Publish the release
         uses: softprops/action-gh-release@v3
         with:
           files: release/*
-          draft: false
-          prerelease: false
           generate_release_notes: true

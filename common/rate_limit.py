@@ -1,5 +1,3 @@
-"""Shared rate limiting and cancellable waiting for VirusTotal requests."""
-
 import asyncio
 import threading
 import time
@@ -44,8 +42,7 @@ class AsyncRateLimiter:
         self._lock = asyncio.Lock()
 
     async def acquire(self, cancel_event: threading.Event | None = None) -> None:
-        """Wait for a free slot. Raises ScanCancelledError if the user cancels meanwhile,
-        so a cancelled scan neither hangs for up to a minute nor spends more quota."""
+        """Wait for a free slot; raises ScanCancelledError if the user cancels meanwhile."""
         check_cancel(cancel_event)
         if self._max_calls <= 0:
             return
@@ -61,8 +58,7 @@ class AsyncRateLimiter:
             await sleep_with_cancel_async(wait, cancel_event)
 
     async def request[T](self, call: Callable[[], Awaitable[T]], cancel_event: threading.Event | None = None) -> T:
-        """Wait for a slot, then make the call. On QuotaExceededError (the per-minute or the daily
-        limit) wait a minute and try once more; a second refusal is raised."""
+        """Wait for a slot, then make the call; on QuotaExceededError wait a minute and retry once."""
         await self.acquire(cancel_event)
         try:
             return await call()

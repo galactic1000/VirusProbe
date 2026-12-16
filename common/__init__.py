@@ -1,5 +1,3 @@
-"""Shared scanning backend for CLI and GUI."""
-
 from .api_errors import describe_error
 from .cache import CACHE_DB
 from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_SCAN_WORKERS, DEFAULT_UPLOAD_TIMEOUT_MINUTES, default_workers

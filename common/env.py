@@ -1,5 +1,3 @@
-"""Shared .env and API key helpers used by both CLI and GUI."""
-
 import codecs
 import io
 import os
@@ -38,8 +36,7 @@ SETUP_DONE_ENV_VAR = "VT_GUI_SETUP_DONE"
 
 
 def _drop_byte_order_mark() -> None:
-    """Before python-dotenv edits the file: it reads plain UTF-8, where the byte-order mark some
-    Windows editors add would hide the first key."""
+    """A byte-order mark, which some Windows editors add, would hide the first key from python-dotenv."""
     try:
         data = DOTENV_PATH.read_bytes()
     except FileNotFoundError:
@@ -60,8 +57,7 @@ load_env_file()
 
 
 def use_env_file_only() -> None:
-    """For the desktop app: its settings are what it saved in .env, so a VT_ variable set anywhere
-    else is dropped. The CLI keeps them, so a CI secret or a one-off run can override the file."""
+    """For the desktop app: drop VT_ environment variables, so only .env decides its settings."""
     for var in [name for name in os.environ if name.upper().startswith("VT_")]:
         del os.environ[var]
     load_env_file()

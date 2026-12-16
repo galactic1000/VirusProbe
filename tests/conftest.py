@@ -1,5 +1,3 @@
-"""Shared pytest fixtures for VirusProbe tests."""
-
 import os
 import queue
 from threading import Event
@@ -19,8 +17,7 @@ from tests.helpers import FakeRateLimiter, FakeVT
 
 @pytest.fixture(autouse=True)
 def no_real_env_file(monkeypatch, tmp_path):
-    """Anything a test saves goes to a scratch .env, never the real one with the user's key; and
-    the settings it puts in this process's environment are undone afterwards."""
+    """Saves go to a scratch .env, never the real one, and environment changes are undone."""
     monkeypatch.setattr("common.env.DOTENV_PATH", tmp_path / ".env")
     with mock.patch.dict(os.environ):
         yield
@@ -116,8 +113,7 @@ def app_stub(mocker):
 
 @pytest.fixture(scope="session")
 def tk_root():
-    """One Tk for the whole run, as in the app. On Windows, a second Tcl interpreter in a process
-    whose output pytest captures to files now and then fails to read Tcl's own scripts."""
+    """One Tk for the whole run, as in the app: on Windows a second one sometimes fails to start."""
     import tkinter as tk
 
     try:

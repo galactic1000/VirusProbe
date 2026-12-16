@@ -28,8 +28,7 @@ _SLOWEST_UPLOAD_SPEED = 64 * 1024  # bytes/second (~0.5 Mbit/s) a big upload is 
 
 
 def _file_form(file: Any, filename: str) -> aiohttp.MultipartWriter:
-    # Built by hand like vt-py does: aiohttp.FormData adds an RFC 5987 filename*= field
-    # that VirusTotal's upload server rejects.
+    # Built by hand like vt-py does: VirusTotal rejects the filename*= field aiohttp.FormData adds.
     part = aiohttp.get_payload(file)
     safe_name = filename.replace('"', "'").replace("\r", "").replace("\n", "")
     part.headers["Content-Disposition"] = f'form-data; name="file"; filename="{safe_name}"'
@@ -65,8 +64,7 @@ async def _until_cancelled[T](awaitable: Awaitable[T], cancel_event: threading.E
                 raise ScanCancelledError()
         return task.result()
     finally:
-        # Also when this task itself is cancelled, e.g. because another item hit a rejected key:
-        # the upload mustn't run on after its file and connection are closed.
+        # Even if this task is cancelled: the upload mustn't outlive its file and connection.
         if not task.done():
             task.cancel()
             await asyncio.wait({task})  # returns once it has stopped; its CancelledError stays in it

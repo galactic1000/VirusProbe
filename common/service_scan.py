@@ -1,5 +1,3 @@
-"""Concurrency helpers for the scanner."""
-
 import asyncio
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
@@ -43,9 +41,7 @@ def list_directory(
     cancel_event: threading.Event | None = None,
     on_error: Callable[[OSError], None] | None = None,
 ) -> list[str]:
-    """The files in a folder, sorted. If the folder itself can't be read, that raises. So does a
-    subfolder that can't be read, unless on_error is given: then it gets the error and the rest
-    of the tree is still listed."""
+    """The files in a folder, sorted. An unreadable folder raises; a subfolder goes to on_error if given."""
     root = Path(path)
     if not root.is_dir():
         raise NotADirectoryError(f"'{path}' does not exist or is not a directory")
@@ -57,8 +53,7 @@ def list_directory(
             raise exc
         on_error(exc)
 
-    # Path.walk doesn't follow symlinks or NTFS junctions (rglob follows junctions), so a link
-    # can't repeat files or pull in, and upload, files from outside the chosen folder.
+    # Path.walk doesn't follow links, so nothing outside the folder is scanned or uploaded.
     files = []
     for folder, _dirs, names in root.walk(on_error=unreadable):
         check_cancel(cancel_event)  # a big tree takes a while: don't make Ctrl+C wait for it

@@ -26,8 +26,7 @@ _CSV_COLUMNS = [
     "item", "type", "file_hash", "malicious", "suspicious", "harmless", "undetected",
     "threat_level", "reason", "status", "message", "details",
 ]
-# Spreadsheet apps treat cells starting with these as formulas. Scanned file
-# names are attacker-controlled, so neutralise them (OWASP CSV injection).
+# Spreadsheets run cells starting with these as formulas, and file names come from outside.
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
@@ -49,8 +48,7 @@ def _csv_cell(value: object) -> object:
 
 
 def _md_cell(value: object) -> str:
-    """Item names and page titles come from outside, so they mustn't be able to end a cell or
-    a row: escape backslashes before pipes (else "\\|" ends the cell) and flatten every line break."""
+    """Escape pipes (backslashes first) and flatten line breaks, so outside text can't end a cell or row."""
     text = str(value).replace("\\", "\\\\").replace("|", "\\|")
     return " ".join(text.splitlines())
 
@@ -163,8 +161,7 @@ def _replace(source: Path, target: Path, attempts: int = 4) -> None:
 
 
 def check_report_path(output_path: str) -> Path:
-    """The report's path, or OSError if it can't be a file (e.g. an existing folder), so the
-    CLI can refuse it before a long scan rather than fail after it."""
+    """The report's path, or OSError if it can't be a file (e.g. a folder), so the CLI can refuse it early."""
     output = Path(output_path)
     if not output.name or output.is_dir():
         raise IsADirectoryError(errno.EISDIR, "That is a folder, not a file name", output_path)

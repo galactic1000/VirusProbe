@@ -27,8 +27,7 @@ _FILE_NAME_RE = re.compile(r"^[^/\\:*?\"<>|\s][^/\\:*?\"<>|]*\.[a-z0-9]{1,5}$", 
 
 
 def refang(text: str) -> str:
-    """Undo defanging. After the host, only the bracketed forms are undone: brackets can't
-    appear unencoded in a real path or query, but "(.)" can (e.g. ?q=(.))."""
+    """Undo defanging. After the host only bracketed forms, since "(.)" can appear in a real query."""
     text = text.strip()
     prefix = ""
     if match := _SCHEME_RE.match(text):
@@ -67,8 +66,7 @@ def normalize_domain(text: str) -> str | None:
     if value.isascii():
         value = value.lower()
     else:
-        # IDNA 2008, as browsers and registries use. Python's own "idna" codec is the 2003
-        # version, which turns faß.de into fass.de: a different domain.
+        # IDNA 2008, as browsers use; Python's "idna" codec (2003) turns faß.de into fass.de.
         try:
             value = idna.encode(value, uts46=True, transitional=False).decode("ascii")
         except UnicodeError:  # idna.IDNAError included
@@ -79,7 +77,7 @@ def normalize_domain(text: str) -> str | None:
 
 
 def email_domain(text: str) -> str | None:
-    """For a hint: a@example.com or mailto:a@example.com gives example.com, which can be looked up."""
+    """The domain of an email address (a@example.com -> example.com), for a hint."""
     value = refang(text)
     if value[:7].lower() == "mailto:":
         value = value[7:].removeprefix("//").partition("?")[0]
@@ -185,8 +183,7 @@ def detect(text: str) -> ScanTarget | None:
     return None
 
 
-# A comment: # at the start of a line, or after a space ("evil.com  # seen in May"). Not a URL's
-# own #fragment, which never follows a space.
+# A # comment starts a line or follows a space, unlike a URL's #fragment.
 _COMMENT_RE = re.compile(r"(?:^|\s)#.*")
 
 

@@ -74,8 +74,7 @@ def _sha256_file(path: str, cancel_event: threading.Event | None) -> str:
 def _expand(
     targets: Iterable[ScanTarget], cancel_event: threading.Event | None = None
 ) -> list[ScanTarget | ScanResult]:
-    """Replace directories with their files and drop repeats. Unreadable or empty folders become
-    error results, so a report never looks complete when it isn't."""
+    """Replace folders with their files and drop repeats; unreadable or empty folders become errors."""
     errors: list[ScanResult] = []
     expanded: list[ScanTarget] = []
     for target in targets:
@@ -258,8 +257,7 @@ class ScannerService:
     ) -> ScanResult:
         """Run one lookup per distinct item; duplicates (e.g. identical files) wait for it.
 
-        An item that may be uploaded never waits on one that may not (say its hash, or an
-        identical file the upload filter excludes): that lookup would end at "not found".
+        An item that may be uploaded never waits on one that may not: that lookup ends at "not found".
         """
         key = _cache_key(kind, value)
         upload_key = f"{key} upload"
@@ -343,8 +341,7 @@ class ScannerService:
         try:
             if file_path is not None:
                 analysis_id = await upload_file_async(client, self._limiter, file_path, cancel_event)
-                # The verdict is saved under the hash taken before the upload, so it has to
-                # be for those bytes: a file still being written may have changed meanwhile.
+                # The verdict is saved under the pre-upload hash, so the file mustn't have changed.
                 if await asyncio.to_thread(_sha256_file, file_path, cancel_event) != value:
                     return error_result(kind, value, "The file changed while it was being uploaded; scan it again")
             else:
@@ -370,8 +367,7 @@ class ScannerService:
             return error_result(kind, value, message)
         except Exception as exc:  # noqa: BLE001  # reported on this item
             return self._failed(kind, value, f"{submitted}, but getting the verdict failed", exc)
-        # The analysis has the counts but no details: drop any saved "not found" rather than save
-        # this, so the next scan looks it up properly.
+        # An analysis has no details: drop the saved "not found" so the next scan looks it up.
         await self._cache_delete(_cache_key(kind, value))
         return found_result(kind, value, stats, uploaded=True)
 

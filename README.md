@@ -5,8 +5,8 @@ command-line tool and a desktop app, both built on the same scanning code. You n
 API key; a free one works.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/galactic1000/VirusProbe/main/docs/images/gui-dark.png">
-  <img alt="The VirusProbe desktop app showing sample scan results" src="https://raw.githubusercontent.com/galactic1000/VirusProbe/main/docs/images/gui-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/galactic1000/VirusProbe/main/.github/images/gui-dark.png">
+  <img alt="The VirusProbe desktop app showing sample scan results" src="https://raw.githubusercontent.com/galactic1000/VirusProbe/main/.github/images/gui-light.png">
 </picture>
 
 ## Download
@@ -253,14 +253,13 @@ pytest -q
 
 The tests run against an in-memory stand-in for VirusTotal and never contact the real service.
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`). To build the command-line
-tool yourself:
+Releases are built by GitHub Actions (`.github/workflows/release.yml`). To build them yourself:
 
 ```bash
 pip install -r .github/requirements-build.txt
 python scripts/update_tlds.py    # optional: refresh the list of top-level domains
-pyinstaller --onefile --name VirusProbe-CLI --add-data "common/data:common/data" cli.py
+pyinstaller scripts/VirusProbe-CLI.spec
+pyinstaller scripts/VirusProbe-GUI.spec
 ```
 
-The `--add-data` part is required: without the list of top-level domains the program stops at
-startup. The desktop app needs a few more options; the workflow has the full command.
+The programs land in `dist/`.

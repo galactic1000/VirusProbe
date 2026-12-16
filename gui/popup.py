@@ -1,5 +1,4 @@
-"""The right-click menu and the "scan complete" notice, in the app's theme. (tk.Menu is a native
-Windows menu, which only takes colours and looks out of place.)"""
+"""The right-click menu and the "scan complete" notice, in the app's theme (tk.Menu can't be themed)."""
 
 import sys
 import tkinter as tk
@@ -59,8 +58,7 @@ class PopupMenu:
         window.bind("<Return>", lambda _e: self._choose_active())
         window.bind("<FocusOut>", lambda _e: self.root.after(1, self._close_if_unfocused))
 
-        # Open above or left of the pointer when there's no room. No clamping at 0: other monitors
-        # can have negative coordinates.
+        # Flip above or left when there's no room; no clamping, as monitors can sit at negative x/y.
         window.update_idletasks()
         width, height = window.winfo_reqwidth(), window.winfo_reqheight()
         if x + width > window.winfo_screenwidth():
@@ -108,8 +106,7 @@ class PopupMenu:
 
 
 class _Notice(ttk.ToastNotification):
-    """ttkbootstrap's toast on the menu's card panel, with the app's icon, and a click that calls
-    `on_click`. Its widgets are changed once built, as its options can't do either."""
+    """ttkbootstrap's toast with the app's icon and a click handler, added after it's built."""
 
     def __init__(self, title: str, message: str, *, icon: ImageTk.PhotoImage, on_click: Callable[[], object],
                  duration: int, position: tuple[int, int, str]) -> None:

@@ -52,8 +52,7 @@ _REPORT_TYPES = [("JSON", "*.json"), ("CSV", "*.csv"), ("Markdown", "*.md"), ("T
 
 
 def setup_at_start(settings: Settings, bad_saved_key: bool) -> bool:
-    """Open the setup at startup when there's no key, unless it was already done (saved or skipped).
-    A saved key that turned out invalid is news, so that opens it even then."""
+    """Open setup at startup if there's no key and it wasn't done, or if the saved key was invalid."""
     return not settings.api_key and (bad_saved_key or not settings.setup_done)
 
 
@@ -164,8 +163,7 @@ class VirusProbeGUI(ttk.Window):
             self.after(200, lambda: self.on_setup(note))
 
     def _bind_shortcuts(self) -> None:
-        """Ctrl (Cmd on a Mac) shortcuts for the main buttons. On a Mac the app menu already gives
-        Cmd+, and Cmd+Q; Linux gets Ctrl+Q too, as its apps do. Windows closes with Alt+F4."""
+        """Ctrl (Cmd on a Mac) shortcuts for the main buttons, and Ctrl+Q on Linux; the Mac menu has the rest."""
         system = windowing_system(self)
         mod = "Command" if system == "aqua" else "Control"
         shortcuts: list[tuple[str, Callable[[], object], bool]] = [  # key, command, works mid-scan

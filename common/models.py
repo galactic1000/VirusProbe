@@ -1,5 +1,3 @@
-"""Data types shared by the scanner, CLI and GUI."""
-
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum

@@ -291,7 +291,7 @@ class SettingsDialog(Dialog):
         field("Clear list", ttk.Checkbutton(body, text="Ask before clearing", variable=self._confirm_clear))
 
         cache_row = ttk.Frame(body)
-        # On white the theme's yellow is faint, and fully readable it's brown: a light theme gets halfway.
+        # The theme's yellow is faint on white, so light themes get a darker one.
         colors = ttk.Style().colors
         darkest = readable(colors.warning, colors.bg, colors.fg)
         yellow = "warning" if darkest == colors.warning else mix(colors.warning, darkest, 0.5)

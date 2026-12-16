@@ -25,10 +25,7 @@ class CacheEntry(NamedTuple):
 
 
 class ScanCache:
-    """Maps a lookup key (e.g. "file:<sha256>", "domain:example.com") to its last result.
-
-    Thread-safe: each thread gets its own connection, and in WAL mode reads don't wait for writes.
-    """
+    """Maps a lookup key (e.g. "file:<sha256>") to its last result. Thread-safe: a connection per thread."""
 
     def __init__(
         self,
@@ -72,8 +69,7 @@ class ScanCache:
 
     def _connect(self, *, set_up: bool = False) -> sqlite3.Connection:
         """A new connection. The first, made by open(), also sets the file up."""
-        # check_same_thread=False only so close() can close every thread's connection; each one is
-        # otherwise only used by the thread that made it.
+        # check_same_thread=False only so close() can close it from another thread.
         conn = sqlite3.connect(self.path, timeout=_BUSY_TIMEOUT, check_same_thread=False)
         try:
             conn.execute("PRAGMA synchronous=NORMAL")  # per connection

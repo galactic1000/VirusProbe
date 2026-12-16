@@ -92,11 +92,7 @@ class Settings:
 
 
 class Scanners:
-    """Hands out a ScannerService, reusing it while the key and config stay the same.
-
-    Reuse matters: the rate limit is tracked per service, so a fresh one for every scan
-    would let back-to-back scans go over the per-minute limit.
-    """
+    """Hands out a ScannerService, reused while key and config stay the same, so the rate limit holds."""
 
     def __init__(self, cache_db: Path) -> None:
         self.cache_db = cache_db

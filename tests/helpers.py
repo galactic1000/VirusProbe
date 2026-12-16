@@ -1,5 +1,3 @@
-"""Shared non-fixture test helpers."""
-
 from dataclasses import dataclass, field
 from typing import Any
 

@@ -36,7 +36,7 @@ _SUSPICIOUS_ORANGE = "#e8651a"  # a red-orange, one step below Malicious; the th
 _MALICIOUS_RED_LIGHT = "#b01e1e"  # plain red: Bootstrap's leans pink
 _MALICIOUS_RED_DARK = "#e35151"
 _SUSPICIOUS_TINT = "#f07d1a"  # for the faintly tinted rows
-_NOT_FOUND_GREY = 0.6  # how far Not found's blue goes towards grey: no verdict, so it shouldn't stand out
+_NOT_FOUND_GREY = 0.6  # how far Not found's blue is greyed, so it doesn't stand out
 _SELECTED_TINT_DARK = 0.24  # extra tint on a selected row
 _SELECTED_TINT_LIGHT = 0.44  # pale tints on white need more to look selected
 
@@ -211,8 +211,7 @@ class MainWindow:
         self._update_empty_state()
 
     def _set_tab_order(self) -> None:
-        """Tab in the order things appear. Tk follows creation order (lift() moves a widget last), and
-        some widgets are created out of order for packing."""
+        """Tab in the order things appear, not the order they were created in."""
         for widget in (
             self.scan_btn, self.settings_btn, *self.source_buttons,
             self.bottom_bar, self.upload_btn, self.clear_btn, self.report_btn,
@@ -268,8 +267,7 @@ class MainWindow:
             "<Configure>", lambda e: self.status_label.configure(wraplength=max(e.width, self._px(100)))
         )
 
-    # Item stretches with the window, but Tk gives a stretching column back what a drag takes, so its
-    # border would snap back: while a border is dragged, the last column stretches instead.
+    # Tk hands a stretching column back what a drag takes, so the last column stretches mid-drag.
     def _on_tree_press(self, event: tk.Event) -> None:
         if self.tree.identify_region(event.x, event.y) == "separator":
             self._set_stretching(self.tree["columns"][-1])
@@ -281,8 +279,7 @@ class MainWindow:
         for name in self.tree["columns"]:
             self.tree.column(name, stretch=name == stretching)
 
-    # Rows are coloured by a verdict tag. Tk's table can't keep that colour on a selected row or
-    # highlight the hovered one, so "-selected" and "-hover" variants of the tag stand in.
+    # Tk can't colour selected or hovered rows by tag, so "-selected" and "-hover" tags do it.
     def _tags(self, iid: str) -> tuple[str, ...]:
         tag = self._row_tag.get(iid, "")
         if iid in self._selected:
@@ -379,8 +376,7 @@ class MainWindow:
         heading = style.lookup("Treeview.Heading", "background") or colors.bg
         line = mix(heading, colors.fg, 0.16)
         style.configure("Treeview.Heading", lightcolor=heading, darkcolor=line, bordercolor=heading)
-        # A selection grey a few shades off the table, for rows and menu items: the theme's own is too
-        # strong for coloured row text, and blue would look like Not found.
+        # A subtle grey: the theme's selection drowns coloured text, and blue reads as Not found.
         selected, on_selected = mix(field, colors.fg, 0.16), colors.fg
         # Rows show selection with tags (see _tags), so drop the table's own selection colours.
         for option in ("background", "foreground"):
@@ -395,14 +391,14 @@ class MainWindow:
         field = self._configure_styles()
         colors = ttk.Style().colors
         dark = ttk.Style().theme.mode == "dark"
-        # Tints strong enough to keep their hue: faint orange looks beige on white and brown on grey.
+        # Tints strong enough to keep their hue on white and grey.
         red = _MALICIOUS_RED_DARK if dark else _MALICIOUS_RED_LIGHT
         tints = {
             "danger": (red, 0.32 if dark else 0.38),
             "suspicious": (_SUSPICIOUS_TINT, 0.34 if dark else 0.32),
         }
         grey = mix(colors.fg, colors.bg, 0.4)
-        # A quiet blue-grey: bright cyan was the loudest text in the table, and is the input box's badge.
+        # A quiet blue-grey; cyan was the loudest text in the table.
         not_found = mix(colors.info, grey, _NOT_FOUND_GREY)
         hover = mix(field, colors.fg, 0.06)
         selected = self._selection_colour
@@ -443,7 +439,7 @@ class MainWindow:
         chosen = {"background": fill, "lightcolor": fill, "darkcolor": fill, "bordercolor": colors.fg}
         for option, colour in chosen.items():
             _replace_states(style, all_style, option, "selected", ("selected", "!disabled", colour))
-        # Hover: a faint wash of the filter's colour (Bootstrap's have none); All's stays short of its chosen fill.
+        # Hover: a faint wash of the filter's colour, short of All's chosen fill.
         washes = {**{value: (colour, 0.16 if dark else 0.1) for value, colour in outlines.items()},
                   _ALL: (colors.fg, 0.07 if dark else 0.05)}
         for value, (colour, strength) in washes.items():
@@ -471,8 +467,7 @@ class MainWindow:
     # -- table and filters ---------------------------------------------------
 
     def show_rows(self, rows: Iterable[Row]) -> None:
-        """show_row for many rows. With a sort on, the table is laid out once at the end: per row
-        takes seconds for thousands of files."""
+        """show_row for many rows, laying out a sorted table once at the end rather than per row."""
         sort, self._rows.sort = self._rows.sort, None
         try:
             for row in rows:
@@ -616,8 +611,7 @@ class MainWindow:
                 self.details.hide_scrollbars()
 
     def show_details(self, row: Row | None, selected: int, *, force: bool = False) -> None:
-        """Show one row's details, or how many are selected. Unchanged details are left alone:
-        rebuilding them, as each scan result arrives, would reset the scroll."""
+        """Show one row's details, or how many are selected; unchanged ones aren't rebuilt, keeping the scroll."""
         self._shown_details = (row, selected)
         content = (row and (row.iid, row.status, row.result), selected)
         if content == self._details_content and not force:

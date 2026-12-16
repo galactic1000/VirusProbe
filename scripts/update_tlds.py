@@ -2,9 +2,6 @@
 
     python scripts/update_tlds.py                # download the current list
     python scripts/update_tlds.py --from FILE    # use a copy already downloaded
-
-The list changes rarely (new top-level domains come in application rounds years apart);
-release builds run this before packaging.
 """
 
 import argparse

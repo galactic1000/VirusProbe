@@ -31,11 +31,9 @@ _COLOR = {
     ThreatLevel.ERROR: Fore.RED,
     ThreatLevel.CANCELLED: Fore.MAGENTA,
 }
-# Order of the "needs attention" list under the summary. Cancelled items aren't listed: after
-# Ctrl+C on a big folder that would be every file not reached; the counts line has their number.
+# Order of the "needs attention" list; cancelled items only show in the counts.
 _ATTENTION = (ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.NOT_FOUND, ThreatLevel.ERROR)
-# Control characters (escape sequences could move the cursor and overwrite a verdict) and
-# bidi overrides (which can show "exe.txt" as "txt.exe"). Page titles and names come from outside.
+# Control and bidi-override characters, which outside text could use to fake the output.
 _UNSAFE_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _INDENT = " " * 6  # lines under an item start below its kind
 _VERDICT_WIDTH = max(map(len, ThreatLevel))
@@ -59,8 +57,7 @@ def _width() -> int:
 
 
 def _wrap(text: str, indent: str, *, highlight: str = "", color: str = "") -> str:
-    """Wrap plain text to the terminal (continuation lines start at `indent`), then colour the
-    first occurrence of `highlight`. Colouring after wrapping keeps escape codes out of the widths."""
+    """Wrap text to the terminal, then colour `highlight`, so escape codes don't count towards widths."""
     wrapped = textwrap.fill(
         text, _width() - 1, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False
     )
@@ -68,8 +65,7 @@ def _wrap(text: str, indent: str, *, highlight: str = "", color: str = "") -> st
 
 
 def _join_lines(parts: list[str], indent: str, separator: str = " · ") -> str:
-    """Join parts on as few lines as fit, breaking only between parts (a part longer than a
-    line gets one to itself)."""
+    """Join parts on as few lines as fit, breaking only between parts."""
     lines, line = [], ""
     for part in parts:
         if line and len(indent + line + separator + part) >= _width():

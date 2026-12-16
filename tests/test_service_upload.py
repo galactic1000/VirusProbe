@@ -1,5 +1,3 @@
-"""Unit tests for the upload, URL-submit and polling helpers."""
-
 import asyncio
 import itertools
 import pathlib
