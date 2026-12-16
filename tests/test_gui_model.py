@@ -259,7 +259,7 @@ def test_tab_scrolls_to_the_setting_it_reaches(built, mocker) -> None:
     box._toplevel.deiconify()
     box._toplevel.update()
     canvas = box._scroller.master
-    last = box._body.grid_slaves(column=1)[0]  # the bottom row: the cache
+    last = box._body.grid_content(column=1)[0]  # the bottom row: the cache
     box._scroll_to_focus(type("Event", (), {"widget": last})())
     box._toplevel.update()
     assert canvas.yview()[1] == 1.0

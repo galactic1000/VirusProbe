@@ -1,8 +1,8 @@
 """Top-level domains IANA lists, so "invoice.pdf" isn't taken for a domain. The list is
 data/tlds.txt, as published; scripts/update_tlds.py refreshes it."""
 
-from importlib import resources
-from importlib.resources.abc import Traversable
+lazy from importlib import resources
+lazy from importlib.resources.abc import Traversable
 
 _MIN_ENTRIES = 1000  # IANA lists ~1,400; far fewer means a damaged file
 # Not in IANA's root zone, but common in threat intel: Tor (RFC 7686) and Namecoin addresses.

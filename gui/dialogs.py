@@ -1,20 +1,20 @@
 """The Settings dialog, the setup dialog shown when there's no API key, and questions with "Don't ask again"."""
 
-import tkinter as tk
-import webbrowser
-from collections.abc import Callable
-from dataclasses import replace
-from functools import partial
-from tkinter import font as tkfont
-from typing import Any
+lazy import tkinter as tk
+lazy import webbrowser
+lazy from collections.abc import Callable
+lazy from dataclasses import replace
+lazy from functools import partial
+lazy from tkinter import font as tkfont
+lazy from typing import Any
 
-import ttkbootstrap as ttk
-from ttkbootstrap.dialogs.base import Dialog
-from ttkbootstrap.dialogs.message import MessageDialog
-from ttkbootstrap.utils import scale_size
-from ttkbootstrap.widgets.scrolled import ScrolledFrame
+lazy import ttkbootstrap as ttk
+lazy from ttkbootstrap.dialogs.base import Dialog
+lazy from ttkbootstrap.dialogs.message import MessageDialog
+lazy from ttkbootstrap.utils import scale_size
+lazy from ttkbootstrap.widgets.scrolled import ScrolledFrame
 
-from common import (
+lazy from common import (
     API_KEY_RULE,
     THEME_AUTO,
     THEME_DARK,
@@ -27,8 +27,8 @@ from common import (
     is_valid_api_key,
 )
 
-from .model import Settings
-from .style import mix, readable
+lazy from .model import Settings
+lazy from .style import mix, readable
 
 _UPLOAD_CHOICES = (
     (UPLOAD_NEVER, "Leave as not found"),
@@ -37,7 +37,7 @@ _UPLOAD_CHOICES = (
 )
 _SIGN_UP = "https://www.virustotal.com/gui/join-us"
 _API_KEY_PAGE = "https://www.virustotal.com/gui/my-apikey"
-_THEMES = {THEME_AUTO: "System", THEME_LIGHT: "Light", THEME_DARK: "Dark"}  # System follows the OS
+_THEMES = frozendict({THEME_AUTO: "System", THEME_LIGHT: "Light", THEME_DARK: "Dark"})  # System follows the OS
 _SCREEN_MARGIN = 120  # kept free for the taskbar or dock and the title bar, at 100% scaling
 
 

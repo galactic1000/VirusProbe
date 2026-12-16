@@ -1,9 +1,9 @@
-from collections.abc import Callable
-from dataclasses import dataclass, field
-from enum import StrEnum
-from typing import Any, NamedTuple
+lazy from collections.abc import Callable
+lazy from dataclasses import dataclass, field
+lazy from enum import StrEnum
+lazy from typing import Any, NamedTuple
 
-from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_MINUTES
+lazy from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_MINUTES
 
 
 class ScanTargetKind(StrEnum):
@@ -20,14 +20,14 @@ class ScanTargetKind(StrEnum):
         return _KIND_LABELS[self]
 
 
-_KIND_LABELS = {
+_KIND_LABELS = frozendict({
     ScanTargetKind.FILE: "File",
     ScanTargetKind.HASH: "Hash",
     ScanTargetKind.URL: "URL",
     ScanTargetKind.DOMAIN: "Domain",
     ScanTargetKind.IP: "IP",
     ScanTargetKind.DIRECTORY: "Folder",
-}
+})
 
 
 class ResultStatus(StrEnum):
@@ -89,7 +89,7 @@ class ScanResult:
     reason: str = ""  # why it got its verdict, e.g. "3 of 92 engines flag it as malicious; ..."
     was_cached: bool = False
     was_uploaded: bool = False
-    details: dict[str, str] = field(default_factory=dict, compare=False)
+    details: frozendict[str, str] = field(default_factory=frozendict, compare=False)
 
     @property
     def stats(self) -> Stats:

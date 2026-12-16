@@ -1,26 +1,23 @@
 """Widgets for the main window. Event handling lives in app.py."""
 
-import tkinter as tk
-from collections import Counter
-from collections.abc import Iterable
-from pathlib import Path
-from tkinter import font as tkfont
-from typing import TYPE_CHECKING
+lazy import tkinter as tk
+lazy from collections import Counter
+lazy from collections.abc import Iterable
+lazy from pathlib import Path
+lazy from tkinter import font as tkfont
 
-import ttkbootstrap as ttk
-from tkinterdnd2 import DND_FILES
-from ttkbootstrap.utils import scale_size
-from ttkbootstrap.widgets.scrolled import ScrolledFrame
+from tkinterdnd2 import DND_FILES  # not lazy: loading it gives widgets drop_target_register
+lazy import ttkbootstrap as ttk
+lazy from ttkbootstrap.utils import scale_size
+lazy from ttkbootstrap.widgets.scrolled import ScrolledFrame
 
-from common import ResultStatus, ScanTargetKind, ThreatLevel, detail_label
-from common.targets import hash_type
+lazy from common import ResultStatus, ScanTargetKind, ThreatLevel, detail_label
+lazy from common.targets import hash_type
 
-from .popup import MenuItem, PopupMenu
-from .state import Row, TableRows, sort_keys
-from .style import READABLE, contrast, mix, readable
-
-if TYPE_CHECKING:
-    from .app import VirusProbeGUI
+lazy from .app import VirusProbeGUI
+lazy from .popup import MenuItem, PopupMenu
+lazy from .state import Row, TableRows, sort_keys
+lazy from .style import READABLE, contrast, mix, readable
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 _ALL = ""  # the filter that shows every row
@@ -40,13 +37,13 @@ _NOT_FOUND_GREY = 0.6  # how far Not found's blue is greyed, so it doesn't stand
 _SELECTED_TINT_DARK = 0.24  # extra tint on a selected row
 _SELECTED_TINT_LIGHT = 0.44  # pale tints on white need more to look selected
 
-_ROW_TAG = {
+_ROW_TAG = frozendict({
     ThreatLevel.MALICIOUS: "danger",
     ThreatLevel.SUSPICIOUS: "suspicious",
     ThreatLevel.CLEAN: "clean",
     ThreatLevel.NOT_FOUND: "not-found",
     ThreatLevel.ERROR: "error",
-}
+})
 _PLACEHOLDER = "Paste a hash, URL, domain or IP address and press Enter, or drop files"
 _EMPTY = "Drop files here, or paste hashes, URLs, domains and IPs above"
 _NO_KEY = "First, add your VirusTotal API key; a free one works.\nClick here to set it up."

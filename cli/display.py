@@ -5,13 +5,13 @@
                   Network owner: Cloudflare, Inc. · Network: 1.1.1.0/24
 """
 
-import re
-import shutil
-import textwrap
+lazy import re
+lazy import shutil
+lazy import textwrap
 
-from colorama import Fore, Style
+lazy from colorama import Fore, Style
 
-from common import (
+lazy from common import (
     TOOL_NAME,
     TOOL_VERSION,
     ResultStatus,
@@ -21,16 +21,16 @@ from common import (
     build_summary,
     detail_label,
 )
-from common.targets import hash_type, normalize_hash
+lazy from common.targets import hash_type, normalize_hash
 
-_COLOR = {
+_COLOR = frozendict({
     ThreatLevel.MALICIOUS: Fore.RED,
     ThreatLevel.SUSPICIOUS: Fore.YELLOW,
     ThreatLevel.CLEAN: Fore.GREEN,
     ThreatLevel.NOT_FOUND: Style.DIM,  # no verdict either way, so it stays in the background
     ThreatLevel.ERROR: Fore.RED,
     ThreatLevel.CANCELLED: Fore.MAGENTA,
-}
+})
 # Order of the "needs attention" list; cancelled items only show in the counts.
 _ATTENTION = (ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.NOT_FOUND, ThreatLevel.ERROR)
 # Control and bidi-override characters, which outside text could use to fake the output.

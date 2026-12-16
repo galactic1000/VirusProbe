@@ -15,6 +15,15 @@ def runner():
 # -- submit ----------------------------------------------------------------------
 
 
+def test_thread_starts_on_first_submit(runner) -> None:
+    async def _coro():
+        return 1
+
+    assert not runner._thread.is_alive()
+    runner.submit(_coro()).result(timeout=2)
+    assert runner._thread.is_alive()
+
+
 def test_submit_returns_result(runner) -> None:
     async def _coro():
         return 42
@@ -50,6 +59,10 @@ def test_submit_runs_concurrently(runner) -> None:
 
 
 def test_close_stops_the_thread_and_can_be_repeated(runner) -> None:
+    async def _coro():
+        return 1
+
+    runner.submit(_coro()).result(timeout=2)
     thread = runner._thread
     runner.close()
     thread.join(timeout=2)

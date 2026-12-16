@@ -5,7 +5,7 @@ import pytest
 import vt
 
 import cli.app as cli_app
-from cli.app import _build_parser
+from cli.app import _OUTPUT_AUTO, _build_parser
 from common.models import ResultStatus, ScanResult, ScanTargetKind, Stats, ThreatLevel
 from common.service_results import cancelled_result, found_result
 
@@ -140,7 +140,7 @@ def test_s_flag_maps_to_hashes() -> None:
 
 
 @pytest.mark.parametrize("argv,expected", [
-    (["-o"], "__AUTO_OUTPUT__"),
+    (["-o"], _OUTPUT_AUTO),
     (["-o", "my_report.json"], "my_report.json"),
 ])
 def test_output_flag_parsing(argv, expected) -> None:

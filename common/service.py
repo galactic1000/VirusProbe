@@ -1,23 +1,23 @@
 """The VirusTotal scanner shared by the CLI and GUI."""
 
-import asyncio
-import contextlib
-import hashlib
-import sqlite3
-import threading
-from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import replace
-from pathlib import Path
-from typing import Any, Self, cast
+lazy import asyncio
+lazy import contextlib
+lazy import hashlib
+lazy import sqlite3
+lazy import threading
+lazy from collections.abc import Awaitable, Callable, Iterable, Sequence
+lazy from dataclasses import replace
+lazy from pathlib import Path
+lazy from typing import Any, Self, cast
 
-import vt
+lazy import vt
 
-from .api_errors import NOT_FOUND_ERROR_CODE, describe_error, is_batch_fatal_api_error
-from .cache import CacheEntry, ScanCache
-from .defaults import default_workers
-from .models import ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, Stats
-from .rate_limit import AsyncRateLimiter, ScanCancelledError, is_cancelled
-from .service_results import (
+lazy from .api_errors import NOT_FOUND_ERROR_CODE, describe_error, is_batch_fatal_api_error
+lazy from .cache import CacheEntry, ScanCache
+lazy from .defaults import default_workers
+lazy from .models import ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, Stats
+lazy from .rate_limit import AsyncRateLimiter, ScanCancelledError, is_cancelled
+lazy from .service_results import (
     cancelled_result,
     error_result,
     extract_details,
@@ -25,19 +25,19 @@ from .service_results import (
     found_result,
     not_found_result,
 )
-from .service_scan import list_directory, run_bounded
-from .service_upload import poll_analysis_async, submit_url_async, upload_file_async
-from .targets import normalize, unique
+lazy from .service_scan import list_directory, run_bounded
+lazy from .service_upload import poll_analysis_async, submit_url_async, upload_file_async
+lazy from .targets import normalize, unique
 
 ResultCallback = Callable[[ScanResult], None]
 
 _HASH_CHUNK_SIZE = 1024 * 1024
-_INVALID_INPUT = {
+_INVALID_INPUT = frozendict({
     ScanTargetKind.HASH: "Invalid hash (expected MD5, SHA-1, or SHA-256)",
     ScanTargetKind.URL: "Invalid URL",
     ScanTargetKind.DOMAIN: "Invalid domain",
     ScanTargetKind.IP: "Invalid IP address",
-}
+})
 
 
 def _api_path(kind: ScanTargetKind, value: str) -> str:

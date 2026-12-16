@@ -1,18 +1,18 @@
 """Recognising and normalising scan inputs (hashes, URLs, domains, IPs)."""
 
-import ipaddress
-import os
-import re
-from collections.abc import Iterable
-from urllib.parse import urlsplit, urlunsplit
+lazy import ipaddress
+lazy import os
+lazy import re
+lazy from collections.abc import Iterable
+lazy from urllib.parse import urlsplit, urlunsplit
 
-import idna
+lazy import idna
 
-from .models import ScanTarget, ScanTargetKind
-from .tlds import TLDS
+lazy from .models import ScanTarget, ScanTargetKind
+lazy from .tlds import TLDS
 
 _HEX = frozenset("0123456789abcdef")
-_HASH_LENGTHS = {32: "MD5", 40: "SHA-1", 64: "SHA-256"}
+_HASH_LENGTHS = frozendict({32: "MD5", 40: "SHA-1", 64: "SHA-256"})
 _DOMAIN_RE = re.compile(
     r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$"
 )
@@ -22,7 +22,7 @@ _SCHEME_RE = re.compile(r"^(?:hxxp(s?)|([a-z][a-z0-9+.-]*))(?:\[://\]|\[:\]//|:/
 _HOST_PART_RE = re.compile(r"[^/?#]*")
 _PORT_RE = re.compile(r":\d+$")
 _EMAIL_LOCAL_RE = re.compile(r"^[^@\s/:,;<>]+$")  # one address, not "a@x.com,b" or a login
-_DEFAULT_PORTS = {"http": 80, "https": 443}
+_DEFAULT_PORTS = frozendict({"http": 80, "https": 443})
 _FILE_NAME_RE = re.compile(r"^[^/\\:*?\"<>|\s][^/\\:*?\"<>|]*\.[a-z0-9]{1,5}$", re.IGNORECASE)
 
 
@@ -30,10 +30,10 @@ def refang(text: str) -> str:
     """Undo defanging. After the host only bracketed forms, since "(.)" can appear in a real query."""
     text = text.strip()
     prefix = ""
-    if match := _SCHEME_RE.match(text):
+    if match := _SCHEME_RE.prefixmatch(text):
         scheme = match[2] if match[2] is not None else f"http{match[1]}"
         prefix, text = f"{scheme}://", text[match.end():]
-    host_end = _HOST_PART_RE.match(text).end()
+    host_end = _HOST_PART_RE.prefixmatch(text).end()
     host, rest = text[:host_end], text[host_end:]
     for old, new in _DEFANGS:
         host = host.replace(old, new)
@@ -71,7 +71,7 @@ def normalize_domain(text: str) -> str | None:
             value = idna.encode(value, uts46=True, transitional=False).decode("ascii")
         except UnicodeError:  # idna.IDNAError included
             return None
-    if not _DOMAIN_RE.match(value) or value.rpartition(".")[2] not in TLDS:
+    if not _DOMAIN_RE.prefixmatch(value) or value.rpartition(".")[2] not in TLDS:
         return None  # e.g. invoice.pdf: no such top-level domain
     return value
 
@@ -84,12 +84,12 @@ def email_domain(text: str) -> str | None:
     elif not _is_email_address(value):
         return None
     local, _, domain = value.rpartition("@")
-    return normalize_domain(domain) if _EMAIL_LOCAL_RE.match(local) else None
+    return normalize_domain(domain) if _EMAIL_LOCAL_RE.prefixmatch(local) else None
 
 
 def looks_like_file_name(text: str) -> bool:
     """For a hint when an entry isn't recognised: "invoice.pdf" was probably meant as a file."""
-    return bool(_FILE_NAME_RE.match(text.strip()))
+    return bool(_FILE_NAME_RE.prefixmatch(text.strip()))
 
 
 def unrecognised_hint(text: str, file_advice: str) -> str:
@@ -102,7 +102,7 @@ def unrecognised_hint(text: str, file_advice: str) -> str:
 def _is_email_address(value: str) -> bool:
     """Tell a@example.com from user:pw@example.com/x (a URL with a login), in text with no scheme.
     A password, path, port, or an "@" after the host means a URL."""
-    host_part = _HOST_PART_RE.match(value)[0]
+    host_part = _HOST_PART_RE.prefixmatch(value)[0]
     if "@" not in host_part:
         return False
     if value[:7].lower() == "mailto:":
@@ -138,12 +138,12 @@ def normalize_url(text: str) -> str | None:
     return urlunsplit((scheme, netloc, parts.path or "/", parts.query, parts.fragment))
 
 
-_NORMALIZERS = {
+_NORMALIZERS = frozendict({
     ScanTargetKind.HASH: normalize_hash,
     ScanTargetKind.URL: normalize_url,
     ScanTargetKind.DOMAIN: normalize_domain,
     ScanTargetKind.IP: normalize_ip,
-}
+})
 
 
 def normalize(kind: ScanTargetKind, text: str) -> str | None:

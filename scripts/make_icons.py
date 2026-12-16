@@ -3,10 +3,10 @@
 A magnifying glass on a blue rounded square: icon.ico for Windows, icon.png for macOS and Linux.
 """
 
-import math
-from pathlib import Path
+lazy import math
+lazy from pathlib import Path
 
-from PIL import Image, ImageDraw
+lazy from PIL import Image, ImageDraw
 
 ASSETS = Path(__file__).resolve().parent.parent / "gui" / "assets"
 CANVAS = 2048
@@ -14,8 +14,9 @@ BACKGROUND = (13, 110, 253)  # the theme's primary blue, as on the Scan button
 GLASS = (255, 255, 255)
 DOT = (220, 53, 69)  # the theme's danger red, as for Malicious
 ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)  # what Windows shows at 100% to 200% scaling, and Explorer
-WINDOWS = {"margin": 0.0, "corner": 0.18}  # edge to edge, like the other taskbar icons
-APPLE = {"margin": 100 / 1024, "corner": None}  # Apple's app icon grid: an 824 px square on a 1024 px canvas
+SMOOTH = sentinel("SMOOTH")  # Apple's smooth corners, in place of a radius
+WINDOWS = frozendict({"margin": 0.0, "corner": 0.18})  # edge to edge, like the other taskbar icons
+APPLE = frozendict({"margin": 100 / 1024, "corner": SMOOTH})  # Apple's icon grid: an 824 px square on a 1024 px canvas
 
 
 def smooth_square(left: float, top: float, side: float) -> list[tuple[float, float]]:
@@ -43,9 +44,9 @@ def smooth_square(left: float, top: float, side: float) -> list[tuple[float, flo
     return points
 
 
-def draw(margin: float, corner: float | None, size: int = CANVAS) -> Image.Image:
+def draw(margin: float, corner: float | SMOOTH, size: int = CANVAS) -> Image.Image:
     """The icon on a `size` px canvas, the square `margin` in from each edge. `corner` is the
-    corners' radius as a share of the square, or None for Apple's smooth corners."""
+    corners' radius as a share of the square, or SMOOTH for Apple's smooth corners."""
     image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     pen = ImageDraw.Draw(image)
     start, side = margin * size, (1 - 2 * margin) * size
@@ -56,7 +57,7 @@ def draw(margin: float, corner: float | None, size: int = CANVAS) -> Image.Image
     def disc(x: float, y: float, radius: float, fill: tuple[int, int, int]) -> None:
         pen.ellipse((x - radius, y - radius, x + radius, y + radius), fill=fill)
 
-    if corner is None:
+    if corner is SMOOTH:
         pen.polygon(smooth_square(at(0), at(0), side), fill=BACKGROUND)
     else:
         pen.rounded_rectangle((at(0), at(0), at(1), at(1)), radius=corner * side, fill=BACKGROUND)

@@ -1,7 +1,12 @@
-from .api_errors import describe_error
-from .cache import CACHE_DB
-from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_SCAN_WORKERS, DEFAULT_UPLOAD_TIMEOUT_MINUTES, default_workers
-from .env import (
+lazy from .api_errors import describe_error
+lazy from .cache import CACHE_DB
+lazy from .defaults import (
+    DEFAULT_REQUESTS_PER_MINUTE,
+    DEFAULT_SCAN_WORKERS,
+    DEFAULT_UPLOAD_TIMEOUT_MINUTES,
+    default_workers,
+)
+lazy from .env import (
     API_KEY_RULE,
     BASE_DIR,
     THEME_AUTO,
@@ -30,11 +35,11 @@ from .env import (
     save_workers_to_env,
     use_env_file_only,
 )
-from .models import ResultStatus, ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, Stats, ThreatLevel
-from .reporting import REPORT_FORMATS, build_summary, format_for_path, write_report
-from .service import ScannerService
-from .service_results import detail_label
-from .targets import detect, indicator_lines, normalize, refang, unique
+lazy from .models import ResultStatus, ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, Stats, ThreatLevel
+lazy from .reporting import REPORT_FORMATS, build_summary, format_for_path, write_report
+lazy from .service import ScannerService
+lazy from .service_results import detail_label
+lazy from .targets import detect, indicator_lines, normalize, refang, unique
 
 TOOL_NAME = "VirusProbe"
 TOOL_VERSION = "1.3.2"  # release.yml checks that a release's tag matches this

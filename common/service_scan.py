@@ -1,10 +1,10 @@
-import asyncio
-import threading
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
-from contextlib import asynccontextmanager
-from pathlib import Path
+lazy import asyncio
+lazy import threading
+lazy from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+lazy from contextlib import asynccontextmanager
+lazy from pathlib import Path
 
-from .rate_limit import check_cancel
+lazy from .rate_limit import check_cancel
 
 
 def _first_error(group: BaseExceptionGroup) -> BaseException:

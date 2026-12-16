@@ -27,8 +27,9 @@ Macs; run from source there.
 
 ## Running from source
 
-You need Python 3.14 or newer. On Linux you may also need your distribution's Tk package
-(e.g. `python3-tk`) for the desktop app.
+You need Python 3.15 or newer. On Linux you may also need your distribution's Tk package
+(e.g. `python3-tk`) for the desktop app. Ubuntu 26.04 ships 3.14; get 3.15 from the deadsnakes PPA
+(`python3.15` and `python3.15-tk`).
 
 ```bash
 pip install -r requirements-cli.txt    # command-line tool

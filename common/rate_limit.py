@@ -1,12 +1,12 @@
-import asyncio
-import threading
-import time
-from collections import deque
-from collections.abc import Awaitable, Callable
+lazy import asyncio
+lazy import threading
+lazy import time
+lazy from collections import deque
+lazy from collections.abc import Awaitable, Callable
 
-import vt
+lazy import vt
 
-from .api_errors import QUOTA_EXCEEDED_ERROR_CODE
+lazy from .api_errors import QUOTA_EXCEEDED_ERROR_CODE
 
 _CANCEL_CHECK_INTERVAL = 0.25  # seconds between cancel checks while waiting
 QUOTA_RETRY_DELAY = 60.0  # VirusTotal's per-minute quota frees up within a minute

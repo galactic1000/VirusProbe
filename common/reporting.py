@@ -1,31 +1,31 @@
 """Writing scan reports as JSON, CSV, Markdown or plain text."""
 
-import csv
-import errno
-import io
-import json
-import tempfile
-import time
-from collections.abc import Sequence
-from datetime import datetime
-from pathlib import Path
+lazy import csv
+lazy import errno
+lazy import io
+lazy import json
+lazy import tempfile
+lazy import time
+lazy from collections.abc import Sequence
+lazy from datetime import datetime
+lazy from pathlib import Path
 
-from .models import ScanResult, ThreatLevel
+lazy from .models import ScanResult, ThreatLevel
 
 _RULE_WIDTH = 72  # the ==== and ---- lines in a text report
 
-_SUMMARY_KEYS = {
+_SUMMARY_KEYS = frozendict({
     ThreatLevel.CLEAN: "clean",
     ThreatLevel.SUSPICIOUS: "suspicious",
     ThreatLevel.MALICIOUS: "malicious",
     ThreatLevel.NOT_FOUND: "not_found",
     ThreatLevel.ERROR: "errors",
     ThreatLevel.CANCELLED: "cancelled",
-}
-_CSV_COLUMNS = [
+})
+_CSV_COLUMNS = (
     "item", "type", "file_hash", "malicious", "suspicious", "harmless", "undetected",
     "threat_level", "reason", "status", "message", "details",
-]
+)
 # Spreadsheets run cells starting with these as formulas, and file names come from outside.
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
@@ -118,7 +118,7 @@ def _render_txt(results: Sequence[ScanResult], generated_at: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-_RENDERERS = {"json": _render_json, "csv": _render_csv, "txt": _render_txt, "md": _render_md}
+_RENDERERS = frozendict({"json": _render_json, "csv": _render_csv, "txt": _render_txt, "md": _render_md})
 REPORT_FORMATS = tuple(_RENDERERS)
 
 

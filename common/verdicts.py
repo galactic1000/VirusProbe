@@ -5,11 +5,11 @@ URL, domain or IP needs two flags to be Suspicious where a file needs one. Malic
 of the engines that answered (at least 5). Community reputation is left out: it swings with votes.
 """
 
-import math
-from dataclasses import dataclass
-from typing import NamedTuple
+lazy import math
+lazy from dataclasses import dataclass
+lazy from typing import NamedTuple
 
-from .models import ScanTargetKind, Stats, ThreatLevel
+lazy from .models import ScanTargetKind, Stats, ThreatLevel
 
 SUSPICIOUS_FLAGS_NEEDED = 3
 
@@ -27,13 +27,13 @@ class Rule:
 
 FILE_RULE = Rule("files", suspicious_at=1, malicious_share=0.10, malicious_floor=5)
 NETWORK_RULE = Rule("URLs, domains and IPs", suspicious_at=2, malicious_share=0.05, malicious_floor=5)
-RULES = {
+RULES = frozendict({
     ScanTargetKind.FILE: FILE_RULE,
     ScanTargetKind.HASH: FILE_RULE,
     ScanTargetKind.URL: NETWORK_RULE,
     ScanTargetKind.DOMAIN: NETWORK_RULE,
     ScanTargetKind.IP: NETWORK_RULE,
-}
+})
 
 
 class Verdict(NamedTuple):

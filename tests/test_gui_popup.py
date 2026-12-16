@@ -37,7 +37,7 @@ def test_makes_a_small_icon_from_either_file(tk_root, name) -> None:
 
 def test_shows_the_apps_icon(toast) -> None:
     toast.show("Scan complete", "1 clean")
-    icon = toast._notice.container.grid_slaves(row=0, column=0)[0]  # where ttkbootstrap's glyph would be
+    icon = toast._notice.container.grid_content(row=0, column=0)[0]  # where ttkbootstrap's glyph would be
     assert [str(image) for image in icon.cget("image")] == [str(toast._icon)]
 
 
@@ -54,7 +54,7 @@ def test_a_click_brings_the_app_forward(toast, tk_root, mocker) -> None:
     mocker.patch.object(tk_root, "focus_force")
     toast.show("Scan complete", "1 clean")
     window = toast._notice.toplevel
-    message = toast._notice.container.grid_slaves(row=1, column=1)[0]
+    message = toast._notice.container.grid_content(row=1, column=1)[0]
     message.event_generate("<Button-1>")  # anywhere on it, not only its edge
     tk_root.update()
     assert toast._notice is None and not window.winfo_exists()  # at once, not faded

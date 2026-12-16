@@ -1,16 +1,16 @@
 """The right-click menu and the "scan complete" notice, in the app's theme (tk.Menu can't be themed)."""
 
-import sys
-import tkinter as tk
-from collections.abc import Callable, Sequence
-from pathlib import Path
-from tkinter import font as tkfont
+lazy import sys
+lazy import tkinter as tk
+lazy from collections.abc import Callable, Sequence
+lazy from pathlib import Path
+lazy from tkinter import font as tkfont
 
-import ttkbootstrap as ttk
-from PIL import Image, ImageTk
-from ttkbootstrap.utils import scale_size
+lazy import ttkbootstrap as ttk
+lazy from PIL import Image, ImageTk
+lazy from ttkbootstrap.utils import scale_size
 
-from .style import round_corners
+lazy from .style import round_corners
 
 MenuItem = tuple[str, Callable[[], object]] | None  # None draws a dividing line
 _PANEL = "@card.bordered"  # a raised panel with a hairline border, in either theme
@@ -118,7 +118,7 @@ class _Notice(ttk.ToastNotification):
         self.container.configure(bootstyle=_PANEL)
         for label in self.container.winfo_children():
             label.configure(bootstyle=_ON_PANEL)
-        self.container.grid_slaves(row=0, column=0)[0].configure(image=self._image)  # where its glyph would be
+        self.container.grid_content(row=0, column=0)[0].configure(image=self._image)  # where its glyph would be
         # Replaces its close-on-click, bound on the window.
         self.toplevel.bind("<ButtonPress>", lambda _e: self._on_click())
         self._reposition()  # the icon made it wider

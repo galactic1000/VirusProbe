@@ -1,19 +1,20 @@
 """Runs coroutines on an event loop in a background thread, so the Tk thread never blocks."""
 
-import asyncio
-import concurrent.futures
-import threading
-from collections.abc import Coroutine
-from typing import Any
+lazy import asyncio
+lazy import concurrent.futures
+lazy import threading
+lazy from collections.abc import Coroutine
+lazy from typing import Any
 
 
 class BackgroundAsyncRunner:
+    """Starts its thread on the first submit, so the app opens without loading asyncio."""
+
     def __init__(self) -> None:
         self._ready = threading.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._closed = False
         self._thread = threading.Thread(target=self._run, name="virusprobe-async", daemon=True)
-        self._thread.start()
-        self._ready.wait()
 
     def _run(self) -> None:
         # On exit, Runner cancels leftover tasks and shuts down the loop cleanly.
@@ -23,11 +24,15 @@ class BackgroundAsyncRunner:
             self._loop.run_forever()
 
     def submit(self, coro: Coroutine[Any, Any, Any]) -> concurrent.futures.Future[Any]:
-        if self._loop is None:
+        if self._closed:
             raise RuntimeError("Background async runner is not available")
+        if self._loop is None:
+            self._thread.start()
+            self._ready.wait()
         return asyncio.run_coroutine_threadsafe(coro, self._loop)
 
     def close(self) -> None:
+        self._closed = True
         if self._loop is None:
             return
         self._loop.call_soon_threadsafe(self._loop.stop)

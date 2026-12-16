@@ -1,13 +1,15 @@
 """Light and dark themes, including following the system setting, and colour helpers."""
 
-import re
-import subprocess
-import sys
-import tkinter as tk
+lazy import ctypes  # Windows only, like winreg
+lazy import re
+lazy import subprocess
+lazy import sys
+lazy import tkinter as tk
+lazy import winreg
 
-from ttkbootstrap import Style
+lazy from ttkbootstrap import Style
 
-from common import THEME_DARK, THEME_LIGHT
+lazy from common import THEME_DARK, THEME_LIGHT
 
 THEME = "bootstrap"  # ttkbootstrap's bootstrap-light and bootstrap-dark
 _DWMWA_USE_IMMERSIVE_DARK_MODE = 20
@@ -72,8 +74,6 @@ def _set_window_attribute(window: tk.Misc, attribute: int, value: int) -> None:
     """Set one of the window frame's attributes that Windows draws itself; nothing elsewhere."""
     if sys.platform != "win32":
         return
-    import ctypes
-
     window.update_idletasks()
     hwnd = ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
     number = ctypes.c_int(value)
@@ -92,8 +92,6 @@ def system_prefers_dark() -> bool:
 
 
 def _windows_prefers_dark() -> bool:
-    import winreg
-
     try:
         with winreg.OpenKey(
             winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"

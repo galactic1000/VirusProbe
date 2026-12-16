@@ -1,20 +1,20 @@
-import argparse
-import asyncio
-import fnmatch
-import io
-import os
-import signal
-import sys
-import tempfile
-import threading
-from collections.abc import Callable
-from datetime import datetime
-from pathlib import Path
+lazy import argparse
+lazy import asyncio
+lazy import fnmatch
+lazy import io
+lazy import os
+lazy import signal
+lazy import sys
+lazy import tempfile
+lazy import threading
+lazy from collections.abc import Callable
+lazy from datetime import datetime
+lazy from pathlib import Path
 
-import vt
-from colorama import Fore, init
+lazy import vt
+lazy from colorama import Fore, init
 
-from common import (
+lazy from common import (
     API_KEY_RULE,
     CACHE_DB,
     DEFAULT_REQUESTS_PER_MINUTE,
@@ -44,10 +44,10 @@ from common import (
     unique,
     write_report,
 )
-from common.reporting import check_report_path
-from common.targets import unrecognised_hint
+lazy from common.reporting import check_report_path
+lazy from common.targets import unrecognised_hint
 
-from .display import (
+lazy from .display import (
     format_colored,
     print_banner,
     print_input_warnings,
@@ -57,15 +57,15 @@ from .display import (
 
 init(autoreset=True)
 
-_OUTPUT_AUTO = "__AUTO_OUTPUT__"
+_OUTPUT_AUTO = sentinel("_OUTPUT_AUTO")  # -o with no file name
 _EXIT_ERROR = 1
 _EXIT_NOTHING_TO_SCAN = 2  # same code argparse uses for bad arguments
 _EXIT_THREAT_FOUND = 3
 _EXIT_CANCELLED = 130
-_FAIL_ON_LEVELS = {
+_FAIL_ON_LEVELS = frozendict({
     "malicious": {ThreatLevel.MALICIOUS},
     "suspicious": {ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS},
-}
+})
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -73,7 +73,6 @@ def _build_parser() -> argparse.ArgumentParser:
     prog = Path(sys.executable).stem if getattr(sys, "frozen", False) else "python cli.py"
     parser = argparse.ArgumentParser(
         prog=prog,
-        suggest_on_error=True,  # "--fail-on suspicous" -> "maybe you meant 'suspicious'?"
         description="VirusProbe - check files, hashes, URLs, domains and IPs against VirusTotal",
         # Keeps the examples' line breaks; the options' help is wrapped to the terminal as usual.
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -98,7 +97,7 @@ def _build_parser() -> argparse.ArgumentParser:
     targets.add_argument(
         "-r", "--recursive",
         action="store_true",
-        help="When using --directory, scan subdirectories recursively",
+        help="When using `--directory`, scan subdirectories recursively",
     )
     targets.add_argument(
         "-s", "--hash", "--hashes",
@@ -151,7 +150,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--upload-filter",
         nargs="+", action="extend",
         metavar="GLOB",
-        help="Only upload files matching these globs (filename: *.exe; path: */src/*.dll). Requires --upload.",
+        help="Only upload files matching these globs (filename: *.exe; path: */src/*.dll). Requires `--upload`.",
     )
     upload.add_argument(
         "--upload-timeout",
@@ -174,7 +173,7 @@ def _build_parser() -> argparse.ArgumentParser:
     output.add_argument(
         "--format",
         choices=REPORT_FORMATS,
-        help="Report format (default: from the -o file extension, else json)",
+        help="Report format (default: from the `-o` file extension, else json)",
     )
     output.add_argument(
         "--fail-on",
@@ -205,7 +204,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     admin = parser.add_argument_group("API Key / Cache")
     admin.add_argument("--api-key", metavar="KEY", help="VirusTotal API key (overrides env/.env)")
-    admin.add_argument("--save-api-key", action="store_true", help="Save --api-key into .env for future runs")
+    admin.add_argument("--save-api-key", action="store_true", help="Save `--api-key` into .env for future runs")
     admin.add_argument("--clear-api-key", action="store_true", help="Remove saved API key from .env")
     admin.add_argument("--clear-cache", action="store_true", help="Clear local SQLite scan cache")
     admin.add_argument("--version", action="version", version=f"VirusProbe {TOOL_VERSION}")
@@ -231,7 +230,7 @@ def _validate_and_fill_defaults(parser: argparse.ArgumentParser, args: argparse.
         parser.error("--recursive can only be used with --directory")
     if args.upload_filter and not args.upload:
         parser.error("--upload-filter requires --upload")
-    if args.output is not None and not args.output.strip():
+    if isinstance(args.output, str) and not args.output.strip():
         parser.error("--output needs a file name")
     if args.format and not args.output:
         parser.error("--format requires --output")
@@ -416,10 +415,12 @@ def _main() -> None:
     parser = _build_parser()
     args = parser.parse_args()
     _validate_and_fill_defaults(parser, args)
-    # -o results.csv means a CSV report; anything without a known extension gets JSON.
-    report_format = args.format or format_for_path(args.output or "") or "json"
-    if args.output == _OUTPUT_AUTO:
+    if args.output is _OUTPUT_AUTO:
+        report_format = args.format or "json"
         args.output = f"scan_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{report_format}"
+    else:
+        # -o results.csv means a CSV report; anything without a known extension gets JSON.
+        report_format = args.format or format_for_path(args.output or "") or "json"
 
     explicit_api_key = (args.api_key or "").strip()
     api_key = explicit_api_key or get_api_key() or ""

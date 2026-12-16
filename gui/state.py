@@ -1,24 +1,24 @@
 """The list of items in the main window and what is known about each. No Tk in here."""
 
-import bisect
-import functools
-import itertools
-import os
-from collections import Counter
-from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
-from pathlib import Path
-from urllib.parse import quote
+lazy import bisect
+lazy import functools
+lazy import itertools
+lazy import os
+lazy from collections import Counter
+lazy from collections.abc import Iterable, Iterator, Sequence
+lazy from dataclasses import dataclass
+lazy from pathlib import Path
+lazy from urllib.parse import quote
 
-from common import ResultStatus, ScanResult, ScanTarget, ScanTargetKind, ThreatLevel
+lazy from common import ResultStatus, ScanResult, ScanTarget, ScanTargetKind, ThreatLevel
 
 PENDING = "Pending"
 SCANNING = "Scanning…"
 SUBMITTING = "Uploading…"
 
 _SUBMITTABLE_KINDS = (ScanTargetKind.FILE, ScanTargetKind.URL)
-_COPY_WHAT = {ScanTargetKind.FILE: "path", ScanTargetKind.URL: "URL", ScanTargetKind.DOMAIN: "domain",
-              ScanTargetKind.IP: "IP"}
+_COPY_WHAT = frozendict({ScanTargetKind.FILE: "path", ScanTargetKind.URL: "URL", ScanTargetKind.DOMAIN: "domain",
+              ScanTargetKind.IP: "IP"})
 
 
 def virustotal_link(kind: ScanTargetKind, value: str, file_hash: str = "") -> str | None:
@@ -178,13 +178,13 @@ class ItemList:
 
 # The first click's order (A to Z, most hits, worst verdict first); a second click reverses it.
 SORT_COLUMNS = ("item", "type", "hits", "verdict")
-_SEVERITY = {
+_SEVERITY = frozendict({
     level: rank
     for rank, level in enumerate((
         ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.NOT_FOUND,
         ThreatLevel.CLEAN, ThreatLevel.ERROR, ThreatLevel.CANCELLED,
     ))
-}
+})
 SortKeys = dict[str, tuple]
 
 

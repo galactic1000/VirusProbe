@@ -4,16 +4,16 @@
     python scripts/update_tlds.py --from FILE    # use a copy already downloaded
 """
 
-import argparse
-import re
-import sys
-import urllib.request
-from pathlib import Path
+lazy import argparse
+lazy import re
+lazy import sys
+lazy import urllib.request
+lazy from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from common.tlds import parse_tlds
+lazy from common.tlds import parse_tlds
 
 IANA_URL = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
 OUTPUT = ROOT / "common" / "data" / "tlds.txt"
@@ -25,7 +25,7 @@ def check(text: str) -> None:
     lines = text.splitlines()
     if not lines or not lines[0].startswith("# Version"):
         raise ValueError("doesn't start with IANA's '# Version' line")
-    if bad := [line for line in lines[1:] if line.strip() and not _NAME.match(line.strip())]:
+    if bad := [line for line in lines[1:] if line.strip() and not _NAME.prefixmatch(line.strip())]:
         raise ValueError(f"unexpected entries: {bad[:5]}")
     parse_tlds(text)
 

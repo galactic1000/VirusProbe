@@ -1,25 +1,25 @@
 """The VirusProbe desktop app: connects the window to the scanner."""
 
-import concurrent.futures
-import os
-import queue
-import sqlite3
-import subprocess
-import sys
-import threading
-import tkinter as tk
-import webbrowser
-from collections.abc import Callable, Iterable
-from dataclasses import replace
-from datetime import datetime
-from pathlib import Path
+lazy import concurrent.futures
+lazy import os
+lazy import queue
+lazy import sqlite3
+lazy import subprocess
+lazy import sys
+lazy import threading
+lazy import tkinter as tk
+lazy import webbrowser
+lazy from collections.abc import Callable, Iterable
+lazy from dataclasses import replace
+lazy from datetime import datetime
+lazy from pathlib import Path
 
-import ttkbootstrap as ttk
-from tkinterdnd2 import TkinterDnD
-from ttkbootstrap.dialogs import Messagebox, Querybox  # Querybox: the OS file dialogs; themed ones on Linux
-from ttkbootstrap.utils import scale_size, windowing_system
+lazy import ttkbootstrap as ttk
+lazy from tkinterdnd2 import TkinterDnD
+lazy from ttkbootstrap.dialogs import Messagebox, Querybox  # Querybox: the OS file dialogs; themed ones on Linux
+lazy from ttkbootstrap.utils import scale_size, windowing_system
 
-from common import (
+lazy from common import (
     CACHE_DB,
     TOOL_VERSION,
     UPLOAD_AUTO,
@@ -36,19 +36,19 @@ from common import (
     use_env_file_only,
     write_report,
 )
-from common.service_scan import list_directory
-from common.targets import hash_type, unrecognised_hint
+lazy from common.service_scan import list_directory
+lazy from common.targets import hash_type, unrecognised_hint
 
-from .async_runner import BackgroundAsyncRunner
-from .dialogs import ConfirmDialog, SettingsDialog, SetupDialog
-from .model import Scanners, Settings
-from .popup import Toast
-from .state import SCANNING, SUBMITTING, ItemList, Row
-from .style import THEME, apply_theme, apply_titlebar_theme, light_or_dark
-from .view import ASSETS, MainWindow
-from .workflows import run_batch
+lazy from .async_runner import BackgroundAsyncRunner
+lazy from .dialogs import ConfirmDialog, SettingsDialog, SetupDialog
+lazy from .model import Scanners, Settings
+lazy from .popup import Toast
+lazy from .state import SCANNING, SUBMITTING, ItemList, Row
+lazy from .style import THEME, apply_theme, apply_titlebar_theme, light_or_dark
+lazy from .view import ASSETS, MainWindow
+lazy from .workflows import run_batch
 
-_REPORT_TYPES = [("JSON", "*.json"), ("CSV", "*.csv"), ("Markdown", "*.md"), ("Text", "*.txt")]
+_REPORT_TYPES = (("JSON", "*.json"), ("CSV", "*.csv"), ("Markdown", "*.md"), ("Text", "*.txt"))
 
 
 def setup_at_start(settings: Settings, bad_saved_key: bool) -> bool:

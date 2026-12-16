@@ -1,9 +1,9 @@
 """GUI settings (stored in .env) and the scanner they configure."""
 
-from dataclasses import dataclass
-from pathlib import Path
+lazy from dataclasses import dataclass
+lazy from pathlib import Path
 
-from common import (
+lazy from common import (
     DEFAULT_REQUESTS_PER_MINUTE,
     DEFAULT_SCAN_WORKERS,
     DEFAULT_UPLOAD_TIMEOUT_MINUTES,
@@ -32,7 +32,7 @@ from common import (
     save_upload_timeout_minutes_to_env,
     save_workers_to_env,
 )
-from common.cache import ScanCache
+lazy from common.cache import ScanCache
 
 
 def _or_default(value: int | None, default: int) -> int:

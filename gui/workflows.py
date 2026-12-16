@@ -1,9 +1,9 @@
 """Running a scan or submission for a set of table rows."""
 
-from collections.abc import Callable, Mapping
-from threading import Event
+lazy from collections.abc import Callable, Mapping
+lazy from threading import Event
 
-from common import ScannerService, ScanResult, ScanTarget
+lazy from common import ScannerService, ScanResult, ScanTarget
 
 
 async def run_batch(

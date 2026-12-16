@@ -1,20 +1,20 @@
 """Submitting unknown files and URLs to VirusTotal and waiting for the verdict."""
 
-import asyncio
-import math
-import threading
-from collections.abc import Awaitable
-from pathlib import Path
-from time import monotonic
-from typing import Any
+lazy import asyncio
+lazy import math
+lazy import threading
+lazy from collections.abc import Awaitable
+lazy from pathlib import Path
+lazy from time import monotonic
+lazy from typing import Any
 
-import aiohttp
-from vt import Client as VTClient
-from vt.client import ClientResponse
+lazy import aiohttp
+lazy from vt import Client as VTClient
+lazy from vt.client import ClientResponse
 
-from .models import Stats
-from .rate_limit import AsyncRateLimiter, ScanCancelledError, check_cancel, is_cancelled, sleep_with_cancel_async
-from .service_results import extract_stats
+lazy from .models import Stats
+lazy from .rate_limit import AsyncRateLimiter, ScanCancelledError, check_cancel, is_cancelled, sleep_with_cancel_async
+lazy from .service_results import extract_stats
 
 __all__ = [
     "poll_analysis_async", "poll_interval_seconds", "submit_url_async", "upload_file_async", "upload_timeout",

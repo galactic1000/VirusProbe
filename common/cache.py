@@ -1,15 +1,15 @@
 """SQLite cache of VirusTotal lookups, so repeat scans don't spend API quota."""
 
-import itertools
-import json
-import sqlite3
-import threading
-import time
-from pathlib import Path
-from typing import NamedTuple
+lazy import itertools
+lazy import json
+lazy import sqlite3
+lazy import threading
+lazy import time
+lazy from pathlib import Path
+lazy from typing import NamedTuple
 
-from .env import BASE_DIR
-from .models import Stats
+lazy from .env import BASE_DIR
+lazy from .models import Stats
 
 CACHE_DB: Path = BASE_DIR / ".cache" / "vt_cache.db"
 

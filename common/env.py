@@ -1,13 +1,13 @@
-import codecs
-import io
-import os
-import string
-import sys
-from pathlib import Path
+lazy import codecs
+lazy import io
+lazy import os
+lazy import string
+lazy import sys
+lazy from pathlib import Path
 
-import dotenv
+lazy import dotenv
 
-from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_MINUTES
+lazy from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_MINUTES
 
 if getattr(sys, "frozen", False):
     BASE_DIR = Path(sys.executable).resolve().parent

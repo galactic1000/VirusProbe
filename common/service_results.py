@@ -1,20 +1,22 @@
 """Building ScanResults from VirusTotal objects. The verdict rule itself is in verdicts.py."""
 
-from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
-from typing import Any
+lazy from collections.abc import Mapping
+lazy from datetime import UTC, datetime, timedelta
+lazy from typing import Any
 
-from .models import ResultStatus, ScanResult, ScanTargetKind, Stats, ThreatLevel
-from .verdicts import judge
+lazy from .models import ResultStatus, ScanResult, ScanTargetKind, Stats, ThreatLevel
+lazy from .verdicts import judge
 
 # Detail fields worth showing per lookup type: (VirusTotal attribute, our label).
-_DETAIL_FIELDS: dict[ScanTargetKind, tuple[tuple[str, str], ...]] = {
-    ScanTargetKind.FILE: (
-        ("popular_threat_classification", "threat_label"),
-        ("type_description", "file_type"),
-        ("meaningful_name", "name"),
-        ("first_submission_date", "first_seen"),
-    ),
+_FILE_DETAILS = (
+    ("popular_threat_classification", "threat_label"),
+    ("type_description", "file_type"),
+    ("meaningful_name", "name"),
+    ("first_submission_date", "first_seen"),
+)
+_DETAIL_FIELDS: frozendict[ScanTargetKind, tuple[tuple[str, str], ...]] = frozendict({
+    ScanTargetKind.FILE: _FILE_DETAILS,
+    ScanTargetKind.HASH: _FILE_DETAILS,
     ScanTargetKind.URL: (
         ("title", "title"),
         ("last_final_url", "final_url"),
@@ -33,10 +35,9 @@ _DETAIL_FIELDS: dict[ScanTargetKind, tuple[tuple[str, str], ...]] = {
         ("network", "network"),
         ("reputation", "reputation"),
     ),
-}
-_DETAIL_FIELDS[ScanTargetKind.HASH] = _DETAIL_FIELDS[ScanTargetKind.FILE]
+})
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_DETAIL_LABELS = {"sha256": "SHA-256", "final_url": "Final URL"}
+_DETAIL_LABELS = frozendict({"sha256": "SHA-256", "final_url": "Final URL"})
 
 
 def detail_label(key: str) -> str:
@@ -120,7 +121,7 @@ def found_result(
     stats: Stats,
     *,
     file_hash: str = "",
-    details: dict[str, str] | None = None,
+    details: Mapping[str, str] | None = None,
     cached: bool = False,
     uploaded: bool = False,
 ) -> ScanResult:
@@ -145,7 +146,7 @@ def found_result(
         reason=verdict.reason,
         was_cached=cached,
         was_uploaded=uploaded,
-        details=details or {},
+        details=frozendict(details or {}),
     )
 
 
