@@ -142,7 +142,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "-o", "--output",
         nargs="?",
         const=_OUTPUT_AUTO,
-        metavar="OUTPUT",
+        metavar="FILE",
         help="Write a report (default name: scan_report_YYYYMMDD_HHMMSS.<format>)",
     )
     output.add_argument(
@@ -241,7 +241,7 @@ def _handle_admin_actions(
         except (sqlite3.Error, OSError) as exc:  # e.g. the desktop app has it open
             print(format_colored(f"Couldn't clear the cache: {exc}", Fore.RED), file=sys.stderr)
             sys.exit(_EXIT_ERROR)
-        print(f"Cleared SQLite cache ({deleted} entr{'y' if deleted == 1 else 'ies'}).")
+        print(f"Cleared SQLite cache ({deleted} entr{'y' if deleted == 1 else 'ies'})")
     return args.save_api_key or args.clear_api_key or args.clear_cache
 
 
@@ -383,7 +383,7 @@ def main() -> None:
     try:
         _main()
     except KeyboardInterrupt:  # Ctrl+C outside the scan itself
-        print(format_colored("\nCancelled.", Fore.YELLOW), file=sys.stderr)
+        print(format_colored("\nCancelled", Fore.YELLOW), file=sys.stderr)
         sys.exit(_EXIT_CANCELLED)
     except BrokenPipeError:
         # The reader quit early (e.g. `| head`): exit quietly, without a second error at exit.
@@ -455,14 +455,14 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService, report_f
     if args.upload:
         patterns = ", ".join(args.upload_filter or [])
         what = f"unknown files matching {patterns}" if patterns else "unknown files"
-        print(format_colored(f"Upload mode: {what} and unknown URLs will be submitted to VirusTotal.", Fore.YELLOW))
+        print(format_colored(f"Upload mode: {what} and unknown URLs will be submitted to VirusTotal", Fore.YELLOW))
     if args.output or args.upload or idle_workers:
         print()
 
     targets, warnings = _collect_targets(args)
     print_input_warnings(warnings)
     if not targets:
-        print(format_colored("Nothing to scan: every item was skipped.", Fore.RED), file=sys.stderr)
+        print(format_colored("Nothing to scan: every item was skipped", Fore.RED), file=sys.stderr)
         sys.exit(_EXIT_NOTHING_TO_SCAN)
     # A folder's file count isn't known up front, so show "n of total" only when there's no folder.
     total = None if args.directory else len(targets)
