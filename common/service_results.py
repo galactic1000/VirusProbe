@@ -81,7 +81,7 @@ def _most_common(entries: Any) -> str:
 
 
 def _threat_label(classification: Mapping[str, Any]) -> str:
-    """VirusTotal's suggested label (e.g. "trojan.emotet/tiggre"), else category.name."""
+    """VirusTotal's suggested label (e.g., "trojan.emotet/tiggre"), else category.name."""
     if label := classification.get("suggested_threat_label"):
         return str(label)
     parts = (_most_common(classification.get(field)) for field in ("popular_threat_category", "popular_threat_name"))

@@ -25,7 +25,7 @@ class CacheEntry(NamedTuple):
 
 
 class ScanCache:
-    """Maps a lookup key (e.g. "file:<sha256>") to its last result. Thread-safe: a connection per thread."""
+    """Maps a lookup key (e.g., "file:<sha256>") to its last result. Thread-safe: a connection per thread."""
 
     def __init__(
         self,

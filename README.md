@@ -20,7 +20,7 @@ Grab the build for your system from the
 | Linux (x64) | `VirusProbe-CLI-linux` | `VirusProbe-GUI-linux` |
 | macOS (Apple Silicon) | `VirusProbe-CLI-macos` | `VirusProbe-GUI-macos.zip` (unzips to the app) |
 
-On Linux and macOS, make a downloaded program executable first, e.g.
+On Linux and macOS, make a downloaded program executable first, e.g.,
 `chmod +x VirusProbe-CLI-linux`. The macOS builds aren't signed, so the first time you open one,
 macOS will block it; allow it under System Settings → Privacy & Security. They don't run on Intel
 Macs; run from source there.
@@ -28,7 +28,7 @@ Macs; run from source there.
 ## Running from source
 
 You need Python 3.15 or newer. On Linux you may also need your distribution's Tk package
-(e.g. `python3-tk`) for the desktop app.
+(e.g., `python3-tk`) for the desktop app.
 
 ```bash
 pip install -r requirements-cli.txt    # command-line tool

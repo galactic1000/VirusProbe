@@ -83,7 +83,7 @@ class ScanResult:
     threat_level: ThreatLevel = ThreatLevel.CLEAN
     status: ResultStatus = ResultStatus.OK
     message: str = ""
-    reason: str = ""  # why it got its verdict, e.g. "3 of 92 engines flag it as malicious; ..."
+    reason: str = ""  # why it got its verdict, e.g., "3 of 92 engines flag it as malicious; ..."
     was_cached: bool = False
     was_uploaded: bool = False
     details: frozendict[str, str] = field(default_factory=frozendict, compare=False)

@@ -162,7 +162,7 @@ def _replace(source: Path, target: Path, attempts: int = 4) -> None:
 
 
 def check_report_path(output_path: str) -> Path:
-    """The report's Path; OSError if it can't be a file (e.g. a folder)."""
+    """The report's Path; OSError if it can't be a file (e.g., a folder)."""
     output = Path(output_path)
     if not output.name or output.is_dir():
         raise IsADirectoryError(errno.EISDIR, "That is a folder, not a file name", output_path)

@@ -16,7 +16,7 @@ class FakeRateLimiter:
 
 
 def vt_object(kind: str, object_id: str, attributes: dict[str, Any]) -> vt.Object:
-    """A real vt.Object, so tests see the same types as production (e.g. UserDict, not dict)."""
+    """A real vt.Object, so tests see the same types as production (e.g., UserDict, not dict)."""
     return vt.Object.from_dict({"type": kind, "id": object_id, "attributes": attributes})
 
 

@@ -48,7 +48,7 @@ def _build_parser() -> argparse.ArgumentParser:
     prog = Path(sys.executable).stem if getattr(sys, "frozen", False) else "python cli.py"
     parser = argparse.ArgumentParser(
         prog=prog,
-        description="VirusProbe - check files, hashes, URLs, domains, and IPs against VirusTotal",
+        description="VirusProbe—check files, hashes, URLs, domains, and IPs against VirusTotal",
         # Keep the examples' line breaks.
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -241,7 +241,7 @@ def _handle_admin_actions(args: argparse.Namespace, service: ScannerService) -> 
     if args.clear_cache:
         try:
             deleted = service.clear_cache()
-        except (sqlite3.Error, OSError) as exc:  # e.g. the app has it open
+        except (sqlite3.Error, OSError) as exc:  # e.g., the app has it open
             print(format_colored(f"Couldn't clear the cache: {exc}", Fore.RED), file=sys.stderr)
             sys.exit(_EXIT_ERROR)
         print(f"Cleared SQLite cache ({deleted} entr{'y' if deleted == 1 else 'ies'})")
@@ -395,7 +395,7 @@ def main() -> None:
 
 
 def _stdout_closed() -> bool:
-    """The reader quit early, e.g. `| head`. Windows raises EINVAL, not BrokenPipeError."""
+    """The reader quit early, e.g., `| head`. Windows raises EINVAL, not BrokenPipeError."""
     try:
         sys.stdout.flush()
     except OSError:

@@ -73,7 +73,7 @@ def normalize_domain(text: str) -> str | None:
         except UnicodeError:  # idna.IDNAError included
             return None
     if not _DOMAIN_RE.prefixmatch(value) or value.rpartition(".")[2] not in TLDS:
-        return None  # e.g. invoice.pdf: no such top-level domain
+        return None  # e.g., invoice.pdf: no such top-level domain
     return value
 
 

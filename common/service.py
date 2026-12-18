@@ -120,7 +120,7 @@ class ScannerService:
     # -- cache and session -------------------------------------------------
 
     def init_cache(self) -> None:
-        """Scanning still works without one, e.g. from a read-only folder."""
+        """Scanning still works without one, e.g., from a read-only folder."""
         try:
             self._cache.open()
             self._cache_ready = True
@@ -245,7 +245,7 @@ class ScannerService:
         in_flight: dict[str, asyncio.Future[ScanResult]],
         cancel_event: threading.Event | None,
     ) -> ScanResult:
-        """Duplicates (e.g. identical files) wait for the first. An item that may be uploaded never waits on one that
+        """Duplicates (e.g., identical files) wait for the first. An item that may be uploaded never waits on one that
         may not: that lookup ends at "not found"."""
         key = _cache_key(kind, value)
         upload_key = f"{key} upload"
@@ -299,7 +299,7 @@ class ScannerService:
                 return await self._submit_and_wait(kind, value, file_path, cancel_event)
             await self._cache_put(key, None)
             return not_found_result(kind, value)
-        except Exception as exc:  # noqa: BLE001  # e.g. network failure: report it on this item and carry on
+        except Exception as exc:  # noqa: BLE001  # e.g., network failure: report it on this item and carry on
             return error_result(kind, value, describe_error(exc))
 
         stats = extract_stats(obj.get("last_analysis_stats") or {})

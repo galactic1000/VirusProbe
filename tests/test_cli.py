@@ -64,7 +64,7 @@ class FakeService:
 
 @pytest.fixture(autouse=True)
 def in_temp_folder(tmp_path, monkeypatch) -> None:
-    """Reports the tests write (e.g. -o with no name) land here, not in the project."""
+    """Reports the tests write (e.g., -o with no name) land here, not in the project."""
     monkeypatch.chdir(tmp_path)
 
 

@@ -316,7 +316,7 @@ def test_scan_picks_up_leftover_unknown_items_in_auto_mode(app_stub, started, mo
 def test_report_only_mode_never_uploads(app_stub, started) -> None:
     [row] = _not_found_urls(app_stub, "http://a.example.com/")
     app_stub.view.selected_iids.return_value = [row.iid]
-    app_stub.on_upload()  # e.g. a stale menu
+    app_stub.on_upload()  # e.g., a stale menu
     assert row.status == "Not found"
     app_stub.runner.submit.assert_not_called()
 
@@ -497,7 +497,7 @@ def test_a_system_theme_switch_is_followed_only_on_system(app_stub, mocker, mode
 
 def test_a_theme_switch_restyles_every_shown_window(app_stub, mocker, tk_root) -> None:
     settings = tk.Toplevel(tk_root)
-    message = tk.Toplevel(settings)  # e.g. a message box from Settings
+    message = tk.Toplevel(settings)  # e.g., a message box from Settings
     tk_root.update()
     app_stub.tk, app_stub._w = tk_root.tk, "."  # the hidden main window
     mocker.patch.object(app_stub, "nametowidget", tk_root.nametowidget)
@@ -520,7 +520,7 @@ def test_settings_canceled(app_stub, mocker) -> None:
 def test_settings_do_not_open_mid_scan(app_stub, mocker) -> None:
     dialog = mocker.patch.object(app_module, "SettingsDialog")
     app_stub.busy = SCANNING
-    app_stub.on_settings()  # e.g. from the key/rate line
+    app_stub.on_settings()  # e.g., from the key/rate line
     dialog.assert_not_called()
 
 

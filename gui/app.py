@@ -433,7 +433,7 @@ class VirusProbeGUI(ttk.Window):
         if open_it:
             try:
                 open_path(path)
-            except OSError as exc:  # e.g. no app for .md files
+            except OSError as exc:  # e.g., no app for .md files
                 self._set_status(f"Report saved, but couldn't open it: {exc.strerror or exc}")
 
     def on_settings(self) -> None:

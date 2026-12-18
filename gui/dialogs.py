@@ -458,7 +458,7 @@ class SettingsDialog(Dialog):
             widget.state(state)
 
     def _on_return(self, event: tk.Event) -> None:
-        """Enter saves, except on a button: there it presses only that button (e.g. Clear)."""
+        """Enter saves, except on a button: there it presses only that button (e.g., Clear)."""
         if event.widget.winfo_class() != "TButton":
             self._on_save()
 
