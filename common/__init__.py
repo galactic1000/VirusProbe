@@ -43,7 +43,7 @@ lazy from .service_results import detail_label
 lazy from .targets import detect, indicator_lines, unique
 
 TOOL_NAME = "VirusProbe"
-TOOL_VERSION = "1.3.5"  # release.yml checks that a release's tag matches this
+TOOL_VERSION = "1.4.0"  # release.yml checks that a release's tag matches this
 
 __all__ = [
     "API_KEY_RULE",
