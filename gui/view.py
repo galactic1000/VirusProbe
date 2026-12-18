@@ -4,8 +4,9 @@ from pathlib import Path
 lazy import math
 lazy import tkinter as tk
 lazy from collections import Counter
-lazy from collections.abc import Iterable
+lazy from collections.abc import Callable, Iterable
 lazy from tkinter import font as tkfont
+lazy from typing import Any
 
 from tkinterdnd2 import DND_FILES  # not lazy: loading it gives widgets drop_target_register
 lazy import ttkbootstrap as ttk
@@ -67,13 +68,26 @@ def _replace_states(style: ttk.Style, name: str, option: str, dropping: str, *ad
     style.map(name, **{option: [*kept, *added]})
 
 
+def _quiet_link(parent: tk.Misc, command: Callable[[], object], **options: Any) -> ttk.Label:
+    """Muted text that runs `command` when clicked; full-strength and underlined on hover."""
+    label = ttk.Label(parent, cursor="hand2", style="Muted.TLabel", **options)
+    label.bind("<Button-1>", lambda _e: command())
+    label.bind("<Enter>", lambda _e: label.configure(style="Hover.TLabel"))
+    label.bind("<Leave>", lambda _e: label.configure(style="Muted.TLabel"))
+    return label
+
+
 class MainWindow:
     def __init__(self, root: VirusProbeGUI) -> None:
         self.root = root
         base = tkfont.nametofont("TkDefaultFont")
         self.bold_font = base.copy()
         self.bold_font.configure(weight="bold")
+        self.title_font = self.bold_font.copy()  # the details' title, above their bold field labels
+        self.title_font.configure(size=base.actual("size") + 2)
         self.mono_font = tkfont.nametofont("TkFixedFont")
+        self.underline_font = base.copy()
+        self.underline_font.configure(underline=True)
 
         self.entry_var = tk.StringVar()
         self.status_var = tk.StringVar(value="Ready")
@@ -131,7 +145,7 @@ class MainWindow:
         bar = ttk.Frame(parent, padding=self._px((14, 12, 14, 8)))
         bar.pack(fill=tk.X)
         self.settings_btn = ttk.Button(
-            bar, text="Settings", icon="gear", command=self.root.on_settings, bootstyle="link"
+            bar, text="Settings", icon="gear", command=self.root.on_settings, style="Flat.TButton"
         )
         self.settings_btn.pack(side=tk.RIGHT, padx=self._px((6, 0)))
         self.scan_btn = ttk.Button(bar, text="Scan", width=9, command=self.root.on_scan, bootstyle="primary")
@@ -257,12 +271,8 @@ class MainWindow:
             bar, text="Clear list", icon="trash3", command=self.root.on_clear, bootstyle="neutral-outline"
         )
         self.clear_btn.pack(side=tk.RIGHT, padx=self._px((0, 8)))
-        header = ttk.Label(bar, textvariable=self.header_var, cursor="hand2", style="Muted.TLabel")
+        header = _quiet_link(bar, self.root.on_settings, textvariable=self.header_var)
         header.pack(side=tk.RIGHT, padx=self._px((10, 16)))
-        header.bind("<Button-1>", lambda _e: self.root.on_settings())
-        # Full-strength text under the pointer shows that it can be clicked.
-        header.bind("<Enter>", lambda _e: header.configure(style="TLabel"))
-        header.bind("<Leave>", lambda _e: header.configure(style="Muted.TLabel"))
         # Packed last: it takes the space left and wraps there.
         self.status_label = ttk.Label(bar, textvariable=self.status_var, style="Muted.TLabel")
         self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -374,6 +384,20 @@ class MainWindow:
         muted = readable(mix(colors.fg, colors.bg, 0.4), colors.bg, colors.fg)
         field = style.lookup("Treeview", "background") or colors.inputbg
         style.configure("Muted.TLabel", foreground=muted)
+        # Clickable text underlines on hover, muted (_quiet_link) or blue (link_button).
+        style.configure("Hover.TLabel", font=self.underline_font)
+        # Flat buttons of our own: ttkbootstrap's links turn a pale cyan on hover, hard to read on white.
+        style.configure(
+            "Flat.TButton", foreground=colors.fg, background=colors.bg, relief=tk.FLAT, focuscolor=colors.fg
+        )
+        # ttkbootstrap draws icons in these colours too.
+        flat_colours = [
+            ("disabled", style.lookup("TButton", "foreground", ["disabled"])),
+            ("hover", "!disabled", colors.primary),
+        ]
+        style.map("Flat.TButton", foreground=flat_colours, background=[])
+        style.configure("Hyperlink.Flat.TButton", foreground=colors.primary, focuscolor=colors.primary, padding=0)
+        style.map("Hyperlink.Flat.TButton", font=[("hover", "!disabled", self.underline_font)])
         style.configure("Error.TLabel", foreground=readable(colors.danger, colors.bg, colors.fg))  # dim on dark
         style.configure("Placeholder.TLabel", foreground=muted, background=colors.inputbg)
         style.configure("Empty.TLabel", background=field, foreground=muted)
@@ -654,7 +678,7 @@ class MainWindow:
         identity.grid(row=0, column=0, rowspan=rows, sticky=tk.NW, padx=self._px((0, 24)))
         is_hash = row.kind is ScanTargetKind.HASH
         title = f"{hash_type(row.target.value)} hash" if is_hash else row.name
-        ttk.Label(identity, text=title, font=self.bold_font, wraplength=self._identity_width).pack(anchor=tk.W)
+        ttk.Label(identity, text=title, font=self.title_font, wraplength=self._identity_width).pack(anchor=tk.W)
         if row.file_hash:
             ttk.Label(
                 identity, text=row.file_hash, font=self.mono_font, style="Muted.TLabel", wraplength=self._identity_width
@@ -664,13 +688,13 @@ class MainWindow:
         if row.link is not None:
             open_link = link_button(links, "Open in VirusTotal ↗", self.root.on_open_link)
             open_link.pack(side=tk.LEFT, padx=self._px((0, 14)))
-        link_button(links, f"Copy {row.copy_what}", self.root.on_copy).pack(side=tk.LEFT)
+        _quiet_link(links, self.root.on_copy, text=f"Copy {row.copy_what}").pack(side=tk.LEFT)
 
         for index, (caption, value) in enumerate(fields):
             cell = ttk.Frame(body)
             row_index, column = divmod(index, self._field_columns)
             cell.grid(row=row_index, column=column + 1, sticky=tk.NW, padx=self._px((0, 20)), pady=self._px((0, 8)))
-            ttk.Label(cell, text=caption, style="Muted.TLabel").pack(anchor=tk.W)
+            ttk.Label(cell, text=caption, font=self.bold_font, style="Muted.TLabel").pack(anchor=tk.W)
             value_label = ttk.Label(cell, text=value, wraplength=self._field_wrap)
             value_label.pack(anchor=tk.W)
             self._value_labels.append(value_label)

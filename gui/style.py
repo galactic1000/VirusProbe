@@ -77,8 +77,8 @@ def apply_theme(theme_mode: str) -> None:
 
 
 def link_button(parent: tk.Misc, text: str, command: Callable[[], object]) -> ttk.Button:
-    """Blue link text that shows a hand on hover."""
-    return ttk.Button(parent, text=text, command=command, bootstyle="primary-link", padding=0, cursor="hand2")
+    """Blue link text that shows a hand on hover. Its style is set up in MainWindow._configure_styles."""
+    return ttk.Button(parent, text=text, command=command, style="Hyperlink.Flat.TButton", cursor="hand2")
 
 
 def apply_titlebar_theme(window: tk.Wm, theme_mode: str) -> None:
