@@ -47,16 +47,16 @@ def test_escape_sequences_from_a_page_never_reach_the_terminal(capsys) -> None:
     print_result(error_result(K.URL, "https://evil.example.com/", "boom\x1b[1A"))
     print_scan_summary([error_result(K.URL, "https://evil.example.com/", "boom\x1b]0;title\x07")])
     printed = capsys.readouterr().out
-    colourless = printed.replace("\x1b[0m", "").replace("\x1b[2m", "")
+    colorless = printed.replace("\x1b[0m", "").replace("\x1b[2m", "")
     for code in ("\x1b[1A", "\x1b[2K", "\x1b[2J", "\x1b]0;", "\r", "\u202e", "\x07"):
-        assert code not in colourless
+        assert code not in colorless
 
 
 def test_an_invalid_hash_is_not_labelled_sha_256() -> None:
     assert item_label(error_result(K.HASH, "xyz", "Invalid hash")) == "xyz"
 
 
-def test_the_verdict_keeps_its_colour_when_the_message_wraps(capsys) -> None:
+def test_the_verdict_keeps_its_color_when_the_message_wraps(capsys) -> None:
     print_result(error_result(K.FILE, "f", "x" * 150))
     assert display.format_colored("Error", display.Style.BRIGHT + display.Fore.RED) in capsys.readouterr().out
 

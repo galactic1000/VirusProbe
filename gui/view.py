@@ -20,13 +20,13 @@ lazy from .app import VirusProbeGUI
 lazy from .popup import MenuItem, PopupMenu
 lazy from .state import Row, TableRows, search_text, sort_keys
 lazy from .style import (
-    READABLE, app_styles, contrast, default_font, flat_colours, link_button, mix, muted, quiet_link, readable,
-    selection_colour,
+    READABLE, app_styles, contrast, default_font, flat_colors, link_button, mix, muted, quiet_link, readable,
+    selection_color,
 )
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 _ALL = ""  # the filter that shows every row
-_FILTERS = (  # value, caption; refresh_theme colours them
+_FILTERS = (  # value, caption; refresh_theme colors them
     (_ALL, "All"),
     (str(ThreatLevel.MALICIOUS), "Malicious"),
     (str(ThreatLevel.SUSPICIOUS), "Suspicious"),
@@ -84,7 +84,7 @@ class MainWindow:
         self.filter_var = tk.StringVar(value=_ALL)
         self._rows = TableRows()
         self._hidden: set[str] = set()  # rows the filter detached
-        self._row_tag: dict[str, str] = {}  # each row's colour tag
+        self._row_tag: dict[str, str] = {}  # each row's color tag
         self._hover: str | None = None  # the row under the mouse
         self._selected: set[str] = set()  # drawn with "-selected" tags
         self._chips: dict[str, tuple[ttk.Radiobutton, str]] = {}
@@ -283,7 +283,7 @@ class MainWindow:
         for name in self.tree["columns"]:
             self.tree.column(name, stretch=name == stretching)
 
-    # Tk can't colour selected or hovered rows by tag, so "-selected" and "-hover" tags do it.
+    # Tk can't color selected or hovered rows by tag, so "-selected" and "-hover" tags do it.
     def _tags(self, iid: str) -> tuple[str, ...]:
         tag = self._row_tag.get(iid, "")
         if iid in self._selected:
@@ -364,7 +364,7 @@ class MainWindow:
         """Sizes and borders: set once, as theme switches keep them."""
         style = ttk.Style()
         style.configure("Treeview", rowheight=_row_height(tkfont.nametofont("TkDefaultFont").metrics("linespace")))
-        style.configure("Treeview.Heading", relief=tk.RAISED, borderwidth=1)  # edges coloured below
+        style.configure("Treeview.Heading", relief=tk.RAISED, borderwidth=1)  # edges colored below
         # ttkbootstrap's 2 px sash is too thin.
         style.configure("Sash", sashthickness=self._px(6), gripcount=0)
 
@@ -378,7 +378,7 @@ class MainWindow:
         style.configure("Search.TEntry", padding=self._px((6, 6, 34, 6)))
         style.configure("Field.Flat.TButton", background=colors.inputbg, padding=self._px((6, 2)))
         # Icons read only their own style.
-        style.map("Field.Flat.TButton", foreground=flat_colours(style))
+        style.map("Field.Flat.TButton", foreground=flat_colors(style))
         style.configure("Empty.TLabel", background=field, foreground=muted(colors))
         # The theme draws no column lines.
         heading = style.lookup("Treeview.Heading", "background") or colors.bg
@@ -404,7 +404,7 @@ class MainWindow:
         # Quiet blue-grey: cyan was too loud.
         not_found = mix(colors.info, grey, _NOT_FOUND_GREY)
         hover = mix(field, colors.fg, 0.06)
-        selected = selection_colour(style)
+        selected = selection_color(style)
         # Readable on the hover grey.
         texts = {
             "clean": readable(colors.success, hover, colors.fg),
@@ -413,18 +413,18 @@ class MainWindow:
         }
         self.tree.tag_configure("hover", background=hover)
         self.tree.tag_configure("selected", background=selected)
-        for tag, (colour, strength) in tints.items():
-            self.tree.tag_configure(tag, background=mix(field, colour, strength))
-            self.tree.tag_configure(f"{tag}-hover", background=mix(field, colour, strength + 0.08))
-            chosen = mix(field, colour, strength + (_SELECTED_TINT_DARK if dark else _SELECTED_TINT_LIGHT))
+        for tag, (color, strength) in tints.items():
+            self.tree.tag_configure(tag, background=mix(field, color, strength))
+            self.tree.tag_configure(f"{tag}-hover", background=mix(field, color, strength + 0.08))
+            chosen = mix(field, color, strength + (_SELECTED_TINT_DARK if dark else _SELECTED_TINT_LIGHT))
             text = colors.fg if contrast(colors.fg, chosen) >= READABLE else colors.bg
             self.tree.tag_configure(f"{tag}-selected", background=chosen, foreground=text)
-        for tag, colour in texts.items():
-            self.tree.tag_configure(tag, foreground=colour)
-            self.tree.tag_configure(f"{tag}-hover", foreground=colour, background=hover)
-            on_selected = readable(mix(colour, colors.fg, 0.35), selected, colors.fg)
+        for tag, color in texts.items():
+            self.tree.tag_configure(tag, foreground=color)
+            self.tree.tag_configure(f"{tag}-hover", foreground=color, background=hover)
+            on_selected = readable(mix(color, colors.fg, 0.35), selected, colors.fg)
             self.tree.tag_configure(f"{tag}-selected", foreground=on_selected, background=selected)
-        # Filters in verdict colours.
+        # Filters in verdict colors.
         filters = {
             ThreatLevel.MALICIOUS: red,
             ThreatLevel.SUSPICIOUS: _SUSPICIOUS_ORANGE,
@@ -432,22 +432,22 @@ class MainWindow:
             ThreatLevel.NOT_FOUND: not_found,
             ThreatLevel.ERROR: grey,
         }
-        outlines = {str(level): readable(colour, colors.bg, colors.fg) for level, colour in filters.items()}
-        for value, colour in outlines.items():
-            self._chips[value][0].configure(bootstyle=f"{colour}-outline-toolbutton")
+        outlines = {str(level): readable(color, colors.bg, colors.fg) for level, color in filters.items()}
+        for value, color in outlines.items():
+            self._chips[value][0].configure(bootstyle=f"{color}-outline-toolbutton")
         # All: light grey when chosen.
         all_style = self._chips[_ALL][0].cget("style")
         style.configure(all_style, foreground=colors.fg, bordercolor=colors.fg)
         fill = mix(colors.bg, colors.fg, 0.2 if dark else 0.14)
         chosen = {"background": fill, "lightcolor": fill, "darkcolor": fill, "bordercolor": colors.fg}
-        for option, colour in chosen.items():
-            _replace_states(style, all_style, option, "selected", ("selected", "!disabled", colour))
+        for option, color in chosen.items():
+            _replace_states(style, all_style, option, "selected", ("selected", "!disabled", color))
         # Hover: a faint wash.
-        washes = {value: (colour, 0.16 if dark else 0.1) for value, colour in outlines.items()}
+        washes = {value: (color, 0.16 if dark else 0.1) for value, color in outlines.items()}
         washes[_ALL] = (colors.fg, 0.07 if dark else 0.05)
-        for value, (colour, strength) in washes.items():
+        for value, (color, strength) in washes.items():
             chip_style = self._chips[value][0].cget("style")
-            wash = mix(colors.bg, colour, strength)
+            wash = mix(colors.bg, color, strength)
             for option in ("background", "lightcolor", "darkcolor"):
                 _replace_states(style, chip_style, option, "hover", ("hover", "!selected", "!disabled", wash))
         # A shade off, so it's visible.

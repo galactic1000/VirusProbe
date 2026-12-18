@@ -49,7 +49,7 @@ def _width() -> int:
 
 
 def _wrap(text: str, indent: str, *, highlight: str, color: str) -> str:
-    """Wrap text to the terminal, then colour `highlight`, so escape codes don't count towards widths."""
+    """Wrap text to the terminal, then color `highlight`, so escape codes don't count towards widths."""
     wrapped = textwrap.fill(
         text, _width() - 1, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False
     )

@@ -20,7 +20,7 @@ def plain(text: str) -> str:
 
 @pytest.fixture
 def out(capsys):
-    """Everything printed so far, without colour codes."""
+    """Everything printed so far, without color codes."""
     return lambda: plain(capsys.readouterr().out)
 
 

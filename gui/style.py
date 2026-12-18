@@ -1,4 +1,4 @@
-"""Light and dark themes, including following the system setting, colour helpers, and links."""
+"""Light and dark themes, including following the system setting, color helpers, and links."""
 
 import sys
 from functools import cache
@@ -37,13 +37,13 @@ def _rgb(color: str) -> list[int]:
 
 
 def mix(color: str, other: str, amount: float) -> str:
-    """Blend two #rrggbb colours: amount=0 gives `color`, 1 gives `other`."""
+    """Blend two #rrggbb colors: amount=0 gives `color`, 1 gives `other`."""
     pairs = zip(_rgb(color), _rgb(other), strict=True)
     return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in pairs)
 
 
 def contrast(color: str, other: str) -> float:
-    """WCAG contrast ratio of two #rrggbb colours, from 1 (none) to 21 (black on white)."""
+    """WCAG contrast ratio of two #rrggbb colors, from 1 (none) to 21 (black on white)."""
 
     def linear(x: float) -> float:
         return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
@@ -73,7 +73,7 @@ def light_or_dark(theme_mode: str) -> str:
 
 
 def apply_theme(theme_mode: str) -> None:
-    """on_theme_change hooks recolour the rest."""
+    """on_theme_change hooks recolor the rest."""
     Style.get_instance().theme_mode = light_or_dark(theme_mode)
 
 
@@ -81,13 +81,13 @@ def muted(colors: ttk.Colors) -> str:
     return readable(mix(colors.fg, colors.bg, 0.4), colors.bg, colors.fg)
 
 
-def selection_colour(style: Style) -> str:
-    """A subtle grey: the theme's drowns coloured text, and blue reads as Not found."""
+def selection_color(style: Style) -> str:
+    """A subtle grey: the theme's drowns colored text, and blue reads as Not found."""
     field = style.lookup("Treeview", "background") or style.colors.inputbg
     return mix(field, style.colors.fg, 0.16)
 
 
-def flat_colours(style: Style) -> list[tuple[str, ...]]:
+def flat_colors(style: Style) -> list[tuple[str, ...]]:
     disabled = style.lookup("TButton", "foreground", ["disabled"])
     return [("disabled", disabled), ("hover", "!disabled", style.colors.primary)]
 
@@ -107,7 +107,7 @@ def app_styles(style: Style) -> None:
     style.configure("Error.TLabel", foreground=readable(colors.danger, colors.bg, colors.fg))  # dim on dark
     # ttkbootstrap's links turn cyan on hover.
     style.configure("Flat.TButton", foreground=colors.fg, background=colors.bg, relief=tk.FLAT, focuscolor=colors.fg)
-    style.map("Flat.TButton", foreground=flat_colours(style), background=[])
+    style.map("Flat.TButton", foreground=flat_colors(style), background=[])
     # Links underline on hover.
     hover = [("hover", "!disabled", default_font(underline=True))]
     style.configure("Hyperlink.Flat.TButton", foreground=colors.primary, focuscolor=colors.primary, padding=0)
@@ -115,7 +115,7 @@ def app_styles(style: Style) -> None:
     style.configure("Quiet.Flat.TButton", foreground=grey, focuscolor=grey, padding=0)
     style.map("Quiet.Flat.TButton", font=hover, foreground=[("hover", "!disabled", colors.fg)])
     # Like a selected table row.
-    style.configure("PopupActive.TLabel", background=selection_colour(style), foreground=colors.fg)
+    style.configure("PopupActive.TLabel", background=selection_color(style), foreground=colors.fg)
 
 
 def link_button(parent: tk.Misc, text: str, command: Callable[[], object]) -> ttk.Button:
@@ -225,7 +225,7 @@ def _mac_prefers_dark() -> bool | None:
 
 
 def _linux_theme() -> Iterator[bool]:
-    """Whether the desktop is dark now, then again each time its portal announces a new colour scheme."""
+    """Whether the desktop is dark now, then again each time its portal announces a new color scheme."""
     rule = MatchRule(type="signal", interface=_PORTAL_SETTINGS, member="SettingChanged", path=_PORTAL_PATH)
     rule.add_arg_condition(0, _COLOR_SCHEME[0])  # only appearance settings
     read = new_method_call(DBusAddress(_PORTAL_PATH, _PORTAL, _PORTAL_SETTINGS), "Read", "ss", _COLOR_SCHEME)

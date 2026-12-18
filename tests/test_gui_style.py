@@ -124,7 +124,7 @@ def test_windows_theme_is_read_again_after_each_change(mocker) -> None:
     assert notify.call_args.args[1:] == (False, 4, None, False)  # this key only, synchronously
 
 
-def test_linux_theme_follows_the_portals_colour_scheme_signals(mocker) -> None:
+def test_linux_theme_follows_the_portals_color_scheme_signals(mocker) -> None:
     bus = _session_bus(mocker)
     bus.send_and_get_reply.return_value = _reply(mocker, MessageType.method_return, ("v", ("u", 0)))
     bus.recv_until_filtered.side_effect = [
