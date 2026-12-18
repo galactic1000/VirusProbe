@@ -23,7 +23,7 @@ CLEAN, SUSPICIOUS, MALICIOUS = ThreatLevel.CLEAN, ThreatLevel.SUSPICIOUS, Threat
         (K.HASH, Stats(66, 0, 0, 2), MALICIOUS),  # EICAR, as seen live
         (K.FILE, Stats(4, 0, 0, 26), SUSPICIOUS),  # few engines: the floor of 5 applies
         (K.FILE, Stats(5, 0, 0, 25), MALICIOUS),
-        # URLs, domains and IPs: one blocklist entry is noise; 5% (at least 5) is Malicious.
+        # URLs, domains, and IPs: one blocklist entry is noise; 5% (at least 5) is Malicious.
         (K.IP, Stats(1, 0, 57, 34), CLEAN),  # 1.1.1.1 and 8.8.8.8, as seen live
         (K.DOMAIN, Stats(2, 0, 60, 30), SUSPICIOUS),
         (K.URL, Stats(4, 0, 60, 29), SUSPICIOUS),
@@ -64,6 +64,7 @@ def test_verdict_reasons(kind, stats, reason) -> None:
 
 def test_reason_reaches_results_display_and_reports(tmp_path, capsys) -> None:
     result = found_result(K.IP, "1.1.1.1", Stats(1, 0, 57, 34))
+    assert result.reason.startswith("Only 1 of 92")  # not empty, which every "in" below would accept
     assert (result.threat_level, result.to_dict()["reason"]) == (CLEAN, result.reason)
 
     print_result(result)

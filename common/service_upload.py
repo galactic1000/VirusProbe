@@ -14,18 +14,14 @@ lazy from vt.client import ClientResponse
 
 lazy from .models import Stats
 lazy from .rate_limit import (
-    CANCEL_CHECK_INTERVAL,
-    AsyncRateLimiter,
-    ScanCancelledError,
-    check_cancel,
-    is_cancelled,
-    sleep_with_cancel_async,
+    CANCEL_CHECK_INTERVAL, AsyncRateLimiter, ScanCancelledError, check_cancel, is_cancelled, sleep_with_cancel_async
 )
 lazy from .service_results import extract_stats
 
-__all__ = [
-    "poll_analysis_async", "poll_interval_seconds", "submit_url_async", "upload_file_async", "upload_timeout",
-]
+
+class AnalysisTimeoutError(Exception):
+    """VirusTotal had no verdict within the upload timeout."""
+
 
 _DIRECT_UPLOAD_LIMIT = 32 * 1024 * 1024  # bigger files need a one-off upload URL
 _UPLOAD_MAX_SIZE = 650 * 1024 * 1024  # VirusTotal's hard limit
@@ -83,7 +79,7 @@ async def upload_file_async(
     file_path: str,
     cancel_event: threading.Event | None = None,
 ) -> str:
-    """Upload a file and return the analysis ID. Only the file name is sent, never the local path."""
+    """Returns the analysis ID. Only the file name is sent, never the local path."""
     path = Path(file_path)
     file_size = (await asyncio.to_thread(path.stat)).st_size
     if file_size > _UPLOAD_MAX_SIZE:
@@ -110,7 +106,6 @@ async def submit_url_async(
     url: str,
     cancel_event: threading.Event | None = None,
 ) -> str:
-    """Ask VirusTotal to scan a URL and return the analysis ID."""
     analysis = await rate_limiter.request(lambda: client.scan_url_async(url), cancel_event)
     return analysis.id
 
@@ -135,7 +130,7 @@ async def poll_analysis_async(
     while True:
         check_cancel(cancel_event)
         if deadline is not None and monotonic() > deadline:
-            raise TimeoutError(f"VirusTotal analysis timed out after {timeout_minutes} minute(s)")
+            raise AnalysisTimeoutError(f"VirusTotal analysis timed out after {timeout_minutes} minute(s)")
         analysis = await rate_limiter.request(lambda: client.get_object_async(f"/analyses/{analysis_id}"), cancel_event)
         if analysis.status == "completed":
             return extract_stats(analysis.stats)

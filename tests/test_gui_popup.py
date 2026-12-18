@@ -1,6 +1,6 @@
 import pytest
 
-from gui.popup import Toast
+from gui.popup import PopupMenu, Toast
 from gui.view import ASSETS
 
 
@@ -43,11 +43,16 @@ def test_shows_the_apps_icon(toast) -> None:
     assert [str(image) for image in icon.cget("image")] == [str(toast._icon)]
 
 
-def test_a_new_notice_replaces_the_old_one(toast) -> None:
+def test_a_new_notice_replaces_the_old_one(toast, tk_root) -> None:
+    tk_root.tk.eval("set ::errors {}; proc bgerror {message} {lappend ::errors $message}")
     toast.show("Scan complete", "1 clean")
     first = toast._notice.toplevel
     toast.show("Upload complete", "1 malicious")
     assert not first.winfo_exists() and toast._notice.toplevel.winfo_exists()
+    for _ in range(10):  # long enough for a fade step
+        tk_root.after(10)
+        tk_root.update()
+    assert tk_root.tk.eval("set ::errors") == ""
 
 
 def test_a_click_brings_the_app_forward(toast, tk_root, mocker) -> None:
@@ -66,3 +71,47 @@ def test_a_click_brings_the_app_forward(toast, tk_root, mocker) -> None:
 
 def test_the_icon_is_made_once_per_size(toast) -> None:
     assert toast._app_icon(32) is toast._app_icon(32)
+
+
+@pytest.fixture
+def menu(tk_root):
+    menu = PopupMenu(tk_root)
+    chosen: list[str] = []
+    items = [("Open", lambda: chosen.append("Open")), None, ("Copy", lambda: chosen.append("Copy"))]
+    items.append(("Remove", lambda: chosen.append("Remove")))
+    menu.show(items, 10, 10)
+    yield menu, chosen
+    menu.close()
+
+
+def _active(menu) -> str:
+    return menu._items[menu._active][0].cget("text")
+
+
+def test_menu_arrows_skip_the_divider_and_wrap_around(menu) -> None:
+    menu, _ = menu
+    menu._move(-1)  # nothing highlighted: Up goes to the last item
+    assert _active(menu) == "Remove"
+    menu._move(1)
+    assert _active(menu) == "Open"
+    menu._move(1)
+    assert _active(menu) == "Copy"
+
+
+def test_menu_enter_runs_the_highlighted_item_and_closes(menu) -> None:
+    menu, chosen = menu
+    menu._choose_active()  # nothing highlighted: nothing happens
+    menu._move(1)
+    menu._choose_active()
+    assert chosen == ["Open"] and menu._window is None
+
+
+def test_menu_opens_above_and_left_near_the_screen_edge(tk_root) -> None:
+    menu = PopupMenu(tk_root)
+    right, bottom = tk_root.winfo_screenwidth() - 5, tk_root.winfo_screenheight() - 5
+    menu.show([("Open", lambda: None)], right, bottom)
+    try:
+        menu._window.update_idletasks()
+        assert menu._window.winfo_x() < right and menu._window.winfo_y() < bottom
+    finally:
+        menu.close()

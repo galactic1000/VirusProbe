@@ -72,7 +72,7 @@ def test_write_report_csv(tmp_path) -> None:
     assert rows[0]["threat_level"] == "Malicious"
 
 
-@pytest.mark.parametrize("fmt,expected", [
+@pytest.mark.parametrize(("fmt", "expected"), [
     ("txt", ["VIRUSPROBE REPORT", "Total: 2"]),
     ("md", ["# VirusProbe Report", "| Item | Type |"]),
 ])
@@ -100,10 +100,12 @@ _ERROR_RESULT = ScanResult(
 
 
 @pytest.mark.parametrize("fmt", ["md", "txt"])
-def test_write_report_includes_errors_in_summary(tmp_path, fmt) -> None:
+def test_write_report_includes_errors_and_why(tmp_path, fmt) -> None:
     out = tmp_path / f"report.{fmt}"
     write_report([_ERROR_RESULT], str(out), fmt)
-    assert "Errors: 1" in out.read_text(encoding="utf-8")
+    text = out.read_text(encoding="utf-8")
+    assert "Errors: 1" in text
+    assert "File not found" in text
 
 
 def test_write_report_md_escapes_pipe_in_item(tmp_path) -> None:

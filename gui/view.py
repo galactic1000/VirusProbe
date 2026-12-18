@@ -4,9 +4,8 @@ from pathlib import Path
 lazy import math
 lazy import tkinter as tk
 lazy from collections import Counter
-lazy from collections.abc import Callable, Iterable
+lazy from collections.abc import Iterable
 lazy from tkinter import font as tkfont
-lazy from typing import Any
 
 from tkinterdnd2 import DND_FILES  # not lazy: loading it gives widgets drop_target_register
 lazy import ttkbootstrap as ttk
@@ -20,17 +19,19 @@ lazy from common.targets import hash_type
 lazy from .app import VirusProbeGUI
 lazy from .popup import MenuItem, PopupMenu
 lazy from .state import Row, TableRows, search_text, sort_keys
-lazy from .style import READABLE, contrast, link_button, mix, readable
+lazy from .style import (
+    READABLE, app_styles, contrast, flat_colours, link_button, mix, muted, quiet_link, readable, selection_colour
+)
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 _ALL = ""  # the filter that shows every row
-_FILTERS = (  # value, caption, colour
-    (_ALL, "All", "neutral"),  # colours set in refresh_theme, as are the verdicts'
-    (str(ThreatLevel.MALICIOUS), "Malicious", "danger"),
-    (str(ThreatLevel.SUSPICIOUS), "Suspicious", "warning"),
-    (str(ThreatLevel.CLEAN), "Clean", "success"),
-    (str(ThreatLevel.NOT_FOUND), "Not found", "info"),
-    (str(ThreatLevel.ERROR), "Errors", "secondary"),
+_FILTERS = (  # value, caption; refresh_theme colours them
+    (_ALL, "All"),
+    (str(ThreatLevel.MALICIOUS), "Malicious"),
+    (str(ThreatLevel.SUSPICIOUS), "Suspicious"),
+    (str(ThreatLevel.CLEAN), "Clean"),
+    (str(ThreatLevel.NOT_FOUND), "Not found"),
+    (str(ThreatLevel.ERROR), "Errors"),
 )
 _SUSPICIOUS_ORANGE = "#e8651a"  # a red-orange, one step below Malicious; the theme's reads as amber
 _MALICIOUS_RED_LIGHT = "#b01e1e"  # plain red: Bootstrap's leans pink
@@ -41,7 +42,7 @@ _SELECTED_TINT_DARK = 0.24  # extra tint on a selected row
 _SELECTED_TINT_LIGHT = 0.44  # pale tints on white need more to look selected
 
 _ROW_TAG = frozendict({
-    ThreatLevel.MALICIOUS: "danger",
+    ThreatLevel.MALICIOUS: "malicious",
     ThreatLevel.SUSPICIOUS: "suspicious",
     ThreatLevel.CLEAN: "clean",
     ThreatLevel.NOT_FOUND: "not-found",
@@ -58,7 +59,6 @@ _FIELD_WIDTH = 170  # the narrowest a column of fields gets
 
 
 def _row_height(line: int) -> int:
-    """A table row's height for a font's line height."""
     return int(line * 1.9)
 
 
@@ -67,15 +67,6 @@ def _replace_states(style: ttk.Style, name: str, option: str, dropping: str, *ad
     entries = style.map(name).get(option, [])
     kept = [(*state, value) for *state, value in entries if dropping not in state]
     style.map(name, **{option: [*kept, *added]})
-
-
-def _quiet_link(parent: tk.Misc, command: Callable[[], object], **options: Any) -> ttk.Label:
-    """Muted text that runs `command` when clicked; full-strength and underlined on hover."""
-    label = ttk.Label(parent, cursor="hand2", style="Muted.TLabel", **options)
-    label.bind("<Button-1>", lambda _e: command())
-    label.bind("<Enter>", lambda _e: label.configure(style="Hover.TLabel"))
-    label.bind("<Leave>", lambda _e: label.configure(style="Muted.TLabel"))
-    return label
 
 
 class MainWindow:
@@ -87,8 +78,6 @@ class MainWindow:
         self.title_font = self.bold_font.copy()  # the details' title, above their bold field labels
         self.title_font.configure(size=base.actual("size") + 2)
         self.mono_font = tkfont.nametofont("TkFixedFont")
-        self.underline_font = base.copy()
-        self.underline_font.configure(underline=True)
 
         self.search_var = tk.StringVar()
         self.status_var = tk.StringVar(value="Ready")
@@ -99,7 +88,6 @@ class MainWindow:
         self._row_tag: dict[str, str] = {}  # each row's colour tag ("" for none)
         self._hover: str | None = None  # the row under the mouse
         self._selected: set[str] = set()  # drawn with "-selected" tags; see _tags
-        self._selection_colour = ""  # a selected row's background when it has no tint; set with the theme
         self._chips: dict[str, tuple[ttk.Radiobutton, str]] = {}
         self._shown_details: tuple[Row | None, int] = (None, 0)
         self._details_content: tuple | None = None  # what the drawer shows, to skip rebuilding the same
@@ -113,6 +101,7 @@ class MainWindow:
 
         # Styles first: ttkbootstrap ignores a style name that doesn't exist yet.
         self._configure_layout()
+        ttk.Style().on_theme_change(app_styles)  # before refresh_theme, registered below
         self._configure_styles()
         outer = ttk.Frame(root)
         outer.pack(fill=tk.BOTH, expand=True)
@@ -179,14 +168,14 @@ class MainWindow:
             button = ttk.Button(row, text=text, icon=icon, command=command, bootstyle="neutral-outline")
             button.pack(side=tk.RIGHT, padx=self._px((6, 0)))
             self.source_buttons.insert(0, button)
-        for value, caption, color in _FILTERS:
+        for value, caption in _FILTERS:
             chip = ttk.Radiobutton(
                 row,
                 text=caption,
                 value=value,
                 variable=self.filter_var,
                 command=self._on_filter,
-                bootstyle=f"{color}-outline-toolbutton",
+                bootstyle="neutral-outline-toolbutton",
             )
             chip.pack(side=tk.LEFT, padx=self._px((0, 6)))
             self._chips[value] = (chip, caption)
@@ -238,7 +227,7 @@ class MainWindow:
             widget.lift()
 
     def _keep_panes_visible(self) -> None:
-        """Don't let the split hide either side: keep the headings, three table rows and three drawer lines."""
+        """Don't let the split hide either side: keep the headings, three table rows, and three drawer lines."""
         line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
         table_min = 4 * _row_height(line)
         details_min = 3 * line + self._px(14)  # and the drawer's padding
@@ -276,7 +265,7 @@ class MainWindow:
             bar, text="Clear list", icon="trash3", command=self.root.on_clear, bootstyle="neutral-outline"
         )
         self.clear_btn.pack(side=tk.RIGHT, padx=self._px((0, 8)))
-        header = _quiet_link(bar, self.root.on_settings, textvariable=self.header_var)
+        header = quiet_link(bar, self.root.on_settings, textvariable=self.header_var)
         header.pack(side=tk.RIGHT, padx=self._px((10, 16)))
         # Packed last: it takes the space left and wraps there.
         self.status_label = ttk.Label(bar, textvariable=self.status_var, style="Muted.TLabel")
@@ -356,7 +345,7 @@ class MainWindow:
             self.tree.update_idletasks()
             if box := self.tree.bbox(row):
                 x, y, _width, height = box
-                self._open_menu(row, self.tree.winfo_rootx() + x + 40, self.tree.winfo_rooty() + y + height)
+                self._open_menu(row, self.tree.winfo_rootx() + x + self._px(40), self.tree.winfo_rooty() + y + height)
         return "break"
 
     def _open_menu(self, row: str, x_root: int, y_root: int) -> None:
@@ -383,49 +372,27 @@ class MainWindow:
         style.configure("Sash", sashthickness=self._px(6), gripcount=0)
 
     def _configure_styles(self) -> str:
-        """Set the theme-dependent styles; returns the table's background."""
+        """Returns the table's background; app_styles has the shared styles."""
         style = ttk.Style()
         colors = style.colors
-        muted = readable(mix(colors.fg, colors.bg, 0.4), colors.bg, colors.fg)
         field = style.lookup("Treeview", "background") or colors.inputbg
-        style.configure("Muted.TLabel", foreground=muted)
-        # Clickable text underlines on hover, muted (_quiet_link) or blue (link_button).
-        style.configure("Hover.TLabel", font=self.underline_font)
-        # Flat buttons of our own: ttkbootstrap's links turn a pale cyan on hover, hard to read on white.
-        style.configure(
-            "Flat.TButton", foreground=colors.fg, background=colors.bg, relief=tk.FLAT, focuscolor=colors.fg
-        )
-        # Icons take these colours too, but only from their own style, so the magnifier's repeats them.
-        flat_colours = [
-            ("disabled", style.lookup("TButton", "foreground", ["disabled"])),
-            ("hover", "!disabled", colors.primary),
-        ]
-        style.map("Flat.TButton", foreground=flat_colours, background=[])
-        style.configure("Hyperlink.Flat.TButton", foreground=colors.primary, focuscolor=colors.primary, padding=0)
-        style.map("Hyperlink.Flat.TButton", font=[("hover", "!disabled", self.underline_font)])
-        style.configure("Error.TLabel", foreground=readable(colors.danger, colors.bg, colors.fg))  # dim on dark
-        style.configure("Placeholder.TLabel", foreground=muted, background=colors.inputbg)
+        style.configure("Placeholder.TLabel", foreground=muted(colors), background=colors.inputbg)
         # The magnifier sits inside the search box: keep text clear of it.
         style.configure("Search.TEntry", padding=self._px((6, 6, 34, 6)))
         style.configure("Field.Flat.TButton", background=colors.inputbg, padding=self._px((6, 2)))
-        style.map("Field.Flat.TButton", foreground=flat_colours)
-        style.configure("Empty.TLabel", background=field, foreground=muted)
+        # Icons take these colours too, but only from their own style, so the magnifier repeats them.
+        style.map("Field.Flat.TButton", foreground=flat_colours(style))
+        style.configure("Empty.TLabel", background=field, foreground=muted(colors))
         # A faint line between headings marks the columns; the theme draws none.
         heading = style.lookup("Treeview.Heading", "background") or colors.bg
         line = mix(heading, colors.fg, 0.16)
         style.configure("Treeview.Heading", lightcolor=heading, darkcolor=line, bordercolor=heading)
-        # A subtle grey: the theme's selection drowns coloured text, and blue reads as Not found.
-        selected = mix(field, colors.fg, 0.16)
         # Rows show selection with tags (see _tags), so drop the table's own selection colours.
         for option in ("background", "foreground"):
             _replace_states(style, "Treeview", option, "selected")
-        self._selection_colour = selected
-        # The hovered item in the right-click menu looks like a selected table row.
-        style.configure("PopupActive.TLabel", background=selected, foreground=colors.fg)
         return field
 
     def refresh_theme(self) -> None:
-        """(Re)apply colours that come from the current light or dark theme."""
         field = self._configure_styles()
         style = ttk.Style()
         colors = style.colors
@@ -433,14 +400,14 @@ class MainWindow:
         # Tints strong enough to keep their hue on white and grey.
         red = _MALICIOUS_RED_DARK if dark else _MALICIOUS_RED_LIGHT
         tints = {
-            "danger": (red, 0.32 if dark else 0.38),
+            "malicious": (red, 0.32 if dark else 0.38),
             "suspicious": (_SUSPICIOUS_TINT, 0.34 if dark else 0.32),
         }
         grey = mix(colors.fg, colors.bg, 0.4)
         # A quiet blue-grey; cyan was the loudest text in the table.
         not_found = mix(colors.info, grey, _NOT_FOUND_GREY)
         hover = mix(field, colors.fg, 0.06)
-        selected = self._selection_colour
+        selected = selection_colour(style)
         # Readable on the hover grey, the darker of the two backgrounds.
         texts = {
             "clean": readable(colors.success, hover, colors.fg),
@@ -529,7 +496,7 @@ class MainWindow:
         self._sync_visibility(row.iid)
 
     def _sync_visibility(self, iid: str) -> None:
-        """Show, hide or move one row after it was added or its verdict changed."""
+        """Show, hide, or move one row after it was added or its verdict changed."""
         hidden = iid in self._hidden
         if not self._rows.shows(iid):
             if not hidden:
@@ -552,7 +519,6 @@ class MainWindow:
         self._refilter()
 
     def _refilter(self) -> None:
-        """Show the rows that the verdict filter and the search let through."""
         self._reorder()
         # Hidden rows leave selection() but Tk sends no <<TreeviewSelect>>, so update the drawer here.
         self.root.on_select()
@@ -572,7 +538,6 @@ class MainWindow:
             self.tree.see(focus)
 
     def _reorder(self) -> None:
-        """Lay out the rows on show again, after the filter or the sort changed."""
         self._set_hover(None)
         every, shown = self._rows.all(), self._rows.shown()
         if every:
@@ -700,7 +665,7 @@ class MainWindow:
         if row.link is not None:
             open_link = link_button(links, "Open in VirusTotal ↗", self.root.on_open_link)
             open_link.pack(side=tk.LEFT, padx=self._px((0, 14)))
-        _quiet_link(links, self.root.on_copy, text=f"Copy {row.copy_what}").pack(side=tk.LEFT)
+        quiet_link(links, self.root.on_copy, text=f"Copy {row.copy_what}").pack(side=tk.LEFT)
 
         for index, (caption, value) in enumerate(fields):
             cell = ttk.Frame(body)

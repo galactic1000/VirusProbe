@@ -5,6 +5,7 @@ lazy import asyncio
 lazy import fnmatch
 lazy import io
 lazy import signal
+lazy import sqlite3
 lazy import tempfile
 lazy import threading
 lazy from collections.abc import Callable
@@ -17,45 +18,17 @@ lazy from colorama import Fore
 
 from common import ThreatLevel
 lazy from common import (
-    API_KEY_RULE,
-    CACHE_DB,
-    DEFAULT_REQUESTS_PER_MINUTE,
-    DEFAULT_SCAN_WORKERS,
-    DEFAULT_UPLOAD_TIMEOUT_MINUTES,
-    REPORT_FORMATS,
-    TOOL_VERSION,
-    ResultStatus,
-    ScannerConfig,
-    ScannerService,
-    ScanResult,
-    ScanTarget,
-    ScanTargetKind,
-    default_workers,
-    describe_error,
-    detect,
-    format_for_path,
-    get_api_key,
-    get_requests_per_minute,
-    get_upload_timeout_minutes,
-    get_workers,
-    indicator_lines,
-    is_valid_api_key,
-    remove_api_key_from_env,
-    save_api_key_to_env,
-    unique,
-    write_report,
+    API_KEY_RULE, CACHE_DB, DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_SCAN_WORKERS, DEFAULT_UPLOAD_TIMEOUT_MINUTES,
+    REPORT_FORMATS, TOOL_VERSION, ResultStatus, ScannerConfig, ScannerService, ScanResult, ScanTarget, ScanTargetKind,
+    default_workers, describe_error, detect, format_for_path, get_api_key, get_requests_per_minute,
+    get_upload_timeout_minutes, get_workers, indicator_lines, is_valid_api_key, remove_api_key_from_env,
+    save_api_key_to_env, unique, write_report
 )
 lazy from common.defaults import or_default
 lazy from common.reporting import check_report_path
 lazy from common.targets import unrecognised_hint
 
-lazy from .display import (
-    format_colored,
-    print_banner,
-    print_input_warnings,
-    print_result,
-    print_scan_summary,
-)
+lazy from .display import format_colored, print_banner, print_input_warnings, print_result, print_scan_summary
 
 init(autoreset=True)
 
@@ -95,11 +68,11 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="One or more file paths to scan",
     )
-    targets.add_argument("-d", "--directory", "--dir", metavar="DIR", help="Scan all files in a directory")
+    targets.add_argument("-d", "--directory", "--dir", metavar="DIR", help="Scan all files in a folder")
     targets.add_argument(
         "-r", "--recursive",
         action="store_true",
-        help="When using `--directory`, scan subdirectories recursively",
+        help="With --directory, scan subfolders too",
     )
     targets.add_argument(
         "-s", "--hash", "--hashes",
@@ -152,7 +125,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--upload-filter",
         nargs="+", action="extend",
         metavar="GLOB",
-        help="Only upload files matching these globs (filename: *.exe; path: */src/*.dll). Requires `--upload`.",
+        help="Only upload files matching these globs (filename: *.exe; path: */src/*.dll); requires --upload",
     )
     upload.add_argument(
         "--upload-timeout",
@@ -175,7 +148,7 @@ def _build_parser() -> argparse.ArgumentParser:
     output.add_argument(
         "--format",
         choices=REPORT_FORMATS,
-        help="Report format (default: from the `-o` file extension, else json)",
+        help="Report format (default: from the -o file's extension; json if it has none)",
     )
     output.add_argument(
         "--fail-on",
@@ -206,7 +179,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     admin = parser.add_argument_group("API Key / Cache")
     admin.add_argument("--api-key", metavar="KEY", help="VirusTotal API key (overrides env/.env)")
-    admin.add_argument("--save-api-key", action="store_true", help="Save `--api-key` into .env for future runs")
+    admin.add_argument("--save-api-key", action="store_true", help="Save --api-key into .env for future runs")
     admin.add_argument("--clear-api-key", action="store_true", help="Remove saved API key from .env")
     admin.add_argument("--clear-cache", action="store_true", help="Clear local SQLite scan cache")
     admin.add_argument("--version", action="version", version=f"VirusProbe {TOOL_VERSION}")
@@ -249,7 +222,7 @@ def _handle_admin_actions(
     if args.save_api_key and not explicit_api_key:
         parser.error("--save-api-key requires --api-key")
     if args.save_api_key and not is_valid_api_key(explicit_api_key):
-        parser.error(f"VirusTotal API key must be {API_KEY_RULE}.")
+        parser.error(f"VirusTotal API key must be {API_KEY_RULE}")
 
     try:
         if args.save_api_key:
@@ -259,15 +232,15 @@ def _handle_admin_actions(
             removed = remove_api_key_from_env()
             print("Removed saved API key from .env" if removed else "No saved API key found")
     except (OSError, UnicodeDecodeError) as exc:
-        if isinstance(exc, UnicodeDecodeError):
-            reason = "it isn't UTF-8 text"
-        else:
-            reason = exc.strerror or exc
+        reason = "it isn't UTF-8 text" if isinstance(exc, UnicodeDecodeError) else exc.strerror or exc
         print(format_colored(f"Couldn't update .env: {reason}", Fore.RED), file=sys.stderr)
         sys.exit(_EXIT_ERROR)
     if args.clear_cache:
-        service.init_cache()
-        deleted = service.clear_cache()
+        try:
+            deleted = service.clear_cache()
+        except (sqlite3.Error, OSError) as exc:  # e.g. the desktop app has it open
+            print(format_colored(f"Couldn't clear the cache: {exc}", Fore.RED), file=sys.stderr)
+            sys.exit(_EXIT_ERROR)
         print(f"Cleared SQLite cache ({deleted} entr{'y' if deleted == 1 else 'ies'}).")
     return args.save_api_key or args.clear_api_key or args.clear_cache
 
@@ -302,7 +275,7 @@ def _filter_existing_files(files: list[str]) -> tuple[list[str], list[str]]:
 
 
 def _collect_targets(args: argparse.Namespace) -> tuple[list[ScanTarget], list[str]]:
-    """Turn the command line into scan targets, plus warnings for inputs that were skipped."""
+    """Also returns warnings for the inputs that were skipped."""
     files, warnings = _filter_existing_files(args.files or [])
     targets = [ScanTarget.from_file_path(path) for path in files]
     for kind, values in (
@@ -315,14 +288,14 @@ def _collect_targets(args: argparse.Namespace) -> tuple[list[ScanTarget], list[s
 
     detected = list(args.targets or [])
     if args.input and Path(args.input).is_dir():
-        warnings.append(f"Could not read {args.input}: it's a folder. To scan a folder, use -d.")
+        warnings.append(f"Couldn't read {args.input}: it's a folder. To scan a folder, use -d.")
     elif args.input:
         try:
             detected += indicator_lines(Path(args.input).read_text(encoding="utf-8-sig"))
         except OSError as exc:
-            warnings.append(f"Could not read {args.input}: {exc.strerror or exc}")
+            warnings.append(f"Couldn't read {args.input}: {exc.strerror or exc}")
         except UnicodeDecodeError:
-            warnings.append(f"Could not read {args.input}: not UTF-8 text. Save it as UTF-8 and try again.")
+            warnings.append(f"Couldn't read {args.input}: not UTF-8 text. Save it as UTF-8 and try again.")
     for text in detected:
         if (target := detect(text)) is not None:
             targets.append(target)
@@ -344,8 +317,8 @@ def _run_scan(
     service: ScannerService,
     targets: list[ScanTarget],
     on_result: Callable[[ScanResult], None],
-) -> tuple[bool, Exception | None]:
-    """Run the scan with Ctrl+C handling. Returns (cancelled, error that stopped the scan)."""
+) -> tuple[list[ScanResult] | None, bool, Exception | None]:
+    """Returns (results in input order, or None if it stopped early; cancelled; the error that stopped it)."""
     cancel_event = threading.Event()
     original_sigint = signal.getsignal(signal.SIGINT)
 
@@ -356,20 +329,20 @@ def _run_scan(
         cancel_event.set()
         print(format_colored("\nCancellation requested. Finishing in-flight work...", Fore.YELLOW))
 
-    async def _scan() -> None:
+    async def _scan() -> list[ScanResult]:
         async with service:
-            await service.scan_targets(targets, on_result=on_result, cancel_event=cancel_event)
+            return await service.scan_targets(targets, on_result=on_result, cancel_event=cancel_event)
 
     signal.signal(signal.SIGINT, _on_sigint)
     try:
-        asyncio.run(_scan())
+        ordered = asyncio.run(_scan())
     except KeyboardInterrupt:
-        return True, None
+        return None, True, None
     except Exception as exc:  # noqa: BLE001  # handed back to the caller, which reports it
-        return cancel_event.is_set(), exc
+        return None, cancel_event.is_set(), exc
     finally:
         signal.signal(signal.SIGINT, original_sigint)
-    return cancel_event.is_set(), None
+    return ordered, cancel_event.is_set(), None
 
 
 def _tolerate_unprintable_text() -> None:
@@ -383,7 +356,7 @@ def _tolerate_unprintable_text() -> None:
 
 
 def _check_output_path(parser: argparse.ArgumentParser, output: str) -> None:
-    """Refuse a report path that can't be written before scanning, not after a long scan."""
+    """Fail before scanning, not after a long scan."""
     try:
         path = check_report_path(output)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -427,7 +400,10 @@ def _main() -> None:
         report_format = args.format or "json"
         args.output = f"scan_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{report_format}"
     else:
-        report_format = args.format or format_for_path(args.output or "") or "json"
+        report_format = args.format or format_for_path(args.output or "")
+        if report_format is None and Path(args.output or "").suffix:  # results.html: not a JSON file
+            parser.error(f"Can't tell the report format from {args.output}: use --format")
+        report_format = report_format or "json"
 
     explicit_api_key = (args.api_key or "").strip()
     api_key = explicit_api_key or get_api_key() or ""
@@ -452,12 +428,12 @@ def _main() -> None:
             return
         if not has_scan_input:
             parser.error(
-                "Provide something to scan: --file, --directory, --hash, --url, --domain, --ip, --target, or --input."
+                "Provide something to scan: --file, --directory, --hash, --url, --domain, --ip, --target, or --input"
             )
         if not api_key:
-            parser.error("VirusTotal API key is required. Set VT_API_KEY in environment or .env file.")
+            parser.error("VirusTotal API key is required: set VT_API_KEY in the environment or .env")
         if not is_valid_api_key(api_key):
-            parser.error(f"VirusTotal API key must be {API_KEY_RULE}.")
+            parser.error(f"VirusTotal API key must be {API_KEY_RULE}")
         if args.output:
             _check_output_path(parser, args.output)
         _scan_and_report(args, service, report_format)
@@ -501,15 +477,14 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService, report_f
         shown += 1
         print_result(result, index=shown, total=total)
 
-    cancelled, run_error = _run_scan(service, targets, on_result)
+    ordered, cancelled, run_error = _run_scan(service, targets, on_result)
+    if ordered is not None:
+        results = ordered  # on_result got them as they finished: report them in the order given
 
     if run_error is not None and not results and not isinstance(run_error, vt.APIError):
         raise run_error  # unexpected failure with nothing to show: keep the traceback
     if run_error is not None:
-        print(format_colored(f"Scan aborted: {describe_error(run_error)}", Fore.RED))
-    if not results and not cancelled and run_error is None:
-        print(format_colored("Nothing to scan: no files were found in the folder.", Fore.RED), file=sys.stderr)
-        sys.exit(_EXIT_NOTHING_TO_SCAN)
+        print(format_colored(f"Scan aborted: {describe_error(run_error)}", Fore.RED), file=sys.stderr)
     # Save before printing the summary, so a Ctrl+C while it prints can't lose the report.
     report_saved = _save_report(results, args.output, report_format) if args.output and results else None
     print_scan_summary(results)

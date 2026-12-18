@@ -1,11 +1,13 @@
-"""Light and dark themes, including following the system setting, colour helpers and links."""
+"""Light and dark themes, including following the system setting, colour helpers, and links."""
 
 import sys
+from functools import cache
 lazy import ctypes  # Windows only, like winreg
 lazy import threading
 lazy import tkinter as tk
 lazy import winreg
 lazy from collections.abc import Callable, Iterator
+lazy from tkinter import font as tkfont
 
 lazy import ttkbootstrap as ttk
 lazy from jeepney import DBusAddress, MatchRule, message_bus, new_method_call  # Linux only
@@ -31,7 +33,6 @@ READABLE = 4.5  # the contrast WCAG asks of text
 
 
 def _rgb(color: str) -> list[int]:
-    """The red, green and blue of a #rrggbb colour, 0 to 255."""
     return [int(color[i : i + 2], 16) for i in (1, 3, 5)]
 
 
@@ -72,13 +73,56 @@ def light_or_dark(theme_mode: str) -> str:
 
 
 def apply_theme(theme_mode: str) -> None:
-    """Switch to the light or dark theme; on_theme_change hooks recolour the rest."""
+    """on_theme_change hooks recolour the rest."""
     Style.get_instance().theme_mode = light_or_dark(theme_mode)
 
 
+def muted(colors: ttk.Colors) -> str:
+    return readable(mix(colors.fg, colors.bg, 0.4), colors.bg, colors.fg)
+
+
+def selection_colour(style: Style) -> str:
+    """A subtle grey: the theme's drowns coloured text, and blue reads as Not found."""
+    field = style.lookup("Treeview", "background") or style.colors.inputbg
+    return mix(field, style.colors.fg, 0.16)
+
+
+def flat_colours(style: Style) -> list[tuple[str, ...]]:
+    disabled = style.lookup("TButton", "foreground", ["disabled"])
+    return [("disabled", disabled), ("hover", "!disabled", style.colors.primary)]
+
+
+@cache
+def _underline_font() -> tkfont.Font:
+    font = tkfont.nametofont("TkDefaultFont").copy()
+    font.configure(underline=True)
+    return font
+
+
+def app_styles(style: Style) -> None:
+    """Styles the main window, dialogs, and menu share. Pass it to on_theme_change."""
+    colors = style.colors
+    style.configure("Muted.TLabel", foreground=muted(colors))
+    style.configure("Error.TLabel", foreground=readable(colors.danger, colors.bg, colors.fg))  # dim on dark
+    # Flat buttons of our own: ttkbootstrap's links turn a pale cyan on hover, hard to read on white.
+    style.configure("Flat.TButton", foreground=colors.fg, background=colors.bg, relief=tk.FLAT, focuscolor=colors.fg)
+    style.map("Flat.TButton", foreground=flat_colours(style), background=[])
+    # Links underline on hover: blue ones stay blue, muted ones go full-strength.
+    hover = [("hover", "!disabled", _underline_font())]
+    style.configure("Hyperlink.Flat.TButton", foreground=colors.primary, focuscolor=colors.primary, padding=0)
+    style.map("Hyperlink.Flat.TButton", font=hover)
+    style.configure("Quiet.Flat.TButton", foreground=muted(colors), focuscolor=muted(colors), padding=0)
+    style.map("Quiet.Flat.TButton", font=hover, foreground=[("hover", "!disabled", colors.fg)])
+    # The hovered item in the right-click menu looks like a selected table row.
+    style.configure("PopupActive.TLabel", background=selection_colour(style), foreground=colors.fg)
+
+
 def link_button(parent: tk.Misc, text: str, command: Callable[[], object]) -> ttk.Button:
-    """Blue link text that shows a hand on hover. Its style is set up in MainWindow._configure_styles."""
     return ttk.Button(parent, text=text, command=command, style="Hyperlink.Flat.TButton", cursor="hand2")
+
+
+def quiet_link(parent: tk.Misc, command: Callable[[], object], **options: object) -> ttk.Button:
+    return ttk.Button(parent, command=command, style="Quiet.Flat.TButton", cursor="hand2", **options)
 
 
 def apply_titlebar_theme(window: tk.Wm, theme_mode: str) -> None:
@@ -87,7 +131,7 @@ def apply_titlebar_theme(window: tk.Wm, theme_mode: str) -> None:
         return
     if sys.platform == "darwin":  # left alone, macOS follows the system's setting, not the app's
         try:
-            window.wm_attributes("-appearance", theme_mode)  # Tk 9.1 takes auto, light and dark as they are
+            window.wm_attributes("-appearance", theme_mode)  # Tk 9.1 takes auto, light, and dark as they are
         except tk.TclError:  # Tk 9.0 calls them aqua and darkaqua
             window.wm_attributes("-appearance", {"light": "aqua", "dark": "darkaqua"}.get(theme_mode, theme_mode))
         return
@@ -107,7 +151,7 @@ def round_corners(window: tk.Misc, *, small: bool = True) -> None:
 
 
 def _set_window_attribute(window: tk.Misc, attribute: int, value: int) -> None:
-    """Set one of the window frame's attributes that Windows draws itself; nothing elsewhere."""
+    """Does nothing off Windows."""
     if sys.platform != "win32":
         return
     number = ctypes.c_int(value)
@@ -137,7 +181,7 @@ def watch_system_theme(on_change: Callable[[], object]) -> None:
 
 
 def system_prefers_dark() -> bool | None:
-    """The system's light or dark setting, or None if it can't be read."""
+    """None if it can't be read."""
     if sys.platform == "win32":
         return next(_windows_theme())
     if sys.platform == "darwin":

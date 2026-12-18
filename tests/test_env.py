@@ -3,42 +3,18 @@ import os
 import pytest
 
 from common.env import (
-    API_KEY_ENV_VAR,
-    CONFIRM_CLEAR_ENV_VAR,
-    OPEN_REPORT_ENV_VAR,
-    RPM_ENV_VAR,
-    SETUP_DONE_ENV_VAR,
-    THEME_MODE_ENV_VAR,
-    UPLOAD_MODE_ENV_VAR,
-    UPLOAD_TIMEOUT_ENV_VAR,
-    WORKERS_ENV_VAR,
-    get_api_key,
-    get_confirm_clear,
-    get_open_report,
-    get_requests_per_minute,
-    get_setup_done,
-    get_theme_mode,
-    get_upload_mode,
-    get_upload_timeout_minutes,
-    get_workers,
-    load_env_file,
-    remove_api_key_from_env,
-    save_api_key_to_env,
-    save_confirm_clear_to_env,
-    save_open_report_to_env,
-    save_requests_per_minute_to_env,
-    save_setup_done_to_env,
-    save_theme_mode_to_env,
-    save_upload_mode_to_env,
-    save_upload_timeout_minutes_to_env,
-    save_workers_to_env,
-    use_env_file_only,
+    API_KEY_ENV_VAR, CONFIRM_CLEAR_ENV_VAR, OPEN_REPORT_ENV_VAR, RPM_ENV_VAR, SETUP_DONE_ENV_VAR, THEME_MODE_ENV_VAR,
+    UPLOAD_MODE_ENV_VAR, UPLOAD_TIMEOUT_ENV_VAR, WORKERS_ENV_VAR, get_api_key, get_confirm_clear, get_open_report,
+    get_requests_per_minute, get_setup_done, get_theme_mode, get_upload_mode, get_upload_timeout_minutes, get_workers,
+    load_env_file, remove_api_key_from_env, save_api_key_to_env, save_confirm_clear_to_env, save_open_report_to_env,
+    save_requests_per_minute_to_env, save_setup_done_to_env, save_theme_mode_to_env, save_upload_mode_to_env,
+    save_upload_timeout_minutes_to_env, save_workers_to_env, use_env_file_only
 )
 
 _OLD_KEY, _NEW_KEY = "a" * 64, "b" * 64
 
 
-@pytest.mark.parametrize("getter,var,value,expected", [
+@pytest.mark.parametrize(("getter", "var", "value", "expected"), [
     (get_requests_per_minute, RPM_ENV_VAR, "60", 60),
     (get_requests_per_minute, RPM_ENV_VAR, "0", 0),
     (get_requests_per_minute, RPM_ENV_VAR, "-5", None),
@@ -67,7 +43,7 @@ def test_read_setting(monkeypatch, getter, var: str, value: str, expected) -> No
     assert getter() == expected
 
 
-@pytest.mark.parametrize("save,var,value,expected", [
+@pytest.mark.parametrize(("save", "var", "value", "expected"), [
     (save_requests_per_minute_to_env, RPM_ENV_VAR, 60, "60"),
     (save_requests_per_minute_to_env, RPM_ENV_VAR, 4, None),  # the default: left out
     (save_workers_to_env, WORKERS_ENV_VAR, 4, "4"),

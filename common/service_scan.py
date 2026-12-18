@@ -23,7 +23,7 @@ async def task_group() -> AsyncGenerator[asyncio.TaskGroup]:
 
 
 async def run_bounded[T](items: Iterable[T], worker: Callable[[T], Awaitable[None]], limit: int) -> None:
-    """Run `worker` over `items`, at most `limit` at a time, with a fixed pool, not a task per item."""
+    """At most `limit` at a time, with a fixed pool rather than a task per item."""
     iterator = iter(items)
 
     async def drain() -> None:
@@ -41,12 +41,12 @@ def list_directory(
     cancel_event: threading.Event | None = None,
     on_error: Callable[[OSError], None] | None = None,
 ) -> list[str]:
-    """The files in a folder, sorted. An unreadable folder raises; a subfolder goes to on_error if given."""
+    """Sorted. An unreadable folder raises; unreadable subfolders go to on_error if given."""
     root = Path(path)
     if not root.is_dir():
-        raise NotADirectoryError(f"'{path}' does not exist or is not a directory")
+        raise NotADirectoryError(f"'{path}' doesn't exist or isn't a folder")
     if not recursive:
-        return sorted(str(entry) for entry in root.iterdir() if entry.is_file())
+        return sorted(str(entry) for entry in root.iterdir() if entry.is_file(follow_symlinks=False))
 
     def unreadable(exc: OSError) -> None:
         if on_error is None or exc.filename is None or Path(exc.filename) == root:
@@ -59,6 +59,6 @@ def list_directory(
         check_cancel(cancel_event)  # a big tree takes a while: don't make Ctrl+C wait for it
         for name in names:
             file = folder / name
-            if file.is_file():
+            if file.is_file(follow_symlinks=False):
                 files.append(str(file))
     return sorted(files)

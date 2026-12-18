@@ -8,7 +8,7 @@ from gui import style
 from gui.style import light_or_dark, system_prefers_dark
 
 
-@pytest.mark.parametrize("mode,system_dark,expected", [
+@pytest.mark.parametrize(("mode", "system_dark", "expected"), [
     ("dark", False, "dark"),
     ("light", True, "light"),
     ("auto", True, "dark"),
@@ -33,7 +33,7 @@ def _reply(mocker, kind, body):
     return mocker.Mock(header=mocker.Mock(message_type=kind), body=(body,))
 
 
-@pytest.mark.parametrize("reply,expected", [
+@pytest.mark.parametrize(("reply", "expected"), [
     ((MessageType.method_return, ("v", ("u", 1))), True),
     ((MessageType.method_return, ("v", ("u", 2))), False),
     ((MessageType.method_return, ("v", ("u", 0))), False),  # no preference: GNOME's Light
@@ -59,7 +59,7 @@ def test_nothing_to_ask_elsewhere(monkeypatch) -> None:
     assert system_prefers_dark() is None
 
 
-@pytest.mark.parametrize("answers,expected", [
+@pytest.mark.parametrize(("answers", "expected"), [
     ({"winfo": 1}, True),  # Tk 9.1
     ({"wm": 1}, True),  # Tk 9.0
     ({"wm": 0}, False),
@@ -85,7 +85,7 @@ def test_mac_cannot_tell_before_the_window_exists(monkeypatch, mocker) -> None:
 
 
 @pytest.mark.skipif(not style.sys.platform.startswith("win"), reason="reads the Windows registry")
-@pytest.mark.parametrize("value,expected", [(0, True), (1, False)])
+@pytest.mark.parametrize(("value", "expected"), [(0, True), (1, False)])
 def test_windows_registry(monkeypatch, mocker, value, expected) -> None:
     mocker.patch("winreg.OpenKey")
     mocker.patch("winreg.QueryValueEx", return_value=(value, 4))
@@ -102,7 +102,7 @@ def test_windows_registry_missing(mocker, missing) -> None:
     assert system_prefers_dark() is False
 
 
-@pytest.mark.parametrize("platform,follow", [("win32", "_windows_theme"), ("linux", "_linux_theme")])
+@pytest.mark.parametrize(("platform", "follow"), [("win32", "_windows_theme"), ("linux", "_linux_theme")])
 def test_watch_reports_each_switch_once_and_skips_failed_reads(monkeypatch, mocker, platform, follow) -> None:
     monkeypatch.setattr("gui.style.sys.platform", platform)
     mocker.patch(f"gui.style.{follow}", return_value=iter([False, None, False, True, None, True]))

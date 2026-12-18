@@ -3,10 +3,9 @@
 import hashlib
 from threading import Event
 
-from common.models import ResultStatus, ScanTarget, ScanTargetKind, Stats
+from common.models import ResultStatus, ScanTarget, Stats
+from common.models import ScanTargetKind as K
 from gui.workflows import run_batch
-
-K = ScanTargetKind
 
 
 async def test_results_come_back_with_their_row_ids(make_scanner, fake_vt, file_factory) -> None:

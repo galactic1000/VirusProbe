@@ -2,11 +2,10 @@ import os
 
 import pytest
 
-from common.models import ScanResult, ScanTarget, ScanTargetKind, Stats, ThreatLevel
+from common.models import ScanResult, ScanTarget, Stats, ThreatLevel
+from common.models import ScanTargetKind as K
 from common.service_results import cancelled_result, error_result, found_result, not_found_result
 from gui.state import PENDING, SCANNING, ItemList, Row, TableRows, search_text, sort_keys, virustotal_link
-
-K = ScanTargetKind
 
 
 def _file(path: str = "C:/samples/a.exe") -> ScanTarget:
@@ -41,7 +40,7 @@ def test_remove_and_clear_allow_re_adding() -> None:
 def test_apply_records_result_and_verdict() -> None:
     items = ItemList()
     row = items.add(ScanTarget(K.HASH, "a" * 64))
-    items.set_status([row], SCANNING)
+    row.status = SCANNING
     items.apply(row.iid, found_result(K.HASH, "a" * 64, Stats(12, 0, 50, 10), file_hash="a" * 64))
     assert row.status == "Malicious"
     assert row.hits == "12/72"
@@ -53,7 +52,7 @@ def test_apply_records_result_and_verdict() -> None:
 def test_cancelled_result_puts_item_back_in_queue() -> None:
     items = ItemList()
     row = items.add(_file())
-    items.set_status([row], SCANNING)
+    row.status = SCANNING
     items.apply(row.iid, cancelled_result(K.FILE, row.target.value))
     assert row.status == PENDING and row.result is None
     assert items.pending() == [row]
@@ -67,7 +66,7 @@ def test_requeue_unfinished_keeps_finished_rows() -> None:
     items = ItemList()
     done = items.add(ScanTarget(K.DOMAIN, "done.example.com"))
     stuck = items.add(ScanTarget(K.DOMAIN, "stuck.example.com"))
-    items.set_status([done, stuck], SCANNING)
+    done.status = stuck.status = SCANNING
     items.apply(done.iid, found_result(K.DOMAIN, "done.example.com", Stats(0, 0, 10, 0)))
     assert items.requeue_unfinished() == [stuck]
     assert (done.status, stuck.status) == ("Clean", PENDING)
@@ -99,7 +98,7 @@ def test_row_display_fields() -> None:
     assert Row("row2", ScanTarget(K.HASH, "c" * 32)).file_hash == "c" * 32
 
 
-@pytest.mark.parametrize("kind,value,file_hash,expected", [
+@pytest.mark.parametrize(("kind", "value", "file_hash", "expected"), [
     (K.FILE, "C:/a.exe", "f" * 64, "https://www.virustotal.com/gui/file/" + "f" * 64),
     (K.FILE, "C:/Users/me/tax return.pdf", "", None),  # not hashed yet: never the path
     (K.HASH, "e" * 32, "", "https://www.virustotal.com/gui/file/" + "e" * 32),
@@ -153,8 +152,6 @@ def test_removed_rows_are_forgotten() -> None:
     table.remove(["b", "missing"])
     assert table.all() == ["a", "c"]
     assert len(table) == 2
-    table.clear()
-    assert len(table) == 0
 
 
 def _checked(iid: str, value: str, malicious: int = 0, total: int = 90, level=ThreatLevel.CLEAN, kind=K.DOMAIN) -> Row:

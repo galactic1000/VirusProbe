@@ -42,7 +42,7 @@ class AsyncRateLimiter:
         self._lock = asyncio.Lock()
 
     async def acquire(self, cancel_event: threading.Event | None = None) -> None:
-        """Wait for a free slot; raises ScanCancelledError if the user cancels meanwhile."""
+        """Raises ScanCancelledError if the user cancels while waiting."""
         check_cancel(cancel_event)
         if self._max_calls <= 0:
             return
@@ -58,7 +58,7 @@ class AsyncRateLimiter:
             await sleep_with_cancel_async(wait, cancel_event)
 
     async def request[T](self, call: Callable[[], Awaitable[T]], cancel_event: threading.Event | None = None) -> T:
-        """Wait for a slot, then make the call; on QuotaExceededError wait a minute and retry once."""
+        """On QuotaExceededError, waits a minute and retries once."""
         await self.acquire(cancel_event)
         try:
             return await call()

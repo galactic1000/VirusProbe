@@ -78,7 +78,7 @@ def normalize_domain(text: str) -> str | None:
 
 
 def email_domain(text: str) -> str | None:
-    """The domain of an email address (a@example.com -> example.com), for a hint."""
+    """a@example.com -> example.com, for a hint."""
     value = refang(text)
     if value[:7].lower() == "mailto:":
         value = value[7:].removeprefix("//").partition("?")[0]
@@ -150,12 +150,12 @@ _NORMALIZERS = frozendict({
 
 
 def normalize(kind: ScanTargetKind, text: str) -> str | None:
-    """Canonical form of a lookup value, or None if it isn't valid for that kind."""
+    """None if it isn't valid for that kind."""
     return _NORMALIZERS[kind](text)
 
 
 def unique(targets: Iterable[ScanTarget]) -> list[ScanTarget]:
-    """Drop repeats, comparing hashes/URLs/domains/IPs in canonical form."""
+    """Compares hashes, URLs, domains, and IPs in canonical form."""
     seen: set[tuple[ScanTargetKind, str]] = set()
     kept = []
     for target in targets:
@@ -191,7 +191,7 @@ _COMMENT_RE = re.compile(r"(?:^|\s)#.*")
 
 
 def indicator_lines(text: str) -> list[str]:
-    """Split a pasted block or list file into entries, skipping blank lines and # comments."""
+    """Skips blank lines and # comments."""
     entries = []
     for line in text.splitlines():
         if entry := _COMMENT_RE.sub("", line, count=1).strip():

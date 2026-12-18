@@ -11,7 +11,7 @@ from common.tlds import TLDS, load_tlds
 H, U, D, IP = ScanTargetKind.HASH, ScanTargetKind.URL, ScanTargetKind.DOMAIN, ScanTargetKind.IP
 
 
-@pytest.mark.parametrize("text,kind,value", [
+@pytest.mark.parametrize(("text", "kind", "value"), [
     ("A" * 64, H, "a" * 64),
     (" " + "b" * 40 + " ", H, "b" * 40),
     ("c" * 32, H, "c" * 32),
@@ -36,7 +36,7 @@ def test_detect_rejects(text) -> None:
     assert detect(text) is None
 
 
-@pytest.mark.parametrize("kind,text,expected", [
+@pytest.mark.parametrize(("kind", "text", "expected"), [
     (H, "zz" * 32, None),
     (IP, "999.1.1.1", None),
     (IP, "[2001:db8::1]", "2001:db8::1"),

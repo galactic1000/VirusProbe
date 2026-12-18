@@ -1,4 +1,4 @@
-"""Writing scan reports as JSON, CSV, Markdown or plain text."""
+"""Writing scan reports as JSON, CSV, Markdown, or plain text."""
 
 import errno
 import time
@@ -92,7 +92,7 @@ def _render_md(results: Sequence[ScanResult], generated_at: str) -> str:
     ]
     lines.extend(
         f"| {_md_cell(r.item)} | {r.kind} | {r.malicious} | {r.suspicious} | {r.harmless} | {r.undetected} "
-        f"| {r.threat_level} | {_md_cell(r.reason)} | {r.status} | {_md_cell(_details_text(r))} |"
+        f"| {r.threat_level} | {_md_cell(r.reason or r.message)} | {r.status} | {_md_cell(_details_text(r))} |"
         for r in results
     )
     return "\n".join(lines) + "\n"
@@ -113,8 +113,8 @@ def _render_txt(results: Sequence[ScanResult], generated_at: str) -> str:
             f"{r.item} [{r.kind}] - M:{r.malicious} S:{r.suspicious} H:{r.harmless} U:{r.undetected}"
             f" => {r.threat_level} ({r.status})"
         )
-        if r.reason:
-            line += f" - {r.reason}"
+        if r.reason or r.message:  # an error's message says what went wrong
+            line += f" - {r.reason or r.message}"
         if r.details:
             line += f" | {_details_text(r)}"
         lines.append(line)
@@ -132,7 +132,7 @@ def format_for_path(path: str) -> str | None:
 
 
 def write_report(results: Sequence[ScanResult], output_path: str, report_format: str) -> None:
-    """Write a report atomically, so a failure never leaves a half-written file behind."""
+    """Atomic: a failure never leaves a half-written file behind."""
     if report_format not in _RENDERERS:
         raise ValueError(f"Unsupported report format: {report_format}")
     text = _RENDERERS[report_format](results, datetime.now().isoformat(timespec="seconds"))

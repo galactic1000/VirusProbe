@@ -50,7 +50,7 @@ def load_env_file() -> None:
     try:
         text = DOTENV_PATH.read_text(encoding="utf-8-sig")  # UTF-8, with or without a byte-order mark
     except (OSError, UnicodeDecodeError):
-        return  # missing, unreadable or not UTF-8: run on what's in the environment
+        return  # missing, unreadable, or not UTF-8: run on what's in the environment
     dotenv.load_dotenv(stream=io.StringIO(text), override=False)
 
 

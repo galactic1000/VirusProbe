@@ -20,15 +20,10 @@ lazy from .defaults import default_workers
 lazy from .models import ScannerConfig, ScanTarget, Stats
 lazy from .rate_limit import AsyncRateLimiter, ScanCancelledError, check_cancel, is_cancelled
 lazy from .service_results import (
-    cancelled_result,
-    error_result,
-    extract_details,
-    extract_stats,
-    found_result,
-    not_found_result,
+    cancelled_result, error_result, extract_details, extract_stats, found_result, not_found_result
 )
 lazy from .service_scan import list_directory, run_bounded
-lazy from .service_upload import poll_analysis_async, submit_url_async, upload_file_async
+lazy from .service_upload import AnalysisTimeoutError, poll_analysis_async, submit_url_async, upload_file_async
 lazy from .targets import normalize, unique
 
 ResultCallback = Callable[[ScanResult], None]
@@ -63,7 +58,7 @@ def _cache_key(kind: ScanTargetKind, value: str) -> str:
 def _sha256_file(path: str, cancel_event: threading.Event | None) -> str:
     file = Path(path)
     if not file.is_file():
-        raise FileNotFoundError(f"'{path}' does not exist or is not a file")
+        raise FileNotFoundError(f"'{path}' doesn't exist or isn't a file")
     digest = hashlib.sha256()
     with file.open("rb") as f:
         while chunk := f.read(_HASH_CHUNK_SIZE):
@@ -102,10 +97,7 @@ def _expand(
 
 
 class ScannerService:
-    """Looks things up on VirusTotal, using a local cache and a shared rate limit.
-
-    Scanning needs an open session: `async with service: await service.scan_targets(...)`.
-    """
+    """Scanning needs an open session: `async with service: await service.scan_targets(...)`."""
 
     def __init__(
         self,
@@ -128,7 +120,7 @@ class ScannerService:
     # -- cache and session -------------------------------------------------
 
     def init_cache(self) -> None:
-        """Open the cache. Scanning still works without one, e.g. from a read-only folder."""
+        """Scanning still works without one, e.g. from a read-only folder."""
         try:
             self._cache.open()
             self._cache_ready = True
@@ -136,7 +128,10 @@ class ScannerService:
             self._cache_ready = False
 
     def clear_cache(self) -> int:
-        return self._cache.clear() if self._cache_ready else 0
+        """Raises sqlite3.Error or OSError if the cache can't be opened or is locked."""
+        self._cache.open()
+        self._cache_ready = True
+        return self._cache.clear()
 
     def close(self) -> None:
         self._cache.close()
@@ -185,8 +180,8 @@ class ScannerService:
         on_result: ResultCallback | None = None,
         cancel_event: threading.Event | None = None,
     ) -> list[ScanResult]:
-        """Scan files, folders, hashes, URLs, domains and IPs; results in input order. An error on
-        one item is its result; one that would fail every item (bad key, no quota) is raised."""
+        """Results in input order. An error on one item is its result; one that would fail them all (bad key, no
+        quota) is raised."""
         self._session_client()
         jobs = await asyncio.to_thread(_expand, targets, cancel_event)
         in_flight: dict[str, asyncio.Future[ScanResult]] = {}
@@ -199,7 +194,7 @@ class ScannerService:
     async def _run_in_order[T](
         self, items: Sequence[T], scan: Callable[[T], Awaitable[ScanResult]], on_result: ResultCallback | None
     ) -> list[ScanResult]:
-        """Scan up to max_workers items at once, reporting each as it finishes; results in input order."""
+        """Up to max_workers at once, reporting each as it finishes; results in input order."""
         results: list[ScanResult | None] = [None] * len(items)
 
         async def run(entry: tuple[int, T]) -> None:
@@ -256,10 +251,8 @@ class ScannerService:
         in_flight: dict[str, asyncio.Future[ScanResult]],
         cancel_event: threading.Event | None,
     ) -> ScanResult:
-        """Run one lookup per distinct item; duplicates (e.g. identical files) wait for it.
-
-        An item that may be uploaded never waits on one that may not: that lookup ends at "not found".
-        """
+        """Duplicates (e.g. identical files) wait for the first. An item that may be uploaded never waits on one that
+        may not: that lookup ends at "not found"."""
         key = _cache_key(kind, value)
         upload_key = f"{key} upload"
         if self._should_submit(kind, file_path):
@@ -362,7 +355,7 @@ class ScannerService:
             )
         except ScanCancelledError:
             return cancelled_result(kind, value)
-        except TimeoutError:
+        except AnalysisTimeoutError:  # not a network timeout, which aiohttp also raises as TimeoutError
             minutes = self.config.upload_timeout_minutes
             message = f"{submitted}, but VirusTotal had no verdict after {minutes} minute(s): scan it again later"
             return error_result(kind, value, message)

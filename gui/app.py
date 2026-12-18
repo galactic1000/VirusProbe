@@ -21,18 +21,8 @@ lazy from ttkbootstrap.utils import scale_size, windowing_system
 
 from common import ThreatLevel
 lazy from common import (
-    CACHE_DB,
-    THEME_AUTO,
-    TOOL_VERSION,
-    UPLOAD_AUTO,
-    UPLOAD_MANUAL,
-    ResultStatus,
-    ScanResult,
-    ScanTarget,
-    describe_error,
-    format_for_path,
-    use_env_file_only,
-    write_report,
+    CACHE_DB, THEME_AUTO, TOOL_VERSION, UPLOAD_AUTO, UPLOAD_MANUAL, ResultStatus, ScanResult, ScanTarget,
+    describe_error, format_for_path, use_env_file_only, write_report
 )
 lazy from common.service_scan import list_directory
 
@@ -91,7 +81,7 @@ def open_path(path: str) -> None:
     if sys.platform == "win32":
         os.startfile(path)
     else:
-        subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", path], check=False)
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])  # don't wait: xdg-open can block
 
 
 class VirusProbeGUI(ttk.Window):
@@ -117,6 +107,7 @@ class VirusProbeGUI(ttk.Window):
         self.busy: str | None = None  # SCANNING or SUBMITTING while a run is in progress
         self.closing = False
         self._progress = [0, 0]
+        self._stale = False  # results came in: _drain_inbox refreshes once for them all
         self._inbox: queue.SimpleQueue[tuple[Callable[..., object], tuple[object, ...]]] = queue.SimpleQueue()
         self._report_dir = str(Path.home())
 
@@ -126,7 +117,7 @@ class VirusProbeGUI(ttk.Window):
         self.protocol("WM_DELETE_WINDOW", self.on_window_close)
         add_mac_menu(self, on_about=self._show_about, on_settings=self.on_settings, on_quit=self.on_window_close)
         self._bind_shortcuts()
-        self.bind_all("<Map>", self._style_new_window, add=True)
+        self.bind_class("Toplevel", "<Map>", self._style_new_window, add=True)
         self.place_window_center()
         self.style.on_theme_change(lambda _style: self._style_title_bars())
         if sys.platform == "darwin":  # Tk reports macOS switches itself
@@ -192,7 +183,7 @@ class VirusProbeGUI(ttk.Window):
         self.add_paths(self.tk.splitlist(getattr(event, "data", "")))
 
     def add_paths(self, paths: Iterable[str]) -> None:
-        """Add files; a folder adds everything inside it."""
+        """A folder adds everything inside it."""
         if self.busy:
             return
         files: list[str] = []
@@ -297,7 +288,7 @@ class VirusProbeGUI(ttk.Window):
             rows |= {row.iid: row for row in self.items.submittable()}
         if not rows:
             self._set_status(
-                "Add some items first." if not len(self.items) else "Everything in the list has been checked."
+                "Add some items first" if not len(self.items) else "Everything in the list has been checked"
             )
             return
         self._start(SCANNING, list(rows.values()))
@@ -311,12 +302,12 @@ class VirusProbeGUI(ttk.Window):
 
     def _start(self, kind: str, rows: list[Row]) -> None:
         if not self.settings.api_key and not self.on_setup(key_page=True):
-            self._set_status("Add an API key to scan." if kind == SCANNING else "Add an API key to upload.")
+            self._set_status("Add an API key to scan" if kind == SCANNING else "Add an API key to upload")
             return
         self.busy = kind
         self.cancel_event.clear()
-        self.items.set_status(rows, kind)
         for row in rows:
+            row.status = kind
             self.view.show_row(row)
         self._progress = [0, len(rows)]
         self.view.set_busy(True)
@@ -347,7 +338,7 @@ class VirusProbeGUI(ttk.Window):
         if result.status is not ResultStatus.CANCELLED:  # after Cancel, items not reached report in too
             self._progress[0] += 1
             self._show_progress()
-        self._refresh()
+        self._stale = True
 
     def _finish(self, future: concurrent.futures.Future[None]) -> None:
         kind, self.busy = self.busy, None
@@ -390,6 +381,9 @@ class VirusProbeGUI(ttk.Window):
                 self.report_callback_exception(*sys.exc_info())
             if self.closing and not self.busy:
                 return  # the window is gone
+        if self._stale:  # once per batch: a folder answered from the cache sends thousands of results
+            self._stale = False
+            self._refresh()
         self.after(50, self._drain_inbox)
 
     # -- reports, settings, closing ---------------------------------------------
@@ -397,7 +391,7 @@ class VirusProbeGUI(ttk.Window):
     def on_report(self) -> None:
         results = self.items.results()
         if not results:
-            self._set_status("Nothing to report yet. Run a scan first.")
+            self._set_status("Nothing to report yet: run a scan first")
             return
         path = Querybox.get_save_filename(
             self,
@@ -434,7 +428,10 @@ class VirusProbeGUI(ttk.Window):
             if dialog.dont_ask.get():
                 self._apply_settings(replace(self.settings, open_report=open_it))
         if open_it:
-            open_path(path)
+            try:
+                open_path(path)
+            except OSError as exc:  # e.g. no app for .md files on Windows, or no xdg-open on Linux
+                self._set_status(f"Report saved, but couldn't open it: {exc.strerror or exc}")
 
     def on_settings(self) -> None:
         if self.busy:  # the key/rate line opens it too, and isn't disabled
@@ -499,7 +496,7 @@ class VirusProbeGUI(ttk.Window):
     # -- helpers -----------------------------------------------------------------
 
     def _refresh(self) -> None:
-        """Bring the key and rate line, filter counts, details and Upload button up to date."""
+        """Bring the key and rate line, filter counts, details, and Upload button up to date."""
         rpm = self.settings.requests_per_minute
         limit = f"{rpm} requests/min" if rpm else "no rate limit"
         key = "API key set" if self.settings.api_key else "No API key set"

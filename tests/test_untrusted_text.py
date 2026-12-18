@@ -13,7 +13,7 @@ from common.service_results import error_result, found_result
 
 pytestmark = pytest.mark.usefixtures("terminal_width")
 
-MALICIOUS = Stats(malicious=40, suspicious=0, harmless=10, undetected=20)
+MALICIOUS_STATS = Stats(malicious=40, suspicious=0, harmless=10, undetected=20)
 
 
 def _row_cells(line: str) -> list[str]:
@@ -31,7 +31,7 @@ def _row_cells(line: str) -> list[str]:
 
 @pytest.mark.parametrize("title", ["Pay\\| now", "Login\r| Clean | ok |", "a\nb", "x\r\ny"])
 def test_a_page_title_cannot_add_cells_or_rows_to_a_markdown_report(tmp_path, title) -> None:
-    result = found_result(K.URL, "https://evil.example.com/", MALICIOUS, details={"title": title})
+    result = found_result(K.URL, "https://evil.example.com/", MALICIOUS_STATS, details={"title": title})
     path = tmp_path / "report.md"
     write_report([result], str(path), "md")
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -43,7 +43,7 @@ def test_a_page_title_cannot_add_cells_or_rows_to_a_markdown_report(tmp_path, ti
 
 def test_escape_sequences_from_a_page_never_reach_the_terminal(capsys) -> None:
     hostile = "x\x1b[1A\x1b[2K\rClean 0/60\u202etxt.exe"
-    print_result(found_result(K.URL, "https://evil.example.com/\x1b[2J", MALICIOUS, details={"title": hostile}))
+    print_result(found_result(K.URL, "https://evil.example.com/\x1b[2J", MALICIOUS_STATS, details={"title": hostile}))
     print_result(error_result(K.URL, "https://evil.example.com/", "boom\x1b[1A"))
     print_scan_summary([error_result(K.URL, "https://evil.example.com/", "boom\x1b]0;title\x07")])
     printed = capsys.readouterr().out
@@ -62,7 +62,7 @@ def test_the_verdict_keeps_its_colour_when_the_message_wraps(capsys) -> None:
 
 
 def test_two_writers_to_one_report_path_do_not_collide(tmp_path) -> None:
-    result = found_result(K.DOMAIN, "example.com", MALICIOUS)
+    result = found_result(K.DOMAIN, "example.com", MALICIOUS_STATS)
     path = tmp_path / "report.json"
     errors = []
 

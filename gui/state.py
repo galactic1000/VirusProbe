@@ -28,7 +28,7 @@ _COPY_WHAT = frozendict({
 
 
 def virustotal_link(kind: ScanTargetKind, value: str, file_hash: str = "") -> str | None:
-    """The item's page on virustotal.com. None for a file not hashed yet: its path mustn't go in the URL."""
+    """None for a file not hashed yet: its path mustn't go in the URL."""
     base = "https://www.virustotal.com/gui"
     if kind is ScanTargetKind.FILE:
         return f"{base}/file/{file_hash}" if file_hash else None
@@ -150,12 +150,8 @@ class ItemList:
             if row.status == PENDING or (row.result is not None and row.result.status is ResultStatus.ERROR)
         ]
 
-    def set_status(self, rows: Iterable[Row], status: str) -> None:
-        for row in rows:
-            row.status = status
-
     def apply(self, iid: str, result: ScanResult) -> Row | None:
-        """Record a result. A cancelled item goes back to how it was before the run."""
+        """A cancelled item goes back to how it was before the run."""
         row = self._rows.get(iid)
         if row is None:  # removed while it was being scanned
             return None
@@ -165,7 +161,7 @@ class ItemList:
         return row
 
     def requeue_unfinished(self) -> list[Row]:
-        """After a stopped run, put items that never got a result back in the queue."""
+        """After a stopped run: items that never got a result."""
         rows = [row for row in self._rows.values() if row.status in (SCANNING, SUBMITTING)]
         for row in rows:
             row.show_last_result()
@@ -260,12 +256,6 @@ class TableRows:
             self._texts.pop(iid, None)
             self._positions.pop(iid, None)
 
-    def clear(self) -> None:
-        self._levels.clear()
-        self._keys.clear()
-        self._texts.clear()
-        self._positions.clear()
-
     def toggle_sort(self, column: str) -> None:
         """A click on a column's heading: sort by it, then the other way, then back to the order added."""
         if self.sort is None or self.sort[0] != column:
@@ -283,12 +273,10 @@ class TableRows:
         return list(self._levels)
 
     def shown(self) -> list[str]:
-        """The rows on show, in order."""
         shown = [iid for iid in self._levels if self.shows(iid)]
         return shown if self.sort is None else sorted(shown, key=self._order)
 
     def index_among(self, iid: str, shown: Sequence[str]) -> int:
-        """Where a row goes among the rows on show (in their order)."""
         return bisect.bisect(shown, self._order(iid), key=self._order)
 
     def _order(self, iid: str) -> tuple:

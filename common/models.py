@@ -67,10 +67,6 @@ class ScanTarget:
         return cls(ScanTargetKind.FILE, path)
 
     @classmethod
-    def from_hash(cls, value: str) -> ScanTarget:
-        return cls(ScanTargetKind.HASH, value)
-
-    @classmethod
     def from_directory(cls, path: str, recursive: bool = False) -> ScanTarget:
         return cls(ScanTargetKind.DIRECTORY, path, recursive)
 

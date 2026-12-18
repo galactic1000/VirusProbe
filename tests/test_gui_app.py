@@ -4,19 +4,19 @@ import concurrent.futures
 import json
 import tkinter as tk
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 import vt
 
 from common import UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
-from common.models import ScanTarget, ScanTargetKind, Stats, ThreatLevel
+from common.models import ScanTarget, Stats, ThreatLevel
+from common.models import ScanTargetKind as K
 from common.service_results import cancelled_result, error_result, found_result, not_found_result
 from gui import app as app_module
 from gui.app import summarize
 from gui.model import Settings
 from gui.state import PENDING, SCANNING, SUBMITTING
-
-K = ScanTargetKind
 
 
 @pytest.fixture
@@ -54,6 +54,20 @@ def test_add_paths_expands_folders(app_stub, file_factory, tmp_path) -> None:
     assert all(row.kind is K.FILE for row in app_stub.items)
 
 
+def test_dropped_paths_with_spaces_are_added(app_stub, tk_root, file_factory) -> None:
+    app_stub.tk = tk_root.tk  # to split Tk's list, where a path with spaces comes in braces
+    spaced, plain = file_factory("My Files/a.exe"), file_factory("b.exe")
+    app_stub.on_drop(SimpleNamespace(data=f"{{{spaced.as_posix()}}} {plain.as_posix()}"))
+    assert sorted(row.name for row in app_stub.items) == ["a.exe", "b.exe"]
+
+
+def test_nothing_is_added_during_a_scan(app_stub, started, file_factory) -> None:
+    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    app_stub.on_scan()
+    app_stub.add_paths([str(file_factory("late.bin"))])
+    assert len(app_stub.items) == 1
+
+
 # -- scanning --------------------------------------------------------------------
 
 
@@ -69,7 +83,7 @@ def test_scan_starts_pending_rows(app_stub, started) -> None:
 def test_scan_with_nothing_queued_only_sets_status(app_stub) -> None:
     app_stub.on_scan()
     app_stub.runner.submit.assert_not_called()
-    app_stub.view.status_var.set.assert_called_with("Add some items first.")
+    app_stub.view.status_var.set.assert_called_with("Add some items first")
 
 
 def test_scan_without_key_opens_setup(app_stub, mocker) -> None:
@@ -82,7 +96,7 @@ def test_scan_without_key_opens_setup(app_stub, mocker) -> None:
     assert setup.call_args.kwargs["key_page"] is True  # the welcome page was seen at startup
     setup.return_value.show.assert_called_once()
     assert app_stub.busy is None
-    app_stub.view.status_var.set.assert_called_with("Add an API key to scan.")
+    app_stub.view.status_var.set.assert_called_with("Add an API key to scan")
 
 
 def test_a_key_from_setup_is_saved_and_the_scan_starts(app_stub, mocker, started) -> None:
@@ -163,7 +177,7 @@ def test_finish_reports_summary(app_stub, started, mocker, result, status) -> No
     app_stub.view.status_var.set.assert_called_with(status)
 
 
-@pytest.mark.parametrize("focused,shown", [(None, True), ("entry", False)])
+@pytest.mark.parametrize(("focused", "shown"), [(None, True), ("entry", False)])
 def test_toast_only_when_window_is_in_background(app_stub, started, mocker, focused, shown) -> None:
     mocker.patch.object(app_stub, "focus_displayof", return_value=focused, create=True)
     app_stub.toast = mocker.MagicMock()
@@ -226,6 +240,18 @@ def test_a_failing_callback_does_not_stop_the_inbox(app_stub, mocker) -> None:
     assert calls == ["after the failure"]
     assert reported.call_args.args[0] is ZeroDivisionError
     after.assert_called_once_with(50, app_stub._drain_inbox)
+
+
+def test_a_batch_of_results_refreshes_once(app_stub, started, mocker) -> None:
+    mocker.patch.object(app_stub, "after", create=True)
+    rows = _add(app_stub, *(ScanTarget(K.DOMAIN, f"{n}.example.com") for n in range(3)))
+    app_stub.on_scan()
+    refresh = mocker.patch.object(app_stub, "_refresh")
+    for row in rows:
+        result = found_result(K.DOMAIN, row.target.value, Stats(0, 0, 1, 0))
+        app_stub._inbox.put((app_stub._apply_result, (row.iid, result)))
+    app_stub._drain_inbox()
+    refresh.assert_called_once_with()
 
 
 # -- uploading -------------------------------------------------------------------
@@ -299,7 +325,8 @@ def test_remove_selected(app_stub) -> None:
     app_stub.view.delete_rows.assert_called_once_with([rows[0].iid])
 
 
-def _ask_to_clear(mocker, answer: str, dont_ask: bool = False):
+def _confirm(mocker, answer: str | None, dont_ask: bool = False):
+    """Answer the next ConfirmDialog with `answer` (None: closed with X)."""
     ask = mocker.patch.object(app_module, "ConfirmDialog")
     ask.return_value.result = answer
     ask.return_value.dont_ask.get.return_value = dont_ask
@@ -307,7 +334,7 @@ def _ask_to_clear(mocker, answer: str, dont_ask: bool = False):
 
 
 def test_clear(app_stub, mocker) -> None:
-    ask = _ask_to_clear(mocker, "Clear list")
+    ask = _confirm(mocker, "Clear list")
     save = mocker.patch.object(Settings, "save")
     _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_clear()
@@ -318,7 +345,7 @@ def test_clear(app_stub, mocker) -> None:
 
 
 def test_clear_keeps_the_list_unless_confirmed(app_stub, mocker) -> None:
-    _ask_to_clear(mocker, "Cancel", dont_ask=True)
+    _confirm(mocker, "Cancel", dont_ask=True)
     _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_clear()
     assert len(app_stub.items) == 1
@@ -327,13 +354,13 @@ def test_clear_keeps_the_list_unless_confirmed(app_stub, mocker) -> None:
 
 
 def test_clear_asks_nothing_when_the_list_is_empty(app_stub, mocker) -> None:
-    ask = _ask_to_clear(mocker, "Clear list")
+    ask = _confirm(mocker, "Clear list")
     app_stub.on_clear()
     ask.assert_not_called()
 
 
 def test_dont_ask_again_is_saved_and_then_clear_just_clears(app_stub, mocker) -> None:
-    ask = _ask_to_clear(mocker, "Clear list", dont_ask=True)
+    ask = _confirm(mocker, "Clear list", dont_ask=True)
     save = mocker.patch.object(Settings, "save")
     _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_clear()
@@ -382,12 +409,12 @@ def test_report_without_results(app_stub, mocker) -> None:
     dialog.assert_not_called()
 
 
-@pytest.mark.parametrize("chosen,written", [("report.csv", "report.csv"), ("report", "report.json")])
+@pytest.mark.parametrize(("chosen", "written"), [("report.csv", "report.csv"), ("report", "report.json")])
 def test_report_format_follows_extension(app_stub, mocker, tmp_path, chosen, written) -> None:
     [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.items.apply(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 1, 0)))
     mocker.patch.object(app_module.Querybox, "get_save_filename", return_value=str(tmp_path / chosen))
-    _ask_to_open(mocker, "Not now")
+    _confirm(mocker, "Not now")
     app_stub.on_report()
     text = (tmp_path / written).read_text(encoding="utf-8-sig")  # the CSV starts with a byte-order mark for Excel
     if written.endswith(".json"):
@@ -395,13 +422,6 @@ def test_report_format_follows_extension(app_stub, mocker, tmp_path, chosen, wri
     else:
         assert text.startswith("item,type")
     assert app_stub._report_dir == str(tmp_path)
-
-
-def _ask_to_open(mocker, answer: str | None, dont_ask: bool = False):
-    ask = mocker.patch.object(app_module, "ConfirmDialog")
-    ask.return_value.result = answer
-    ask.return_value.dont_ask.get.return_value = dont_ask
-    return ask
 
 
 def _save_a_report(app_stub, mocker, tmp_path) -> None:
@@ -412,9 +432,9 @@ def _save_a_report(app_stub, mocker, tmp_path) -> None:
     app_stub.on_report()
 
 
-@pytest.mark.parametrize("answer,opened", [("Open", True), (None, False)])  # None: closed with X
+@pytest.mark.parametrize(("answer", "opened"), [("Open", True), (None, False)])  # None: closed with X
 def test_report_asks_whether_to_open_it(app_stub, mocker, tmp_path, answer, opened) -> None:
-    ask = _ask_to_open(mocker, answer)
+    ask = _confirm(mocker, answer)
     open_path = mocker.patch.object(app_module, "open_path")
     save = mocker.patch.object(Settings, "save")
     _save_a_report(app_stub, mocker, tmp_path)
@@ -424,9 +444,9 @@ def test_report_asks_whether_to_open_it(app_stub, mocker, tmp_path, answer, open
     assert app_stub.settings.open_report is None
 
 
-@pytest.mark.parametrize("answer,opened", [("Open", True), ("Not now", False)])
+@pytest.mark.parametrize(("answer", "opened"), [("Open", True), ("Not now", False)])
 def test_report_answer_remembered(app_stub, mocker, tmp_path, answer, opened) -> None:
-    ask = _ask_to_open(mocker, answer, dont_ask=True)
+    ask = _confirm(mocker, answer, dont_ask=True)
     open_path = mocker.patch.object(app_module, "open_path")
     save = mocker.patch.object(Settings, "save")
     _save_a_report(app_stub, mocker, tmp_path)
@@ -435,6 +455,13 @@ def test_report_answer_remembered(app_stub, mocker, tmp_path, answer, opened) ->
     _save_a_report(app_stub, mocker, tmp_path)  # the next save doesn't ask
     ask.assert_called_once()
     assert open_path.call_count == (2 if opened else 0)
+
+
+def test_a_report_that_cannot_be_opened_says_so(app_stub, mocker, tmp_path) -> None:
+    _confirm(mocker, "Open")
+    mocker.patch.object(app_module, "open_path", side_effect=FileNotFoundError(2, "No such file or directory"))
+    _save_a_report(app_stub, mocker, tmp_path)
+    app_stub.view.status_var.set.assert_called_with("Report saved, but couldn't open it: No such file or directory")
 
 
 def test_settings_saved_and_theme_applied(app_stub, mocker) -> None:
@@ -600,7 +627,7 @@ def test_mac_menu_has_about_settings_and_quit(mac_window, mocker) -> None:
     menubar = mac_window.nametowidget(mac_window.cget("menu"))
     app_menu, window_menu = menubar.children["apple"], menubar.children["window"]
     assert app_menu.entrycget("About*", "label") == "About VirusProbe"
-    assert window_menu
+    assert window_menu.winfo_class() == "Menu"
 
     app_menu.invoke("About*")  # Tk adds a tear-off line off a Mac
     mac_window.tk.call("::tk::mac::ShowPreferences")  # what Settings… and Cmd+, run

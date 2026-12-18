@@ -168,10 +168,9 @@ class Toast:
     def close(self) -> None:
         """Close it at once; it only fades out when its time is up."""
         if self._notice is not None:
-            window = self._notice.toplevel
-            self._notice.hide()  # also takes it off ttkbootstrap's list
-            if window is not None:
-                window.destroy()
+            if self._notice.toplevel is not None:
+                self._notice.toplevel.destroy()  # first, or hide() starts a fade that outlives the window
+            self._notice.hide()  # takes it off ttkbootstrap's list
             self._notice = None
 
     def _bring_app_forward(self) -> None:
@@ -181,7 +180,7 @@ class Toast:
         self.root.focus_force()
 
     def _app_icon(self, size: int) -> ImageTk.PhotoImage:
-        """The app's icon at `size` pixels, scaled smoothly (Tk's scaling drops pixels)."""
+        """Scaled smoothly: Tk's scaling drops pixels."""
         if self._icon is None or self._icon.width() != size:
             with Image.open(self._icon_path) as image:
                 small = image.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)

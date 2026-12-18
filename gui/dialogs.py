@@ -14,18 +14,12 @@ import ttkbootstrap as ttk
 from ttkbootstrap.dialogs.base import Dialog
 from ttkbootstrap.dialogs.message import MessageDialog
 lazy from ttkbootstrap.dialogs import Querybox  # the OS file dialog; a themed one on Linux
-lazy from ttkbootstrap.utils import scale_size
+lazy from ttkbootstrap.utils import scale_size, windowing_system
 lazy from ttkbootstrap.widgets.scrolled import ScrolledFrame, ScrolledText
 
 from common import THEME_AUTO, THEME_DARK, THEME_LIGHT, UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
 lazy from common import (
-    API_KEY_RULE,
-    TOOL_VERSION,
-    ScanTarget,
-    default_workers,
-    detect,
-    indicator_lines,
-    is_valid_api_key,
+    API_KEY_RULE, TOOL_VERSION, ScanTarget, default_workers, detect, indicator_lines, is_valid_api_key
 )
 
 lazy from .model import Settings
@@ -44,14 +38,13 @@ _SCREEN_MARGIN = 120  # kept free for the taskbar or dock and the title bar, at 
 
 
 def _heading_font() -> tkfont.Font:
-    """The default font in bold, for headings."""
     font = tkfont.nametofont("TkDefaultFont").copy()
     font.configure(weight="bold")
     return font
 
 
 class KeyField(ttk.Frame):
-    """The API key box, shown as dots, with a Show checkbox beside it. Used by the setup and Settings."""
+    """Shown as dots, with a Show checkbox. Used by the setup and Settings."""
 
     def __init__(self, master: tk.Misc, variable: tk.StringVar) -> None:
         super().__init__(master)
@@ -162,7 +155,8 @@ class SetupDialog(Dialog):
         px = partial(scale_size, master)
         self._buttons = ttk.Frame(master, padding=px((24, 8, 24, 16)))
         self._buttons.pack(fill=tk.X)
-        self._toplevel.bind("<Return>", self._on_return)
+        for key in ("<Return>", "<KP_Enter>"):
+            self._toplevel.bind(key, self._on_return)
         self._show_buttons()
 
     def _show_buttons(self) -> None:
@@ -218,9 +212,9 @@ class SetupDialog(Dialog):
 
 
 class AddItemsDialog(Dialog):
-    """Paste, type or load hashes, URLs, domains and IPs. Unrecognised lines stay in the box to fix."""
+    """Paste, type, or load hashes, URLs, domains, and IPs. Unrecognised lines stay in the box to fix."""
 
-    def __init__(self, parent: tk.Misc, add: Callable[[list[ScanTarget]], object]) -> None:
+    def __init__(self, parent: tk.Misc, add: Callable[[list[ScanTarget]], int]) -> None:
         super().__init__(parent, "Add items")
         self._add = add
         self._error = tk.StringVar()
@@ -230,7 +224,7 @@ class AddItemsDialog(Dialog):
         px = partial(scale_size, master)
         body = ttk.Frame(master, padding=px((20, 16, 20, 4)))
         body.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(body, text="Paste or type hashes, URLs, domains, or IP addresses, one per line.").pack(anchor=tk.W)
+        ttk.Label(body, text="Paste or type hashes, URLs, domains, or IPs, one per line.").pack(anchor=tk.W)
         self._box = ScrolledText(body, width=64, height=12, wrap=tk.NONE, auto_hide=True)
         self._box.pack(fill=tk.BOTH, expand=True, pady=px((8, 0)))
         self._error_label = ttk.Label(body, textvariable=self._error, style="Error.TLabel")
@@ -242,14 +236,16 @@ class AddItemsDialog(Dialog):
         buttons = ttk.Frame(master, padding=px((20, 8, 20, 16)))
         buttons.pack(fill=tk.X)
         ttk.Button(
-            buttons, text="Load file…", icon="file-earmark-text", command=self._on_load_file,
+            buttons, text="Load from file…", icon="file-earmark-text", command=self._on_load_file,
             bootstyle="neutral-outline",
         ).pack(side=tk.LEFT)
         ttk.Button(buttons, text="Add", command=self._on_add, bootstyle="primary").pack(side=tk.RIGHT)
         ttk.Button(buttons, text="Cancel", command=self._toplevel.destroy, bootstyle="neutral-outline").pack(
             side=tk.RIGHT, padx=px((0, 8))
         )
-        self._toplevel.bind("<Control-Return>", lambda _e: self._on_add())  # Enter alone starts a new line
+        mod = "Command" if windowing_system(master) == "aqua" else "Control"
+        for key in ("Return", "KP_Enter"):  # Enter alone starts a new line
+            self._toplevel.bind(f"<{mod}-{key}>", lambda _e: self._on_add())
 
     def _on_load_file(self) -> None:
         path = Querybox.get_open_filename(
@@ -282,14 +278,14 @@ class AddItemsDialog(Dialog):
         if not targets and not rejected:
             self._show_error("Paste or type something to add first.")
             return
-        self._add(targets)
+        added = self._add(targets)  # leaves out what's already in the list
         if not rejected:
             self._toplevel.destroy()
             return
         self._box.delete("1.0", tk.END)
         self._box.insert("1.0", "\n".join(rejected))
         not_one = "a hash, URL, domain, or IP"
-        self._show_error(f"Added {len(targets)}. The rest aren't {not_one}." if targets else f"These aren't {not_one}.")
+        self._show_error(f"Added {added}. The rest aren't {not_one}." if targets else f"These aren't {not_one}.")
 
     def _text(self) -> str:
         return self._box.get("1.0", "end-1c")
@@ -304,9 +300,9 @@ class AddItemsDialog(Dialog):
 
 
 class SettingsDialog(Dialog):
-    """Edit settings. After show(), `result` is the new Settings, or None if cancelled."""
+    """After show(), `result` is the new Settings, or None if cancelled."""
 
-    def __init__(self, parent: tk.Misc, settings: Settings, clear_cache: Callable[[], str] | None) -> None:
+    def __init__(self, parent: tk.Misc, settings: Settings, clear_cache: Callable[[], str]) -> None:
         super().__init__(parent, "Settings")
         self._settings = settings
         self._clear_cache = clear_cache
@@ -319,7 +315,7 @@ class SettingsDialog(Dialog):
         self._upload_mode = tk.StringVar(value=settings.upload_mode)
         self._theme = tk.StringVar(value=_THEMES.get(settings.theme_mode, _THEMES[THEME_AUTO]))
         self._error = tk.StringVar()
-        self._cache_status = tk.StringVar(value="results kept up to a week")
+        self._cache_status = tk.StringVar(value="Results kept up to a week")
 
     @override
     def create_body(self, master: tk.Misc) -> None:
@@ -341,7 +337,6 @@ class SettingsDialog(Dialog):
             row += 1
 
         def field(label: str, widget: tk.Widget, hint: str = "") -> list[tk.Widget]:
-            """Add a row; return its widgets."""
             nonlocal row
             widgets = [ttk.Label(body, text=label), widget]
             widgets[0].grid(row=row, column=0, sticky=tk.W, pady=px(3), padx=px((0, 12)))
@@ -393,9 +388,6 @@ class SettingsDialog(Dialog):
         clear_btn.bind("<<ThemeChanged>>", lambda _e: _color_clear_button(clear_btn), add=True)
         clear_btn.pack(side=tk.LEFT)
         ttk.Label(cache_row, textvariable=self._cache_status, style="Muted.TLabel").pack(side=tk.LEFT, padx=px((10, 0)))
-        if self._clear_cache is None:
-            clear_btn.configure(state=tk.DISABLED)
-            self._cache_status.set("Not available while a scan is running")
         field("Cache", cache_row)
 
         # Takes no room until there's something to say.
@@ -414,7 +406,8 @@ class SettingsDialog(Dialog):
         ttk.Button(buttons, text="Cancel", command=self._toplevel.destroy, bootstyle="neutral-outline").pack(
             side=tk.RIGHT, padx=px((0, 8))
         )
-        self._toplevel.bind("<Return>", self._on_return)
+        for key in ("<Return>", "<KP_Enter>"):
+            self._toplevel.bind(key, self._on_return)
 
     @override
     def build(self) -> None:
@@ -486,8 +479,7 @@ class SettingsDialog(Dialog):
             self._on_save()
 
     def _on_clear_cache(self) -> None:
-        if self._clear_cache is not None:
-            self._cache_status.set(self._clear_cache())
+        self._cache_status.set(self._clear_cache())
 
     def _on_save(self) -> None:
         try:
@@ -534,7 +526,7 @@ def read_settings(
     upload_mode: str,
     theme_label: str,
 ) -> Settings:
-    """Validate what was typed into the dialog. Raises ValueError with a message to show."""
+    """Raises ValueError with a message to show."""
     key = check_api_key(api_key)
 
     def number(text: str, name: str, minimum: int) -> int:

@@ -41,7 +41,7 @@ class ScanCache:
         self._max_rows = max_rows
         self._local = threading.local()  # this thread's (generation, connection)
         self._connections: list[sqlite3.Connection] = []  # every thread's, so close() can close them all
-        # Taken to open, close or add a connection; never to read or write.
+        # Taken to open, close, or add a connection; never to read or write.
         self._connections_lock = threading.Lock()
         self._generation = 0  # bumped by close(), so threads stop using the connections it closed
         self._is_open = False
@@ -68,7 +68,7 @@ class ScanCache:
             self.path.with_name(self.path.name + suffix).unlink(missing_ok=True)
 
     def _connect(self, *, set_up: bool = False) -> sqlite3.Connection:
-        """A new connection. The first, made by open(), also sets the file up."""
+        """The first, made by open(), also sets the file up."""
         # check_same_thread=False only so close() can close it from another thread.
         conn = sqlite3.connect(self.path, timeout=_BUSY_TIMEOUT, check_same_thread=False)
         try:
@@ -101,12 +101,12 @@ class ScanCache:
         return conn
 
     def _adopt(self, conn: sqlite3.Connection) -> None:
-        """Make `conn` this thread's connection. Called with _connections_lock held."""
+        """Call with _connections_lock held."""
         self._connections.append(conn)
         self._local.connection = (self._generation, conn)
 
     def close(self) -> None:
-        """Close every thread's connection. Call it once no thread is using the cache."""
+        """Call once no thread is using the cache."""
         with self._connections_lock:
             for conn in self._connections:
                 conn.close()
@@ -152,7 +152,7 @@ class ScanCache:
         return deleted
 
     def _connection(self) -> sqlite3.Connection:
-        """This thread's connection, made the first time the thread uses the cache."""
+        """This thread's own, made on its first use."""
         mine = getattr(self._local, "connection", None)
         if mine is not None and mine[0] == self._generation:
             return mine[1]

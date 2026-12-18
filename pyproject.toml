@@ -8,7 +8,6 @@ extend-select = [
     "UP",  # pyupgrade: flag syntax that Python 3.15 has a newer form for
     "E501",  # lines over line-length; not in ruff's default rules
     # Whole rule families the code already follows, so new code keeps to them:
-    "I",  # import order
     "A",  # shadowing builtins
     "BLE",  # bare `except Exception`
     "C4",  # comprehensions
@@ -21,6 +20,7 @@ extend-select = [
     "RET", "RSE",  # return and raise
     "TID",  # tidy imports
 ]
+ignore = ["I001"]  # its import order puts one name per line once an import wraps; ours fill the line
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

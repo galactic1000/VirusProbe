@@ -68,7 +68,7 @@ def opened_files(monkeypatch) -> list:
     return files
 
 
-async def test_the_file_is_closed_however_the_upload_ends(file_factory, limiter, fake_vt, opened_files) -> None:
+async def test_the_file_is_closed_however_the_upload_ends(file_factory, limiter, opened_files) -> None:
     sample = str(file_factory("sample.bin", b"MZ"))
     opened_files.clear()  # only the uploads' own files from here on
     await service_upload.upload_file_async(FakeVT(), limiter, sample)  # succeeds
@@ -85,12 +85,13 @@ async def test_the_file_is_closed_however_the_upload_ends(file_factory, limiter,
     async def endless_upload(path, data=None):
         await asyncio.sleep(30)
 
-    fake_vt.post_async = endless_upload
+    slow = FakeVT()
+    slow.post_async = endless_upload
     cancel = threading.Event()
     threading.Timer(0.2, cancel.set).start()
     started = asyncio.get_running_loop().time()
     with pytest.raises(ScanCancelledError):  # at once, not after the 30 s upload
-        await service_upload.upload_file_async(fake_vt, limiter, sample, cancel)
+        await service_upload.upload_file_async(slow, limiter, sample, cancel)
     assert asyncio.get_running_loop().time() - started < 2
 
     assert len(opened_files) == 3
@@ -116,7 +117,7 @@ async def test_poll_times_out(limiter, monkeypatch) -> None:
     clock = itertools.count(0, 31)  # each reading is 31 s later
     monkeypatch.setattr(service_upload, "monotonic", lambda: next(clock))
     monkeypatch.setattr(service_upload, "poll_interval_seconds", lambda _rpm: 0)
-    with pytest.raises(TimeoutError, match="1 minute"):
+    with pytest.raises(service_upload.AnalysisTimeoutError, match="1 minute"):
         await service_upload.poll_analysis_async(
             FakeVT(pending_polls=5), limiter, "id", requests_per_minute=4, timeout_minutes=1
         )
@@ -132,7 +133,7 @@ async def test_poll_stops_when_cancelled(limiter) -> None:
     limiter.acquire.assert_not_awaited()
 
 
-@pytest.mark.parametrize("rpm,expected", [(0, 15), (4, 30), (8, 15), (100, 15)])
+@pytest.mark.parametrize(("rpm", "expected"), [(0, 15), (4, 30), (8, 15), (100, 15)])
 def test_poll_interval_follows_rate_limit(rpm, expected) -> None:
     assert service_upload.poll_interval_seconds(rpm) == expected
 
@@ -141,14 +142,14 @@ async def test_a_slow_upload_outlasts_the_clients_own_timeout(file_factory) -> N
     """Uploads get a timeout scaled to the file, not vt-py's fixed one for every request."""
     async def slow_upload(request: web.Request) -> web.Response:
         await request.read()
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(0.4)
         return web.json_response({"data": {"id": "analysis-1", "type": "analysis"}})
 
     app = web.Application()
     app.router.add_post("/api/v3/files", slow_upload)
     sample = file_factory("slow.bin", b"x" * 1000)
     async with TestServer(app, host="127.0.0.1") as server:
-        client = service_upload.VTClient("k" * 64, host=str(server.make_url("")).rstrip("/"), timeout=1)
+        client = service_upload.VTClient("k" * 64, host=str(server.make_url("")).rstrip("/"), timeout=0.2)
         try:
             assert await service_upload.upload_file_async(client, AsyncRateLimiter(0), str(sample)) == "analysis-1"
         finally:
@@ -160,7 +161,7 @@ def test_upload_timeout_grows_with_the_file() -> None:
     assert service_upload.upload_timeout(650 * 1024 * 1024).total > 2 * 60 * 60
 
 
-async def test_an_upload_stops_when_its_scan_task_is_cancelled(limiter, file_factory, fake_vt) -> None:
+async def test_an_upload_stops_when_its_scan_task_is_cancelled(limiter, file_factory) -> None:
     started, stopped = asyncio.Event(), asyncio.Event()
 
     async def endless_upload(path, data=None):
@@ -170,9 +171,10 @@ async def test_an_upload_stops_when_its_scan_task_is_cancelled(limiter, file_fac
         finally:
             stopped.set()
 
-    fake_vt.post_async = endless_upload
+    slow = FakeVT()
+    slow.post_async = endless_upload
     upload = asyncio.create_task(
-        service_upload.upload_file_async(fake_vt, limiter, str(file_factory("big.bin")), threading.Event())
+        service_upload.upload_file_async(slow, limiter, str(file_factory("big.bin")), threading.Event())
     )
     await asyncio.wait_for(started.wait(), 2)
     upload.cancel()  # as the TaskGroup does when another item hits a rejected key

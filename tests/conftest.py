@@ -21,6 +21,8 @@ def no_real_env_file(monkeypatch, tmp_path):
     """Saves go to a scratch .env, never the real one, and environment changes are undone."""
     monkeypatch.setattr("common.env.DOTENV_PATH", tmp_path / ".env")
     with mock.patch.dict(os.environ):
+        for name in [name for name in os.environ if name.startswith("VT_")]:  # the real .env loads on import
+            del os.environ[name]
         yield
 
 
@@ -82,8 +84,6 @@ def limiter(mocker) -> FakeRateLimiter:
 
 @pytest.fixture
 def file_factory(tmp_path):
-    """Create a file under tmp_path and return its path."""
-
     def _make(name: str, contents: bytes = b"x"):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -107,6 +107,7 @@ def app_stub(mocker):
     app.busy = None
     app.closing = False
     app._progress = [0, 0]
+    app._stale = False
     app._inbox = queue.SimpleQueue()
     app._report_dir = "."
     return app

@@ -1,7 +1,7 @@
 """How VirusTotal's engine counts become a verdict, and the reason given for it.
 
 Antivirus engines rarely flag a file by mistake, but blocklists often list well-known sites, so a
-URL, domain or IP needs two flags to be Suspicious where a file needs one. Malicious takes a share
+URL, domain, or IP needs two flags to be Suspicious where a file needs one. Malicious takes a share
 of the engines that answered (at least 5). Community reputation is left out: it swings with votes.
 """
 
@@ -55,7 +55,7 @@ def judge(kind: ScanTargetKind, stats: Stats) -> Verdict:
         return Verdict(ThreatLevel.SUSPICIOUS, f"{out_of}; {malicious_at} would make it Malicious")
     if suspicious >= SUSPICIOUS_FLAGS_NEEDED:
         return Verdict(ThreatLevel.SUSPICIOUS, f"{suspicious} engines call it suspicious")
-    if flagged:  # below the bar: a single blocklist entry on a URL, domain or IP
+    if flagged:  # below the bar: a single blocklist entry on a URL, domain, or IP
         return Verdict(ThreatLevel.CLEAN, f"Only {out_of}; one listing alone is common for well-known sites")
     if suspicious:
         return Verdict(

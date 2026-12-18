@@ -4,37 +4,14 @@ from dataclasses import dataclass
 lazy from pathlib import Path
 
 from common import (
-    DEFAULT_REQUESTS_PER_MINUTE,
-    DEFAULT_SCAN_WORKERS,
-    DEFAULT_UPLOAD_TIMEOUT_MINUTES,
-    THEME_AUTO,
-    UPLOAD_NEVER,
+    DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_SCAN_WORKERS, DEFAULT_UPLOAD_TIMEOUT_MINUTES, THEME_AUTO, UPLOAD_NEVER
 )
 lazy from common import (
-    UPLOAD_AUTO,
-    ScannerConfig,
-    ScannerService,
-    default_workers,
-    get_api_key,
-    get_confirm_clear,
-    get_open_report,
-    get_requests_per_minute,
-    get_setup_done,
-    get_theme_mode,
-    get_upload_mode,
-    get_upload_timeout_minutes,
-    get_workers,
-    is_valid_api_key,
-    remove_api_key_from_env,
-    save_api_key_to_env,
-    save_confirm_clear_to_env,
-    save_open_report_to_env,
-    save_requests_per_minute_to_env,
-    save_setup_done_to_env,
-    save_theme_mode_to_env,
-    save_upload_mode_to_env,
-    save_upload_timeout_minutes_to_env,
-    save_workers_to_env,
+    UPLOAD_AUTO, ScannerConfig, ScannerService, default_workers, get_api_key, get_confirm_clear, get_open_report,
+    get_requests_per_minute, get_setup_done, get_theme_mode, get_upload_mode, get_upload_timeout_minutes, get_workers,
+    is_valid_api_key, remove_api_key_from_env, save_api_key_to_env, save_confirm_clear_to_env, save_open_report_to_env,
+    save_requests_per_minute_to_env, save_setup_done_to_env, save_theme_mode_to_env, save_upload_mode_to_env,
+    save_upload_timeout_minutes_to_env, save_workers_to_env
 )
 lazy from common.cache import ScanCache
 lazy from common.defaults import or_default
@@ -54,7 +31,7 @@ class Settings:
 
     @classmethod
     def load(cls) -> tuple[Settings, bool]:
-        """Read settings from the environment. The flag is set when a saved API key was malformed."""
+        """The flag is set when a saved API key was malformed."""
         key = get_api_key()
         bad_key = bool(key) and not is_valid_api_key(key)
         rpm = or_default(get_requests_per_minute(), DEFAULT_REQUESTS_PER_MINUTE)

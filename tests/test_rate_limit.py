@@ -8,7 +8,7 @@ from common import rate_limit
 from common.rate_limit import AsyncRateLimiter
 
 
-@pytest.mark.parametrize("max_calls,calls", [(3, 3), (0, 20)])  # 0: no limit
+@pytest.mark.parametrize(("max_calls", "calls"), [(3, 3), (0, 20)])  # 0: no limit
 async def test_calls_within_the_limit_do_not_wait(max_calls, calls) -> None:
     limiter = AsyncRateLimiter(max_calls=max_calls, period=60.0)
     start = time.monotonic()

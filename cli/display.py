@@ -112,8 +112,6 @@ def print_result(result: ScanResult, index: int | None = None, total: int | None
     match result.status:
         case ResultStatus.OK:
             explanation = f"{result.hits}  {result.reason}" if result.reason else result.hits
-        case ResultStatus.NOT_FOUND:
-            explanation = "No VirusTotal record found"
         case _:
             explanation = _safe(result.message or "Unexpected error")
     line = f"{_INDENT}{level:<{_VERDICT_WIDTH}}  {explanation}"

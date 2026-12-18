@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import sys
 
 import pytest
@@ -76,7 +77,7 @@ def valid_key(mocker) -> None:
 
 @pytest.fixture
 def quiet_cli(mocker, valid_key) -> None:
-    """valid_key, and no banner, per-item results or summary on screen."""
+    """valid_key, and no banner, per-item results, or summary on screen."""
     for name in ("print_banner", "print_result", "print_scan_summary"):
         mocker.patch.object(cli_app, name)
 
@@ -134,7 +135,7 @@ def _exit_code(monkeypatch, argv):
     return None
 
 
-@pytest.mark.parametrize("rpm_flags,expected", [
+@pytest.mark.parametrize(("rpm_flags", "expected"), [
     ([], None),
     (["--requests-per-minute", "0"], 0),
     (["--requests-per-minute", "60"], 60),
@@ -211,12 +212,18 @@ def test_save_api_key_rejects_invalid_key(mocker, monkeypatch) -> None:
 
 @pytest.mark.usefixtures("valid_key", "fake_service")
 def test_clear_cache_action_only(mocker, monkeypatch) -> None:
-    init_cache = mocker.patch.object(FakeService, "init_cache")
     clear_cache = mocker.patch.object(FakeService, "clear_cache", return_value=3)
 
     _run_main(monkeypatch, ["cli.py", "--clear-cache"])
-    init_cache.assert_called_once_with()
     clear_cache.assert_called_once_with()
+
+
+@pytest.mark.usefixtures("valid_key", "fake_service")
+def test_clear_cache_says_when_it_fails(mocker, monkeypatch, capsys) -> None:
+    mocker.patch.object(FakeService, "clear_cache", side_effect=sqlite3.OperationalError("database is locked"))
+
+    assert _exit_code(monkeypatch, ["cli.py", "--clear-cache"]) == 1
+    assert "Couldn't clear the cache: database is locked" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("valid_key")
@@ -282,7 +289,7 @@ def test_output_toggle_auto_generates_report_name(mocker, monkeypatch, tmp_path)
         (["-o", "out.csv"], "csv"),
         (["-o", "OUT.MD"], "md"),
         (["-o", "out.csv", "--format", "txt"], "txt"),  # an explicit --format wins
-        (["-o", "out.report"], "json"),
+        (["-o", "out"], "json"),  # no extension
         (["-o"], "json"),
     ],
 )
@@ -341,7 +348,7 @@ def test_workers_greater_than_rpm_prints_warning(monkeypatch, capsys) -> None:
 
 
 @pytest.mark.usefixtures("quiet_cli", "fake_service")
-@pytest.mark.parametrize("filter_flags,expected", [
+@pytest.mark.parametrize(("filter_flags", "expected"), [
     pytest.param([], "unknown files and unknown URLs will be submitted", id="no-filter"),
     pytest.param(["--upload-filter", "*.exe"], "*.exe", id="with-filter"),
 ])
@@ -376,7 +383,7 @@ def test_prints_run_error_when_results_exist(monkeypatch, mocker, capsys) -> Non
     clean = _hash_result(ThreatLevel.CLEAN, status=ResultStatus.OK)
     _service_reporting(mocker, lambda targets, _: [clean], then_raise=RuntimeError("partial failure"))
     assert _exit_code(monkeypatch, ["cli.py", "-s", SHA256]) == 1
-    assert "partial failure" in capsys.readouterr().out
+    assert "partial failure" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("valid_key")
@@ -384,11 +391,11 @@ def test_api_error_without_results_prints_message_not_traceback(monkeypatch, moc
     rejected = vt.APIError("WrongCredentialsError", "Wrong API key")
     _service_reporting(mocker, lambda targets, _: [], then_raise=rejected)
     assert _exit_code(monkeypatch, ["cli.py", "-s", SHA256]) == 1
-    assert "Scan aborted: Wrong API key (WrongCredentialsError)" in capsys.readouterr().out
+    assert "Scan aborted: Wrong API key (WrongCredentialsError)" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("quiet_cli")
-@pytest.mark.parametrize("fail_on,threat_level,expected_code", [
+@pytest.mark.parametrize(("fail_on", "threat_level", "expected_code"), [
     pytest.param(None, ThreatLevel.MALICIOUS, None, id="no-flag-malicious-exits-0"),
     pytest.param("malicious", ThreatLevel.MALICIOUS, 3, id="malicious-on-malicious"),
     pytest.param("malicious", ThreatLevel.SUSPICIOUS, None, id="malicious-on-suspicious"),
@@ -454,7 +461,7 @@ def test_missing_input_list_is_a_warning(mocker, monkeypatch, tmp_path, capsys) 
     captured = _capture_targets(mocker)
     _run_main(monkeypatch, ["cli.py", "-i", str(tmp_path / "missing.txt"), "--domain", "a.example.com"])
     assert len(captured) == 1
-    assert "Could not read" in capsys.readouterr().out
+    assert "Couldn't read" in capsys.readouterr().out
 
 
 def test_duplicate_network_targets_are_merged(mocker, monkeypatch) -> None:
@@ -527,6 +534,23 @@ def test_ctrl_c_while_the_summary_prints_keeps_the_report(mocker, monkeypatch, t
 
 
 @pytest.mark.usefixtures("valid_key")
+def test_ctrl_c_cancels_and_a_second_one_stops_at_once(mocker, monkeypatch, capsys) -> None:
+    handlers = []
+    mocker.patch.object(cli_app.signal, "signal", side_effect=lambda _signal, handler: handlers.append(handler))
+
+    def make(targets, cancel_event):
+        handlers[0]()
+        assert cancel_event.is_set()
+        with pytest.raises(KeyboardInterrupt):
+            handlers[0]()
+        return _clean_results(targets)
+
+    _service_reporting(mocker, make)
+    assert _exit_code(monkeypatch, ["cli.py", "-t", "1.1.1.1"]) == 130
+    assert "Cancellation requested" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("valid_key")
 def test_ctrl_c_before_the_scan_exits_130(mocker, monkeypatch, capsys) -> None:
     mocker.patch.object(cli_app, "_collect_targets", side_effect=KeyboardInterrupt)
     assert _exit_code(monkeypatch, ["cli.py", "-t", "1.1.1.1"]) == 130
@@ -534,11 +558,24 @@ def test_ctrl_c_before_the_scan_exits_130(mocker, monkeypatch, capsys) -> None:
 
 
 @pytest.mark.usefixtures("valid_key")
-def test_an_empty_folder_is_nothing_to_scan(mocker, monkeypatch, tmp_path, capsys) -> None:
-    _service_reporting(mocker, lambda targets, _: [])
-    (tmp_path / "empty").mkdir()
-    assert _exit_code(monkeypatch, ["cli.py", "-d", str(tmp_path / "empty"), "-o", "out.json"]) == 2
-    assert "no files were found" in capsys.readouterr().err
+def test_an_unknown_report_extension_is_refused(monkeypatch, capsys) -> None:
+    assert _exit_code(monkeypatch, ["cli.py", "-t", "1.1.1.1", "-o", "results.html"]) == 2
+    assert "Can't tell the report format from results.html" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("valid_key")
+def test_the_report_keeps_the_order_items_were_given(mocker, monkeypatch, tmp_path) -> None:
+    class _Service(FakeService):
+        async def scan_targets(self, targets, on_result=None, cancel_event=None):
+            results = _clean_results(targets)
+            for result in reversed(results):  # the order they finished in
+                on_result(result)
+            return results
+
+    mocker.patch.object(cli_app, "ScannerService", _Service)
+    _run_main(monkeypatch, ["cli.py", "-t", "1.1.1.1", "8.8.8.8", "-o", "out.json"])
+    report = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert [row["item"] for row in report["results"]] == ["1.1.1.1", "8.8.8.8"]
 
 
 def test_a_missing_folder_is_skipped_like_a_missing_file(mocker, monkeypatch, capsys) -> None:

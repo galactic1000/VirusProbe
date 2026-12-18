@@ -5,7 +5,7 @@ from common import describe_error
 from common.api_errors import is_batch_fatal_api_error
 
 
-@pytest.mark.parametrize("exc,expected", [
+@pytest.mark.parametrize(("exc", "expected"), [
     (vt.APIError("WrongCredentialsError", "Wrong API key"), "Wrong API key (WrongCredentialsError)"),
     (vt.APIError("QuotaExceededError", ""), "QuotaExceededError"),
     (RuntimeError("network down"), "network down"),
@@ -15,7 +15,7 @@ def test_describe_error(exc, expected) -> None:
     assert describe_error(exc) == expected
 
 
-@pytest.mark.parametrize("code,fatal", [
+@pytest.mark.parametrize(("code", "fatal"), [
     ("QuotaExceededError", True),
     ("WrongCredentialsError", True),
     ("NotFoundError", False),
