@@ -183,6 +183,13 @@ def test_sorting_cycles_through_both_ways_and_back_to_the_order_added() -> None:
     assert table.sort == ("type", False)
 
 
+def test_numbers_in_names_sort_as_numbers() -> None:
+    names = {"a": "report10.pdf", "b": "Report2.pdf", "c": "10.0.0.1", "d": "9.1.1.1", "e": "report2b.pdf"}
+    table = _sorted_table(*(_checked(iid, name) for iid, name in names.items()))
+    table.toggle_sort("item")
+    assert table.shown() == ["d", "c", "b", "e", "a"]
+
+
 def test_hits_and_verdict_put_the_worst_first_and_unchecked_rows_last() -> None:
     table = _sorted_table(
         Row("pending", ScanTarget(K.DOMAIN, "new.example")),

@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass
 lazy import bisect
 lazy import itertools
+lazy import re
 lazy from collections import Counter
 lazy from collections.abc import Iterable, Iterator, Sequence
 lazy from pathlib import Path
@@ -201,11 +202,17 @@ def sort_keys(row: Row) -> SortKeys:
     checked = result is not None and result.status is ResultStatus.OK
     hits = (0, -result.malicious, -sum(result.stats)) if checked else (1, 0, 0)
     return {
-        "item": (row.name.casefold(),),
+        "item": _natural(row.name),
         "type": (row.kind.label.casefold(),),
         "hits": hits,
         "verdict": (_SEVERITY.get(row.threat_level, len(_SEVERITY)),),
     }
+
+
+def _natural(text: str) -> tuple:
+    """Case-insensitive, with numbers inside compared as numbers: report2 before report10."""
+    parts = re.split(r"(\d+)", text.casefold())  # text and numbers take turns, so the types line up
+    return tuple(int(part) if i % 2 else part for i, part in enumerate(parts))
 
 
 @functools.total_ordering
