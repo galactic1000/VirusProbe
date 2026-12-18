@@ -1,11 +1,11 @@
 """The VirusProbe desktop app: connects the window to the scanner."""
 
+import os
+import sys
 lazy import concurrent.futures
-lazy import os
 lazy import queue
 lazy import sqlite3
 lazy import subprocess
-lazy import sys
 lazy import threading
 lazy import tkinter as tk
 lazy import webbrowser

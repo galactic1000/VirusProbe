@@ -1,11 +1,11 @@
 """Writing scan reports as JSON, CSV, Markdown or plain text."""
 
+import errno
+import time
 lazy import csv
-lazy import errno
 lazy import io
 lazy import json
 lazy import tempfile
-lazy import time
 lazy from collections.abc import Sequence
 lazy from datetime import datetime
 lazy from pathlib import Path

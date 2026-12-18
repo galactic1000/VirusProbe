@@ -1,8 +1,8 @@
 """Recognising and normalising scan inputs (hashes, URLs, domains, IPs)."""
 
+import os
 import re
 lazy import ipaddress
-lazy import os
 lazy from collections.abc import Iterable
 lazy from urllib.parse import urlsplit, urlunsplit
 

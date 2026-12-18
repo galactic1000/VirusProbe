@@ -1,10 +1,10 @@
 """The list of items in the main window and what is known about each. No Tk in here."""
 
 import functools
+import os
 from dataclasses import dataclass
 lazy import bisect
 lazy import itertools
-lazy import os
 lazy from collections import Counter
 lazy from collections.abc import Iterable, Iterator, Sequence
 lazy from pathlib import Path

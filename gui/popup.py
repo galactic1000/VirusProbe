@@ -1,8 +1,8 @@
 """The right-click menu and the "scan complete" notice, in the app's theme (tk.Menu can't be themed)."""
 
+import sys
 from collections.abc import Callable
 from typing import override
-lazy import sys
 lazy import tkinter as tk
 lazy from collections.abc import Sequence
 lazy from pathlib import Path

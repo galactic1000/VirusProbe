@@ -1,6 +1,6 @@
+import time
 lazy import asyncio
 lazy import threading
-lazy import time
 lazy from collections import deque
 lazy from collections.abc import Awaitable, Callable
 

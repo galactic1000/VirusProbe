@@ -1,11 +1,11 @@
 """SQLite cache of VirusTotal lookups, so repeat scans don't spend API quota."""
 
+import time
 from typing import NamedTuple
 lazy import itertools
 lazy import json
 lazy import sqlite3
 lazy import threading
-lazy import time
 lazy from pathlib import Path
 
 from .env import BASE_DIR

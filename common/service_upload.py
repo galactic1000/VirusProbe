@@ -1,11 +1,11 @@
 """Submitting unknown files and URLs to VirusTotal and waiting for the verdict."""
 
+from time import monotonic
 lazy import asyncio
 lazy import math
 lazy import threading
 lazy from collections.abc import Awaitable
 lazy from pathlib import Path
-lazy from time import monotonic
 lazy from typing import Any
 
 lazy import aiohttp

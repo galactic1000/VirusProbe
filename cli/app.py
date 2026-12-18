@@ -1,10 +1,10 @@
+import os
+import sys
 lazy import argparse
 lazy import asyncio
 lazy import fnmatch
 lazy import io
-lazy import os
 lazy import signal
-lazy import sys
 lazy import tempfile
 lazy import threading
 lazy from collections.abc import Callable
