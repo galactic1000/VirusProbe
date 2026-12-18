@@ -187,7 +187,8 @@ class MainWindow:
         self.tree.bind("<ButtonPress-1>", self._on_tree_press, add=True)
         self.tree.bind("<ButtonRelease-1>", self._on_tree_release, add=True)
         self.tree.bind("<Motion>", lambda e: self._update_hover(e.x, e.y), add=True)
-        self.tree.bind("<MouseWheel>", lambda _e: self.tree.after_idle(self._hover_at_pointer), add=True)
+        for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):  # Tk 8.6 on Linux sends the wheel as buttons 4 and 5
+            self.tree.bind(wheel, lambda _e: self.tree.after_idle(self._hover_at_pointer), add=True)
         self.tree.bind("<Leave>", lambda _e: self._set_hover(None), add=True)
         scrollbar = ttk.Scrollbar(table, orient=tk.VERTICAL, command=self.tree.yview, bootstyle="round")
         self.tree.configure(yscrollcommand=scrollbar.set)
