@@ -92,7 +92,7 @@ def _config(service_class):
 
 
 def _service_reporting(mocker, make_results, then_raise: BaseException | type[BaseException] | None = None) -> None:
-    """Patch in a service whose scan reports make_results(targets, cancel_event), then raises then_raise if given."""
+    """Patch in a service that reports make_results(targets, cancel_event), then raises then_raise if given."""
 
     class _Service(FakeService):
         async def scan_targets(self, targets, on_result=None, cancel_event=None):

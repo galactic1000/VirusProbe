@@ -43,7 +43,7 @@ def no_quota_retry_wait(monkeypatch) -> None:
 
 @pytest.fixture
 def terminal_width(monkeypatch) -> None:
-    """Pin the CLI's terminal width so wrapped output is the same on every machine.
+    """Pin the CLI's width so output wraps the same everywhere.
 
     Opt in per module with `pytestmark = pytest.mark.usefixtures("terminal_width")`."""
     monkeypatch.setattr("cli.display._width", lambda: 100)

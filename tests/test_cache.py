@@ -161,8 +161,8 @@ def test_a_read_does_not_wait_for_a_write_in_progress(make_cache, tmp_path) -> N
         other.execute("BEGIN IMMEDIATE")  # another connection is part-way through a write
         other.execute("DELETE FROM lookups")
         started = time.monotonic()
-        assert cache.get("file:abc").stats == STATS  # the last committed state, at once
-        assert time.monotonic() - started < 1  # rather than waiting out the busy timeout
+        assert cache.get("file:abc").stats == STATS  # the last committed state
+        assert time.monotonic() - started < 1  # at once, not after the busy timeout
         other.rollback()
 
 
@@ -178,5 +178,5 @@ def test_close_reaches_every_threads_connection(make_cache) -> None:
                 conn.execute("SELECT 1")
         with pytest.raises(RuntimeError, match="open"):
             worker.submit(cache.get, "file:abc").result()
-        cache.open()  # the worker makes a fresh connection rather than reusing its closed one
+        cache.open()  # the worker gets a new connection, not its closed one
         assert worker.submit(cache.get, "file:abc").result().stats == STATS
