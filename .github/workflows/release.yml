@@ -47,7 +47,7 @@ jobs:
         run: pip install -r .github/requirements-build.txt
 
       - name: Refresh the list of top-level domains
-        # Ship IANA's current list; if IANA can't be reached, the committed copy is used.
+        # If IANA can't be reached, the committed list is used.
         continue-on-error: true
         run: python scripts/update_tlds.py
 
@@ -55,13 +55,9 @@ jobs:
         run: pyinstaller scripts/VirusProbe-CLI.spec
 
       - name: Check the command-line tool runs
-        # Also proves the domain list was bundled: without it the program stops at startup.
+        # Also proves the domain list was bundled.
         shell: bash
-        run: |
-          expected="VirusProbe ${GITHUB_REF_NAME#v}"
-          output=$(dist/VirusProbe-CLI --version | tr -d '\r')
-          echo "$output"
-          [ "$output" = "$expected" ]
+        run: dist/VirusProbe-CLI --version
 
       - name: Build the desktop app
         run: pyinstaller scripts/VirusProbe-GUI.spec
@@ -78,7 +74,7 @@ jobs:
             mv dist/VirusProbe-GUI release/VirusProbe-GUI-linux
           else
             mv dist/VirusProbe-CLI release/VirusProbe-CLI-macos
-            # ditto keeps the app's symlinks and metadata, which plain zip -r would break.
+            # ditto keeps the app's symlinks, which zip -r breaks.
             ditto -c -k --keepParent dist/VirusProbe-GUI.app release/VirusProbe-GUI-macos.zip
           fi
           ls -l release

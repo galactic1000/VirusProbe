@@ -18,7 +18,7 @@ def is_batch_fatal_api_error(exc: BaseException) -> bool:
 
 
 def describe_error(exc: BaseException) -> str:
-    """Human-readable message; vt.APIError otherwise prints as a raw (code, message) tuple."""
+    """vt.APIError otherwise prints as a (code, message) tuple."""
     if isinstance(exc, vt.APIError):
         return f"{exc.message} ({exc.code})" if exc.message else exc.code
     return str(exc) or type(exc).__name__

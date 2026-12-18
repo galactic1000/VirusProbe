@@ -121,6 +121,6 @@ class ScannerConfig:
     requests_per_minute: int = DEFAULT_REQUESTS_PER_MINUTE
     max_workers: int | None = None  # None: match requests_per_minute
     upload_timeout_minutes: int = DEFAULT_UPLOAD_TIMEOUT_MINUTES
-    # Upload unknown files / submit unknown URLs for analysis instead of reporting "Not found".
+    # Upload unknown files and URLs instead of reporting "Not found".
     upload_not_found: bool = False
     upload_filter: Callable[[str], bool] | None = field(default=None, compare=False)

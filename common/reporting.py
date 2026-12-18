@@ -138,7 +138,7 @@ def write_report(results: Sequence[ScanResult], output_path: str, report_format:
     text = _RENDERERS[report_format](results, datetime.now().isoformat(timespec="seconds"))
     output = check_report_path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    # CSV gets a byte-order mark: without one, Excel reads it in the Windows code page (café → cafÃ©).
+    # Without a byte-order mark, Excel misreads UTF-8 (café → cafÃ©).
     encoding = "utf-8-sig" if report_format == "csv" else "utf-8"
     with tempfile.NamedTemporaryFile(
         "w", encoding=encoding, newline="", dir=output.parent, prefix=f".{output.name}.", suffix=".tmp",

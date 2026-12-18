@@ -104,7 +104,7 @@ def app_styles(style: Style) -> None:
     colors = style.colors
     style.configure("Muted.TLabel", foreground=muted(colors))
     style.configure("Error.TLabel", foreground=readable(colors.danger, colors.bg, colors.fg))  # dim on dark
-    # Flat buttons of our own: ttkbootstrap's links turn a pale cyan on hover, hard to read on white.
+    # Our own flat buttons: ttkbootstrap's links turn pale cyan on hover.
     style.configure("Flat.TButton", foreground=colors.fg, background=colors.bg, relief=tk.FLAT, focuscolor=colors.fg)
     style.map("Flat.TButton", foreground=flat_colours(style), background=[])
     # Links underline on hover: blue ones stay blue, muted ones go full-strength.
@@ -146,7 +146,7 @@ def apply_titlebar_theme(window: tk.Wm, theme_mode: str) -> None:
 
 
 def round_corners(window: tk.Misc, *, small: bool = True) -> None:
-    """Rounded corners like Windows 11's own: small for menus, else as for notifications; older Windows ignores it."""
+    """Windows 11's rounded corners: small for menus, else as for notifications."""
     _set_window_attribute(window, _DWMWA_WINDOW_CORNER_PREFERENCE, _DWMWCP_ROUNDSMALL if small else _DWMWCP_ROUND)
 
 

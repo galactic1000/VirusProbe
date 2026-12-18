@@ -53,7 +53,7 @@ def list_directory(
             raise exc
         on_error(exc)
 
-    # Path.walk doesn't follow links, so nothing outside the folder is scanned or uploaded.
+    # Path.walk doesn't follow links, so nothing outside the folder is scanned.
     files = []
     for folder, _dirs, names in root.walk(on_error=unreadable):
         check_cancel(cancel_event)  # a big tree takes a while: don't make Ctrl+C wait for it

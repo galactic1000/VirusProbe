@@ -99,7 +99,7 @@ def _get_flag_env(var: str, default: bool) -> bool:
 
 
 def _save_unless_default(var: str, value: str, default: str) -> None:
-    """At the default, take the setting out rather than write it, so .env holds only what was changed."""
+    """At the default, remove the setting, so .env holds only what was changed."""
     if value == default:
         _remove_env(var)
     else:

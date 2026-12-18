@@ -524,7 +524,7 @@ class VirusProbeGUI(ttk.Window):
             apply_theme(THEME_AUTO)
 
     def _style_title_bars(self) -> None:
-        """Restyle every shown window's title bar, dialogs included: the setting can change while one is open."""
+        """Restyle every shown window's title bar, dialogs included."""
         shown = self.tk.splitlist(self.tk.call("wm", "stackorder", self))
         for window in {self, *map(self.nametowidget, shown)}:  # self too: it isn't listed while hidden
             apply_titlebar_theme(window, self.settings.theme_mode)

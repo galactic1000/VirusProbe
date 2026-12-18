@@ -25,7 +25,7 @@ _COLOR = frozendict({
 })
 # Order of the "needs attention" list; cancelled items only show in the counts.
 _ATTENTION = (ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.NOT_FOUND, ThreatLevel.ERROR)
-# Control and bidi-override characters, which outside text could use to fake the output.
+# Control and bidi-override characters, which could fake the output.
 _UNSAFE_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _INDENT = " " * 6  # lines under an item start below its kind
 _VERDICT_WIDTH = max(map(len, ThreatLevel))

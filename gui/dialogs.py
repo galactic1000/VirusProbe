@@ -95,7 +95,7 @@ class SetupDialog(Dialog):
         pages = ttk.Frame(master, padding=px((24, 20, 24, 4)))
         pages.pack(fill=tk.BOTH, expand=True)
 
-        # Both pages share one spot, so the window keeps one size; the current page is raised.
+        # Both pages share one spot, so the window keeps one size.
         self._guide = ttk.Frame(pages)
         self._guide.grid(row=0, column=0, sticky=tk.NSEW)
         if self._note:
@@ -320,7 +320,7 @@ class SettingsDialog(Dialog):
     @override
     def create_body(self, master: tk.Misc) -> None:
         px = partial(scale_size, master)  # sizes at 100% display scaling
-        # Scrolls only on a screen too short for it all; elsewhere it's sized to fit, with no scrollbar.
+        # Scrolls only on a screen too short for it all.
         self._scroller = ScrolledFrame(master, padding=0)
         self._scroller.pack(fill=tk.BOTH, expand=True)
         body = self._body = ttk.Frame(self._scroller, padding=px((20, 16, 20, 4)))

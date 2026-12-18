@@ -287,7 +287,7 @@ class ScannerService:
         if cached := await self._cache_get(key):
             if cached.stats is not None:
                 return found_result(kind, value, cached.stats, details=cached.details, cached=True)
-            # A saved "not found" (e.g. from a scan with uploads off) mustn't stop an upload now.
+            # A saved "not found" mustn't stop an upload.
             if self._should_submit(kind, file_path):
                 return await self._submit_and_wait(kind, value, file_path, cancel_event)
             return not_found_result(kind, value, cached=True)

@@ -386,7 +386,7 @@ def main() -> None:
         print(format_colored("\nCancelled", Fore.YELLOW), file=sys.stderr)
         sys.exit(_EXIT_CANCELLED)
     except BrokenPipeError:
-        # The reader quit early (e.g. `| head`): exit quietly, without a second error at exit.
+        # The reader quit early (e.g. `| head`): exit quietly.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.__stdout__.fileno())
         sys.exit(_EXIT_ERROR)
 
@@ -473,7 +473,7 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService, report_f
         nonlocal shown
         results.append(result)
         if result.status is ResultStatus.CANCELLED:
-            return  # after Ctrl+C every unscanned item reports in; the summary counts them instead
+            return  # after Ctrl+C the unscanned items report in; the summary counts them
         shown += 1
         print_result(result, index=shown, total=total)
 
@@ -485,7 +485,7 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService, report_f
         raise run_error  # unexpected failure with nothing to show: keep the traceback
     if run_error is not None:
         print(format_colored(f"Scan aborted: {describe_error(run_error)}", Fore.RED), file=sys.stderr)
-    # Save before printing the summary, so a Ctrl+C while it prints can't lose the report.
+    # Save first, so a Ctrl+C during the summary can't lose the report.
     report_saved = _save_report(results, args.output, report_format) if args.output and results else None
     print_scan_summary(results)
     if report_saved:

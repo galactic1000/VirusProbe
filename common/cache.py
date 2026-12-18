@@ -69,8 +69,7 @@ class ScanCache:
 
     def _connect(self, *, set_up: bool = False) -> sqlite3.Connection:
         """The first, made by open(), also sets the file up."""
-        # check_same_thread=False only so close() can close it from another thread.
-        conn = sqlite3.connect(self.path, timeout=_BUSY_TIMEOUT, check_same_thread=False)
+        conn = sqlite3.connect(self.path, timeout=_BUSY_TIMEOUT, check_same_thread=False)  # for close() on any thread
         try:
             conn.execute("PRAGMA synchronous=NORMAL")  # per connection
             if set_up:

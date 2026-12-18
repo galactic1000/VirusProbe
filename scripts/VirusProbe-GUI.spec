@@ -6,13 +6,13 @@ import sys
 sys.path.insert(0, SPECPATH)
 from shared import DOMAINS, LINUX, MACOS, ROOT, VERSION, WINDOWS, windows_details
 
-# Windows uses icon.ico; macOS and Linux use icon.png. Only the one in use is shipped.
+# Only the icon in use is shipped.
 if WINDOWS:
     icon = str(ROOT / "gui" / "assets" / "icon.ico")
 else:
     icon = str(ROOT / "gui" / "assets" / "icon.png")
 
-# On Linux Pillow imports PIL._tkinter_finder from C code to reach Tk, so PyInstaller can't see it.
+# Pillow imports PIL._tkinter_finder from C code on Linux, so PyInstaller can't see it.
 if LINUX:
     hidden_imports = ["PIL._tkinter_finder"]
 else:
@@ -26,7 +26,7 @@ analysis = Analysis(
 )
 
 if MACOS:
-    # A Mac app is a folder: the program and its files, wrapped as an .app.
+    # A Mac app is a folder, wrapped as an .app.
     program = EXE(
         PYZ(analysis.pure),
         analysis.scripts,
