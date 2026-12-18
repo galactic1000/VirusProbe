@@ -47,8 +47,8 @@ _ROW_TAG = frozendict({
     ThreatLevel.NOT_FOUND: "not-found",
     ThreatLevel.ERROR: "error",
 })
-_PLACEHOLDER = "Search by name, path or hash"
-_EMPTY = "Drop files here, or use Add items to paste hashes, URLs, domains and IPs"
+_PLACEHOLDER = "Search by name, path, or hash"
+_EMPTY = "Drop files here, or use Add items to paste hashes, URLs, domains, and IPs"
 _NO_KEY = "First, add your VirusTotal API key; a free one works.\nClick here to set it up."
 _EMPTY_FILTERED = "Nothing here with this verdict. Choose All to see every item."
 _NO_MATCH = "Nothing matches the search."

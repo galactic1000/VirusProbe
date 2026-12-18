@@ -27,7 +27,7 @@ class Rule:
 
 
 FILE_RULE = Rule("files", suspicious_at=1, malicious_share=0.10, malicious_floor=5)
-NETWORK_RULE = Rule("URLs, domains and IPs", suspicious_at=2, malicious_share=0.05, malicious_floor=5)
+NETWORK_RULE = Rule("URLs, domains, and IPs", suspicious_at=2, malicious_share=0.05, malicious_floor=5)
 RULES = frozendict({
     ScanTargetKind.FILE: FILE_RULE,
     ScanTargetKind.HASH: FILE_RULE,

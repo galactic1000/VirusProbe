@@ -230,7 +230,7 @@ class AddItemsDialog(Dialog):
         px = partial(scale_size, master)
         body = ttk.Frame(master, padding=px((20, 16, 20, 4)))
         body.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(body, text="Paste or type hashes, URLs, domains or IP addresses, one per line.").pack(anchor=tk.W)
+        ttk.Label(body, text="Paste or type hashes, URLs, domains, or IP addresses, one per line.").pack(anchor=tk.W)
         self._box = ScrolledText(body, width=64, height=12, wrap=tk.NONE, auto_hide=True)
         self._box.pack(fill=tk.BOTH, expand=True, pady=px((8, 0)))
         self._error_label = ttk.Label(body, textvariable=self._error, style="Error.TLabel")
@@ -254,7 +254,7 @@ class AddItemsDialog(Dialog):
     def _on_load_file(self) -> None:
         path = Querybox.get_open_filename(
             self._toplevel,
-            title="Load a list of hashes, URLs, domains or IPs",
+            title="Load a list of hashes, URLs, domains, or IPs",
             filetypes=[("Text files", "*.txt *.csv *.ioc"), ("All files", "*.*")],
         )
         if not path:
@@ -288,7 +288,7 @@ class AddItemsDialog(Dialog):
             return
         self._box.delete("1.0", tk.END)
         self._box.insert("1.0", "\n".join(rejected))
-        not_one = "a hash, URL, domain or IP"
+        not_one = "a hash, URL, domain, or IP"
         self._show_error(f"Added {len(targets)}. The rest aren't {not_one}." if targets else f"These aren't {not_one}.")
 
     def _text(self) -> str:

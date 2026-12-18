@@ -324,7 +324,7 @@ def test_lines_that_are_not_recognised_stay_to_fix(add_items) -> None:
     add_items._on_add()
     add_items._add.assert_called_once_with([ScanTarget(K.IP, "8.8.8.8")])
     assert add_items._text() == "invoice.pdf\nnonsense here"
-    assert add_items._error.get() == "Added 1. The rest aren't a hash, URL, domain or IP."
+    assert add_items._error.get() == "Added 1. The rest aren't a hash, URL, domain, or IP."
 
 
 def test_add_items_needs_something_to_add(add_items) -> None:

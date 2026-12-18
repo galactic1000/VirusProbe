@@ -1,6 +1,6 @@
 # VirusProbe
 
-VirusProbe checks files, hashes, URLs, domains and IP addresses against VirusTotal. It comes as a
+VirusProbe checks files, hashes, URLs, domains, and IP addresses against VirusTotal. It comes as a
 command-line tool and a desktop app, both built on the same scanning code. You need a VirusTotal
 API key; a free one works.
 
@@ -60,7 +60,7 @@ VirusProbe-CLI -s 275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd
 
 - Files, and folders of files (`-r` to include subfolders). Only a file's SHA-256 is sent, unless
   you choose to upload it; an upload sends the file and its name, never the folder it's in.
-- MD5, SHA-1 and SHA-256 hashes.
+- MD5, SHA-1, and SHA-256 hashes.
 - URLs, domains, and IPv4 and IPv6 addresses.
 
 A file or item given twice is only looked up once.
@@ -116,11 +116,11 @@ VirusProbe-CLI -d ./samples --upload --upload-filter "*.exe" "*.dll"
 | `-f, --file FILE ...` | Files to scan |
 | `-d, --directory DIR` | A folder to scan |
 | `-r, --recursive` | With `-d`, include subfolders |
-| `-s, --hash HASH ...` | MD5, SHA-1 or SHA-256 hashes |
+| `-s, --hash HASH ...` | MD5, SHA-1, or SHA-256 hashes |
 | `--url URL ...` | URLs |
 | `--domain DOMAIN ...` | Domains |
 | `--ip IP ...` | IPv4 or IPv6 addresses |
-| `-t, --target ITEM ...` | Any mix of hashes, URLs, domains and IPs; the type is detected |
+| `-t, --target ITEM ...` | Any mix of hashes, URLs, domains, and IPs; the type is detected |
 | `-i, --input LIST` | A UTF-8 text file with one item per line; `#` starts a comment |
 | `-u, --upload` | Upload files and submit URLs that VirusTotal hasn't seen, and wait for the verdict. Uses more of your quota. |
 | `--upload-filter GLOB ...` | With `-u`, only upload files that match. `*.exe` matches the file name; a pattern with a slash, like `*/src/*.dll`, matches the full path. |
@@ -136,7 +136,7 @@ VirusProbe-CLI -d ./samples --upload --upload-filter "*.exe" "*.dll"
 | `--clear-cache` | Empty the local cache |
 | `--version`, `-h` | Version, help |
 
-The options that take several items also have a plural form (`--files`, `--hashes`, `--urls` and
+The options that take several items also have a plural form (`--files`, `--hashes`, `--urls`, and
 so on), and can be given more than once.
 
 ### Exit codes
@@ -151,19 +151,19 @@ so on), and can be given more than once.
 
 ## Desktop app
 
-`Add items` takes hashes, URLs, domains and IPs, pasted or typed one per line, or loaded from a
+`Add items` takes hashes, URLs, domains, and IPs, pasted or typed one per line, or loaded from a
 file; `Files` and `Folder` add files, and you can also drop files and folders onto the window.
 Press `Scan` to check everything that's waiting; while it runs, the same button cancels, and
 anything unfinished stays in the list for next time.
 
-- The box at the top searches the list by name, path or hash: press Enter or the search button.
+- The box at the top searches the list by name, path, or hash: press Enter or the search button.
   Clear it, or press Esc, to see everything again.
 - The buttons above the table filter by verdict and show how many of each there are; they work
   together with the search. Click a column heading to sort, and click again to reverse.
 - Select a row to see its details underneath, with a link to its VirusTotal page. Double-click a
   row to open that page.
 - Right-click a row (or press the Menu key) to open it, copy it, upload it, or remove it.
-- `Save report` writes JSON, CSV, Markdown or text, chosen by the file extension.
+- `Save report` writes JSON, CSV, Markdown, or text, chosen by the file extension.
 - The text at the bottom right shows whether a key is set and the rate limit; click it to open
   Settings. On a Mac, Settings and About are also in the app menu.
 - If a scan finishes while the app is in the background, a toast shows the totals; click it to
@@ -194,7 +194,7 @@ the cache. For unseen items you can choose:
 VirusProbe reads VirusTotal's engine counts and applies its own bar, which depends on what was
 checked:
 
-| Verdict | Files and hashes | URLs, domains and IPs |
+| Verdict | Files and hashes | URLs, domains, and IPs |
 |---|---|---|
 | Malicious | 10% of engines flag it (at least 5) | 5% of engines flag it (at least 5) |
 | Suspicious | 1 or more flag it | 2 or more flag it |
@@ -236,8 +236,8 @@ them, and they win over `.env`. The desktop app reads only `.env`.
 | `VT_REQUESTS_PER_MINUTE` | Rate limit |
 | `VT_WORKERS` | Lookups at once |
 | `VT_UPLOAD_TIMEOUT` | Minutes to wait for an upload's verdict |
-| `VT_GUI_UPLOAD_MODE` | Desktop app: `never`, `manual` or `auto` |
-| `VT_GUI_THEME_MODE` | Desktop app: `auto`, `light` or `dark` |
+| `VT_GUI_UPLOAD_MODE` | Desktop app: `never`, `manual`, or `auto` |
+| `VT_GUI_THEME_MODE` | Desktop app: `auto`, `light`, or `dark` |
 | `VT_GUI_CONFIRM_CLEAR` | Desktop app: `0` to clear the list without asking |
 | `VT_GUI_OPEN_REPORT` | Desktop app: `1` to open a saved report without asking, `0` to never open it |
 | `VT_GUI_SETUP_DONE` | Desktop app: `1` once the setup was saved or skipped |

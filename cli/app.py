@@ -75,7 +75,7 @@ def _build_parser() -> argparse.ArgumentParser:
     prog = Path(sys.executable).stem if getattr(sys, "frozen", False) else "python cli.py"
     parser = argparse.ArgumentParser(
         prog=prog,
-        description="VirusProbe - check files, hashes, URLs, domains and IPs against VirusTotal",
+        description="VirusProbe - check files, hashes, URLs, domains, and IPs against VirusTotal",
         # Keep the examples' line breaks.
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -134,7 +134,7 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="targets",
         nargs="+", action="extend",
         metavar="ITEM",
-        help="Hashes, URLs, domains or IPs; the type is detected",
+        help="Hashes, URLs, domains, or IPs; the type is detected",
     )
     targets.add_argument(
         "-i", "--input",
@@ -452,7 +452,7 @@ def _main() -> None:
             return
         if not has_scan_input:
             parser.error(
-                "Provide something to scan: --file, --directory, --hash, --url, --domain, --ip, --target or --input."
+                "Provide something to scan: --file, --directory, --hash, --url, --domain, --ip, --target, or --input."
             )
         if not api_key:
             parser.error("VirusTotal API key is required. Set VT_API_KEY in environment or .env file.")
