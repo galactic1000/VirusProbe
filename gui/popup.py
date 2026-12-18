@@ -114,10 +114,10 @@ class PopupMenu:
 class _Notice(ttk.ToastNotification):
     """ttkbootstrap's toast with the app's icon and a click handler, added after it's built."""
 
-    def __init__(self, title: str, message: str, *, icon: ImageTk.PhotoImage, on_click: Callable[[], object],
-                 duration: int, position: tuple[int, int, str]) -> None:
+    def __init__(self, title: str, message: str, *, icon: ImageTk.PhotoImage, fonts: tuple[tkfont.Font, tkfont.Font],
+                 on_click: Callable[[], object], duration: int, position: tuple[int, int, str]) -> None:
         super().__init__(title, message, duration=duration, icon="", position=position, topmost=True, alpha=1.0)
-        self._image, self._on_click = icon, on_click
+        self._image, self._fonts, self._on_click = icon, fonts, on_click
 
     @override
     def show_toast(self) -> _Notice:
@@ -126,10 +126,13 @@ class _Notice(ttk.ToastNotification):
         for label in self.container.winfo_children():
             label.configure(bootstyle=_ON_PANEL)
         self.container.grid_content(row=0, column=0)[0].configure(image=self._image)  # where its glyph would be
+        title_font, body_font = self._fonts
+        self.container.grid_content(row=0, column=1)[0].configure(font=title_font)
+        self.container.grid_content(row=1, column=1)[0].configure(font=body_font)
         # Replaces its close-on-click, bound on the window.
         self.toplevel.bind("<ButtonPress>", lambda _e: self._on_click())
-        self._reposition()  # the icon made it wider
-        round_corners(self.toplevel)
+        self._reposition()  # the icon and text made it bigger
+        round_corners(self.toplevel, small=False)
         return self
 
 
@@ -141,15 +144,24 @@ class Toast:
         self._icon_path = icon
         self._icon: ImageTk.PhotoImage | None = None
         self._notice: _Notice | None = None
+        self._body_font = tkfont.nametofont("TkDefaultFont").copy()  # kept here: Tk deletes a font once Python drops it
+        if sys.platform != "darwin":  # notifications use larger text, except on macOS
+            self._body_font.configure(size=self._body_font.actual("size") + 2)  # Linux's default is in pixels
+        self._title_font = self._body_font.copy()
+        if sys.platform == "win32":
+            self._title_font.configure(family="Segoe UI Semibold")  # as Windows 11's toasts; Tk has no semibold weight
+        else:
+            self._title_font.configure(weight="bold")
 
     def show(self, title: str, message: str, duration_ms: int = 4000) -> None:
         self.close()
-        line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
+        line = self._body_font.metrics("linespace")
         # Top right on macOS, below the menu bar; elsewhere bottom right, clear of the taskbar.
         right, top, bottom = scale_size(self.root, (16, 40, 64 if sys.platform == "win32" else 16))
         position = (right, top, "ne") if sys.platform == "darwin" else (right, bottom, "se")
         self._notice = _Notice(
-            title, message, icon=self._app_icon(line * 2), on_click=self._bring_app_forward,
+            title, message, icon=self._app_icon(line * 2), fonts=(self._title_font, self._body_font),
+            on_click=self._bring_app_forward,
             duration=duration_ms, position=position,
         ).show_toast()
 

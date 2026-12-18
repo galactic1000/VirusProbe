@@ -16,8 +16,9 @@ lazy from common import THEME_DARK, THEME_LIGHT
 THEME = "bootstrap"  # ttkbootstrap's bootstrap-light and bootstrap-dark
 _DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 _DWMWA_WINDOW_CORNER_PREFERENCE = 33
-_DWMWCP_ROUNDSMALL = 3  # the radius Windows 11 gives its own menus
 _GNOME_COLOR_SCHEME = re.compile(r"uint32\s+(\d+)")
+_DWMWCP_ROUND = 2  # the radius Windows 11 gives windows and notifications
+_DWMWCP_ROUNDSMALL = 3  # the smaller one it gives its own menus
 READABLE = 4.5  # the contrast WCAG asks of text
 
 
@@ -79,9 +80,9 @@ def apply_titlebar_theme(window: tk.Misc) -> None:
     _set_window_attribute(window, _DWMWA_USE_IMMERSIVE_DARK_MODE, int(dark))
 
 
-def round_corners(window: tk.Misc) -> None:
-    """Small rounded corners, like Windows 11's own menus; older Windows ignores it."""
-    _set_window_attribute(window, _DWMWA_WINDOW_CORNER_PREFERENCE, _DWMWCP_ROUNDSMALL)
+def round_corners(window: tk.Misc, *, small: bool = True) -> None:
+    """Rounded corners like Windows 11's own: small for menus, else as for notifications; older Windows ignores it."""
+    _set_window_attribute(window, _DWMWA_WINDOW_CORNER_PREFERENCE, _DWMWCP_ROUNDSMALL if small else _DWMWCP_ROUND)
 
 
 def _set_window_attribute(window: tk.Misc, attribute: int, value: int) -> None:
