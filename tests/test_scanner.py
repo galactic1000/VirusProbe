@@ -1,4 +1,4 @@
-"""Behaviour of ScannerService.scan_targets / submit, driven through a fake VirusTotal."""
+"""Behavior of ScannerService.scan_targets / submit, driven through a fake VirusTotal."""
 
 import asyncio
 import hashlib
@@ -12,7 +12,7 @@ import vt
 
 from common.models import ResultStatus, ScanResult, ScanTarget, Stats, ThreatLevel
 from common.models import ScanTargetKind as K
-from common.rate_limit import ScanCancelledError
+from common.rate_limit import ScanCanceledError
 from common.service import ScannerService
 from common.service_results import extract_details
 from common.service_scan import list_directory
@@ -281,17 +281,17 @@ async def test_network_errors_fail_only_that_item(make_scanner, fake_vt) -> None
 # -- cancellation ------------------------------------------------------------
 
 
-async def test_cancelled_before_start(make_scanner, fake_vt) -> None:
+async def test_canceled_before_start(make_scanner, fake_vt) -> None:
     cancel = threading.Event()
     cancel.set()
     results = await scan(
         make_scanner(), target("hash", SHA256), target("domain", "example.com"), cancel_event=cancel
     )
-    assert {r.status for r in results} == {ResultStatus.CANCELLED}
+    assert {r.status for r in results} == {ResultStatus.CANCELED}
     assert fake_vt.requests == []
 
 
-async def test_cancel_mid_scan_marks_the_rest_cancelled(make_scanner, fake_vt) -> None:
+async def test_cancel_mid_scan_marks_the_rest_canceled(make_scanner, fake_vt) -> None:
     cancel = threading.Event()
     hashes = [c * 64 for c in "abcd"]
     original = fake_vt.get_object_async
@@ -302,7 +302,7 @@ async def test_cancel_mid_scan_marks_the_rest_cancelled(make_scanner, fake_vt) -
 
     fake_vt.get_object_async = cancel_after_first
     results = await scan(make_scanner(max_workers=1), *(target("hash", h) for h in hashes), cancel_event=cancel)
-    assert [r.status for r in results] == [ResultStatus.NOT_FOUND] + [ResultStatus.CANCELLED] * 3
+    assert [r.status for r in results] == [ResultStatus.NOT_FOUND] + [ResultStatus.CANCELED] * 3
 
 
 # -- upload / submit unknown items --------------------------------------------
@@ -410,7 +410,7 @@ async def test_cancel_while_waiting_for_analysis(make_scanner, fake_vt, file_fac
             cancel_soon(),
             service.scan_targets([ScanTarget.from_file_path(str(file_factory("n", b"n")))], cancel_event=cancel),
         )
-    assert results[0].status is ResultStatus.CANCELLED
+    assert results[0].status is ResultStatus.CANCELED
 
 
 async def test_submit_files_and_urls(make_scanner, fake_vt, file_factory) -> None:
@@ -445,7 +445,7 @@ async def test_submit_after_cancel(make_scanner, file_factory) -> None:
     cancel.set()
     async with make_scanner() as service:
         [result] = await service.submit([ScanTarget.from_file_path(str(file_factory("a")))], cancel_event=cancel)
-    assert result.status is ResultStatus.CANCELLED
+    assert result.status is ResultStatus.CANCELED
 
 
 async def test_session_closes_client(make_scanner, fake_vt) -> None:
@@ -515,7 +515,7 @@ async def test_cancel_does_not_wait_for_the_rate_limit(make_scanner, fake_vt) ->
     results = await scan(service, *(target("hash", c * 64) for c in "abc"), cancel_event=cancel)
     assert asyncio.get_running_loop().time() - first_sent[0] < 2
     assert len(fake_vt.requests) == 1  # nothing is sent after Cancel
-    assert [r.status for r in results].count(ResultStatus.CANCELLED) == 2
+    assert [r.status for r in results].count(ResultStatus.CANCELED) == 2
 
 
 async def test_a_file_that_changes_during_upload_is_not_given_the_new_verdict(
@@ -573,21 +573,21 @@ def test_empty_vendor_categories_are_skipped() -> None:
     assert extract_details(K.DOMAIN, obj) == {"categories": "blogs, news"}
 
 
-def test_listing_a_folder_stops_when_cancelled(tmp_path) -> None:
+def test_listing_a_folder_stops_when_canceled(tmp_path) -> None:
     (tmp_path / "a.txt").write_text("x")
     cancel = threading.Event()
     cancel.set()
-    with pytest.raises(ScanCancelledError):
+    with pytest.raises(ScanCanceledError):
         list_directory(str(tmp_path), recursive=True, cancel_event=cancel)
 
 
-async def test_a_folder_cancelled_while_listed_reports_cancelled(make_scanner, tmp_path) -> None:
+async def test_a_folder_canceled_while_listed_reports_canceled(make_scanner, tmp_path) -> None:
     (tmp_path / "a.txt").write_text("x")
     cancel = threading.Event()
     cancel.set()
     async with make_scanner() as service:
         [result] = await service.scan_targets([target("directory", str(tmp_path), recursive=True)], cancel_event=cancel)
-    assert result.status is ResultStatus.CANCELLED
+    assert result.status is ResultStatus.CANCELED
 
 
 # -- folders that can't be fully read --------------------------------------------------

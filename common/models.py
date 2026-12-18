@@ -34,7 +34,7 @@ _KIND_LABELS = frozendict({
 class ResultStatus(StrEnum):
     OK = "ok"
     ERROR = "error"
-    CANCELLED = "cancelled"
+    CANCELED = "canceled"
     NOT_FOUND = "not_found"  # VirusTotal has no record of it
 
 
@@ -44,7 +44,7 @@ class ThreatLevel(StrEnum):
     SUSPICIOUS = "Suspicious"
     NOT_FOUND = "Not found"  # no record, so no verdict; not the engines' "undetected" count
     ERROR = "Error"
-    CANCELLED = "Cancelled"
+    CANCELED = "Canceled"
 
 
 class Stats(NamedTuple):
@@ -73,7 +73,7 @@ class ScanTarget:
 
 @dataclass(frozen=True, slots=True)
 class ScanResult:
-    item: str  # file path, or the normalised hash / URL / domain / IP
+    item: str  # file path, or the normalized hash / URL / domain / IP
     kind: ScanTargetKind
     file_hash: str = ""  # SHA-256 for files, the hash itself for hash lookups
     malicious: int = 0

@@ -167,8 +167,8 @@ def error_result(kind: ScanTargetKind, item: str, message: str) -> ScanResult:
     )
 
 
-def cancelled_result(kind: ScanTargetKind, item: str) -> ScanResult:
+def canceled_result(kind: ScanTargetKind, item: str) -> ScanResult:
     return ScanResult(
         item=item, kind=kind,
-        threat_level=ThreatLevel.CANCELLED, status=ResultStatus.CANCELLED, message="Cancelled by user",
+        threat_level=ThreatLevel.CANCELED, status=ResultStatus.CANCELED, message="Canceled by user",
     )

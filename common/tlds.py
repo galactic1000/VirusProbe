@@ -21,7 +21,7 @@ def parse_tlds(text: str) -> frozenset[str]:
 
 
 def load_tlds(source: Traversable | None = None) -> frozenset[str]:
-    """Fail loudly: with no list, every domain would quietly be rejected as unrecognised."""
+    """Fail loudly: with no list, every domain would quietly be rejected as unrecognized."""
     source = source or resources.files(__package__) / "data" / "tlds.txt"
     try:
         return parse_tlds(source.read_text(encoding="ascii")) | _ALTERNATIVE_ROOTS

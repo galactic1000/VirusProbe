@@ -35,9 +35,9 @@ async def test_submit_mode_uploads(make_scanner, fake_vt, file_factory) -> None:
     assert fake_vt.submitted_urls == ["http://new.example.com/"]
 
 
-async def test_cancelled_before_start(make_scanner) -> None:
+async def test_canceled_before_start(make_scanner) -> None:
     cancel = Event()
     cancel.set()
     seen = {}
     await run_batch(make_scanner(), {"row1": ScanTarget(K.DOMAIN, "a.example.com")}, seen.__setitem__, cancel)
-    assert seen["row1"].status is ResultStatus.CANCELLED
+    assert seen["row1"].status is ResultStatus.CANCELED

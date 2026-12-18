@@ -26,7 +26,7 @@ lazy from common import (
 )
 lazy from common.defaults import or_default
 lazy from common.reporting import check_report_path
-lazy from common.targets import unrecognised_hint
+lazy from common.targets import unrecognized_hint
 
 lazy from .display import format_colored, print_banner, print_input_warnings, print_result, print_scan_summary
 
@@ -36,7 +36,7 @@ _OUTPUT_AUTO = sentinel("_OUTPUT_AUTO")  # -o with no file name
 _EXIT_ERROR = 1
 _EXIT_NOTHING_TO_SCAN = 2  # same code argparse uses for bad arguments
 _EXIT_THREAT_FOUND = 3
-_EXIT_CANCELLED = 130
+_EXIT_CANCELED = 130
 _FAIL_ON_LEVELS = frozendict({
     "malicious": {ThreatLevel.MALICIOUS},
     "suspicious": {ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS},
@@ -303,8 +303,8 @@ def _collect_targets(args: argparse.Namespace) -> tuple[list[ScanTarget], list[s
         if (target := detect(text)) is not None:
             targets.append(target)
         else:
-            warning = f"Skipping unrecognised item: {text}"
-            if hint := unrecognised_hint(text, "to scan a file, use -f"):
+            warning = f"Skipping unrecognized item: {text}"
+            if hint := unrecognized_hint(text, "to scan a file, use -f"):
                 warning += f" ({hint})"
             warnings.append(warning)
 
@@ -321,7 +321,7 @@ def _run_scan(
     targets: list[ScanTarget],
     on_result: Callable[[ScanResult], None],
 ) -> tuple[list[ScanResult] | None, bool, Exception | None]:
-    """Returns (results in input order, or None if it stopped early; cancelled; the error that stopped it)."""
+    """Returns (results in input order, or None if it stopped early; canceled; the error that stopped it)."""
     cancel_event = threading.Event()
     original_sigint = signal.getsignal(signal.SIGINT)
 
@@ -385,8 +385,8 @@ def main() -> None:
     try:
         _main()
     except KeyboardInterrupt:  # Ctrl+C outside the scan
-        print(format_colored("\nCancelled", Fore.YELLOW), file=sys.stderr)
-        sys.exit(_EXIT_CANCELLED)
+        print(format_colored("\nCanceled", Fore.YELLOW), file=sys.stderr)
+        sys.exit(_EXIT_CANCELED)
     except OSError:
         if not _stdout_closed():
             raise
@@ -473,12 +473,12 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService) -> None:
     def on_result(result: ScanResult) -> None:
         nonlocal shown
         results.append(result)
-        if result.status is ResultStatus.CANCELLED:
+        if result.status is ResultStatus.CANCELED:
             return  # counted in the summary
         shown += 1
         print_result(result, index=shown, total=total)
 
-    ordered, cancelled, run_error = _run_scan(service, targets, on_result)
+    ordered, canceled, run_error = _run_scan(service, targets, on_result)
     if ordered is not None:
         results = ordered  # in the order given
 
@@ -492,8 +492,8 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService) -> None:
     if report_saved:
         print(format_colored(f"Report saved to {args.output}", Fore.CYAN))
 
-    if cancelled:
-        sys.exit(_EXIT_CANCELLED)
+    if canceled:
+        sys.exit(_EXIT_CANCELED)
     if run_error is not None or report_saved is False:
         sys.exit(_EXIT_ERROR)
     if args.fail_on and any(r.threat_level in _FAIL_ON_LEVELS[args.fail_on] for r in results):

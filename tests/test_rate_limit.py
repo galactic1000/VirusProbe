@@ -33,7 +33,7 @@ async def test_cancel_stops_a_wait_for_a_free_slot() -> None:
     cancel = threading.Event()
     threading.Timer(0.1, cancel.set).start()
     start = time.monotonic()
-    with pytest.raises(rate_limit.ScanCancelledError):
+    with pytest.raises(rate_limit.ScanCanceledError):
         await limiter.acquire(cancel)
     assert time.monotonic() - start < 1
 
@@ -63,8 +63,8 @@ async def test_request_gives_up_when_the_quota_stays_used_up() -> None:
     assert len(calls) == 2
 
 
-async def test_sleep_raises_when_cancelled() -> None:
+async def test_sleep_raises_when_canceled() -> None:
     cancel = threading.Event()
     cancel.set()
-    with pytest.raises(rate_limit.ScanCancelledError):
+    with pytest.raises(rate_limit.ScanCanceledError):
         await rate_limit.sleep_with_cancel_async(5, cancel)

@@ -203,7 +203,7 @@ def test_email_domain(text, domain) -> None:
     ("hxxp://abc[.]onion/login", U, "http://abc.onion/login"),
     ("example.bit", D, "example.bit"),
 ])
-def test_tor_and_namecoin_addresses_are_recognised(text, kind, value) -> None:
+def test_tor_and_namecoin_addresses_are_recognized(text, kind, value) -> None:
     assert detect(text) == ScanTarget(kind, value)
 
 

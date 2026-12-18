@@ -4,7 +4,7 @@ import pytest
 
 from common.models import ScanResult, ScanTarget, Stats, ThreatLevel
 from common.models import ScanTargetKind as K
-from common.service_results import cancelled_result, error_result, found_result, not_found_result
+from common.service_results import canceled_result, error_result, found_result, not_found_result
 from gui.state import PENDING, SCANNING, ItemList, Row, TableRows, search_text, sort_keys, virustotal_link
 
 
@@ -49,11 +49,11 @@ def test_apply_records_result_and_verdict() -> None:
     assert items.counts() == {ThreatLevel.MALICIOUS: 1}
 
 
-def test_cancelled_result_puts_item_back_in_queue() -> None:
+def test_canceled_result_puts_item_back_in_queue() -> None:
     items = ItemList()
     row = items.add(_file())
     row.status = SCANNING
-    items.apply(row.iid, cancelled_result(K.FILE, row.target.value))
+    items.apply(row.iid, canceled_result(K.FILE, row.target.value))
     assert row.status == PENDING and row.result is None
     assert items.pending() == [row]
 

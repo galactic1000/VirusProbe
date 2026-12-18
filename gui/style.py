@@ -57,7 +57,7 @@ def contrast(color: str, other: str) -> float:
 
 
 def readable(color: str, background: str, text: str) -> str:
-    """`color`, moved towards `text` just enough to be readable on `background`."""
+    """`color`, moved toward `text` just enough to be readable on `background`."""
     for step in range(21):
         candidate = mix(color, text, step / 20)
         if contrast(candidate, background) >= READABLE:
@@ -82,7 +82,7 @@ def muted(colors: ttk.Colors) -> str:
 
 
 def selection_color(style: Style) -> str:
-    """A subtle grey: the theme's drowns colored text, and blue reads as Not found."""
+    """A subtle gray: the theme's drowns colored text, and blue reads as Not found."""
     field = style.lookup("Treeview", "background") or style.colors.inputbg
     return mix(field, style.colors.fg, 0.16)
 
@@ -102,8 +102,8 @@ def default_font(**options: object) -> tkfont.Font:
 
 def app_styles(style: Style) -> None:
     """Styles the main window, dialogs, and menu share. Pass it to on_theme_change."""
-    colors, grey = style.colors, muted(style.colors)
-    style.configure("Muted.TLabel", foreground=grey)
+    colors, gray = style.colors, muted(style.colors)
+    style.configure("Muted.TLabel", foreground=gray)
     style.configure("Error.TLabel", foreground=readable(colors.danger, colors.bg, colors.fg))  # dim on dark
     # ttkbootstrap's links turn cyan on hover.
     style.configure("Flat.TButton", foreground=colors.fg, background=colors.bg, relief=tk.FLAT, focuscolor=colors.fg)
@@ -112,7 +112,7 @@ def app_styles(style: Style) -> None:
     hover = [("hover", "!disabled", default_font(underline=True))]
     style.configure("Hyperlink.Flat.TButton", foreground=colors.primary, focuscolor=colors.primary, padding=0)
     style.map("Hyperlink.Flat.TButton", font=hover)
-    style.configure("Quiet.Flat.TButton", foreground=grey, focuscolor=grey, padding=0)
+    style.configure("Quiet.Flat.TButton", foreground=gray, focuscolor=gray, padding=0)
     style.map("Quiet.Flat.TButton", font=hover, foreground=[("hover", "!disabled", colors.fg)])
     # Like a selected table row.
     style.configure("PopupActive.TLabel", background=selection_color(style), foreground=colors.fg)

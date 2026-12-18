@@ -21,9 +21,9 @@ _COLOR = frozendict({
     ThreatLevel.CLEAN: Fore.GREEN,
     ThreatLevel.NOT_FOUND: Style.DIM,  # no verdict either way, so it stays in the background
     ThreatLevel.ERROR: Fore.RED,
-    ThreatLevel.CANCELLED: Fore.MAGENTA,
+    ThreatLevel.CANCELED: Fore.MAGENTA,
 })
-# Order of the "needs attention" list; cancelled items only show in the counts.
+# Order of the "needs attention" list; canceled items only show in the counts.
 _ATTENTION = (ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.NOT_FOUND, ThreatLevel.ERROR)
 # Control and bidi-override characters, which could fake the output.
 _UNSAFE_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
@@ -49,7 +49,7 @@ def _width() -> int:
 
 
 def _wrap(text: str, indent: str, *, highlight: str, color: str) -> str:
-    """Wrap text to the terminal, then color `highlight`, so escape codes don't count towards widths."""
+    """Wrap text to the terminal, then color `highlight`, so escape codes don't count toward widths."""
     wrapped = textwrap.fill(
         text, _width() - 1, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False
     )
@@ -137,8 +137,8 @@ def print_scan_summary(results: list[ScanResult]) -> None:
     ]
     if summary["errors"]:
         counts.append((summary["errors"], "failed", Fore.RED))
-    if summary["cancelled"]:
-        counts.append((summary["cancelled"], "cancelled", Fore.MAGENTA))
+    if summary["canceled"]:
+        counts.append((summary["canceled"], "canceled", Fore.MAGENTA))
     total = summary["total"]
     parts = [format_colored(f"{total} item{'' if total == 1 else 's'}", Style.BRIGHT)]
     for count, label, color in counts:

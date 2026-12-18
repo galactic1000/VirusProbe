@@ -11,7 +11,7 @@ import cli.app as cli_app
 from cli.app import _build_parser
 from common.models import ResultStatus, ScanResult, Stats, ThreatLevel
 from common.models import ScanTargetKind as K
-from common.service_results import cancelled_result, found_result
+from common.service_results import canceled_result, found_result
 
 API_KEY = "a" * 64  # well-formed: 64 hex characters
 SHA256 = "a" * 64
@@ -443,7 +443,7 @@ def test_input_list_file(mocker, monkeypatch, tmp_path, capsys) -> None:
     captured = _capture_targets(mocker)
     _run_main(monkeypatch, ["cli.py", "-i", str(iocs)])
     assert [t.kind.value for t in captured] == ["hash", "domain", "ip"]
-    assert "Skipping unrecognised item: not an indicator" in capsys.readouterr().out
+    assert "Skipping unrecognized item: not an indicator" in capsys.readouterr().out
 
 
 def test_mistyped_choice_gets_a_suggestion(monkeypatch, capsys) -> None:
@@ -518,13 +518,13 @@ def test_ctrl_c_does_not_print_every_unscanned_item(mocker, monkeypatch, capsys)
     def make(targets, cancel_event):
         cancel_event.set()
         done = [found_result(K.IP, f"10.0.0.{n}", CLEAN_STATS) for n in (1, 2)]
-        return done + [cancelled_result(K.FILE, f"file{n}.bin") for n in range(298)]
+        return done + [canceled_result(K.FILE, f"file{n}.bin") for n in range(298)]
 
     _service_reporting(mocker, make)
     assert _exit_code(monkeypatch, ["cli.py", "-t", "10.0.0.1"]) == 130
     out = capsys.readouterr().out
     assert "file5.bin" not in out
-    assert "298 cancelled" in out
+    assert "298 canceled" in out
     assert len(out.splitlines()) < 30
 
 
@@ -615,7 +615,7 @@ def test_other_os_errors_are_not_taken_for_a_closed_pipe(mocker) -> None:
 def test_a_file_name_given_as_an_item_gets_a_hint(mocker, monkeypatch, capsys) -> None:
     _capture_targets(mocker)
     assert _exit_code(monkeypatch, ["cli.py", "-t", "invoice.pdf"]) == 2
-    assert "Skipping unrecognised item: invoice.pdf (to scan a file, use -f)" in capsys.readouterr().out
+    assert "Skipping unrecognized item: invoice.pdf (to scan a file, use -f)" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("item", ["a@example.com", "mailto:a@example.com"])
@@ -623,7 +623,7 @@ def test_an_email_address_points_to_its_domain(mocker, monkeypatch, capsys, item
     _capture_targets(mocker)
     assert _exit_code(monkeypatch, ["cli.py", "-t", item]) == 2
     out = capsys.readouterr().out
-    assert f"Skipping unrecognised item: {item} (VirusTotal can't check email addresses; " in out
+    assert f"Skipping unrecognized item: {item} (VirusTotal can't check email addresses; " in out
     assert "to check the domain, use example.com)" in out
     assert "use -f" not in out
 

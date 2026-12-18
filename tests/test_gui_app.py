@@ -1,4 +1,4 @@
-"""Controller behaviour of VirusProbeGUI, with a mock view and no window."""
+"""Controller behavior of VirusProbeGUI, with a mock view and no window."""
 
 import concurrent.futures
 import json
@@ -12,7 +12,7 @@ import vt
 from common import UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
 from common.models import ScanTarget, Stats, ThreatLevel
 from common.models import ScanTargetKind as K
-from common.service_results import cancelled_result, error_result, found_result, not_found_result
+from common.service_results import canceled_result, error_result, found_result, not_found_result
 from gui import app as app_module
 from gui.app import summarize
 from gui.model import Settings
@@ -152,7 +152,7 @@ def test_scan_button_cancels_a_running_scan(app_stub, started) -> None:
     app_stub.on_scan()
     app_stub.on_scan()
     assert app_stub.cancel_event.is_set()
-    app_stub.view.set_cancelling.assert_called_once()
+    app_stub.view.set_canceling.assert_called_once()
     app_stub._apply_result(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 9, 0)))  # sent before Cancel
     app_stub.view.status_var.set.assert_called_with("Stopping…")
 
@@ -208,19 +208,19 @@ def test_finish_after_fatal_error(app_stub, started, mocker) -> None:
     assert error.call_args.args[0] == "Quota exceeded (QuotaExceededError)"
 
 
-def test_cancelled_scan_requeues_items(app_stub, started) -> None:
-    [done, cancelled, never_started] = _add(
-        app_stub, *(ScanTarget(K.DOMAIN, f"{name}.example.com") for name in ("done", "cancelled", "never"))
+def test_canceled_scan_requeues_items(app_stub, started) -> None:
+    [done, canceled, never_started] = _add(
+        app_stub, *(ScanTarget(K.DOMAIN, f"{name}.example.com") for name in ("done", "canceled", "never"))
     )
     app_stub.on_scan()
     app_stub._apply_result(done.iid, found_result(K.DOMAIN, "done.example.com", Stats(0, 0, 1, 0)))
     app_stub.on_scan()  # cancel
-    app_stub._apply_result(cancelled.iid, cancelled_result(K.DOMAIN, "cancelled.example.com"))
-    assert app_stub._progress == [1, 3]  # a cancelled item isn't "done"
+    app_stub._apply_result(canceled.iid, canceled_result(K.DOMAIN, "canceled.example.com"))
+    assert app_stub._progress == [1, 3]  # a canceled item isn't "done"
     started.set_result(None)
     app_stub._finish(started)
-    assert [row.status for row in (done, cancelled, never_started)] == ["Clean", PENDING, PENDING]
-    app_stub.view.status_var.set.assert_called_with("Scan cancelled; 2 items not scanned")
+    assert [row.status for row in (done, canceled, never_started)] == ["Clean", PENDING, PENDING]
+    app_stub.view.status_var.set.assert_called_with("Scan canceled; 2 items not scanned")
 
 
 def test_closing_during_scan_waits_for_it(app_stub, started, mocker) -> None:
@@ -509,7 +509,7 @@ def test_a_theme_switch_restyles_every_shown_window(app_stub, mocker, tk_root) -
     assert {call.args for call in apply.call_args_list} == {(w, "auto") for w in (app_stub, settings, message)}
 
 
-def test_settings_cancelled(app_stub, mocker) -> None:
+def test_settings_canceled(app_stub, mocker) -> None:
     dialog = mocker.patch.object(app_module, "SettingsDialog")
     dialog.return_value.result = None
     before = app_stub.settings
@@ -580,17 +580,17 @@ def test_a_failed_upload_can_be_retried(app_stub, started, mocker) -> None:
 
 
 @pytest.mark.usefixtures("manual_uploads")
-def test_a_cancelled_upload_leaves_rows_not_found(app_stub, started) -> None:
+def test_a_canceled_upload_leaves_rows_not_found(app_stub, started) -> None:
     rows = _not_found_urls(app_stub, "http://a.example.com/", "http://b.example.com/")
     app_stub.on_upload()
     app_stub.on_scan()  # cancel
     for row in rows:
-        app_stub._apply_result(row.iid, cancelled_result(K.URL, row.target.value))
+        app_stub._apply_result(row.iid, canceled_result(K.URL, row.target.value))
     started.set_result(None)
     app_stub._finish(started)
     assert [row.status for row in rows] == ["Not found", "Not found"]
     assert app_stub.items.pending() == []
-    app_stub.view.status_var.set.assert_called_with("Upload cancelled; 2 items not uploaded")
+    app_stub.view.status_var.set.assert_called_with("Upload canceled; 2 items not uploaded")
 
 
 def test_a_folder_that_cannot_be_read_is_reported(app_stub, mocker, tmp_path) -> None:
@@ -599,13 +599,13 @@ def test_a_folder_that_cannot_be_read_is_reported(app_stub, mocker, tmp_path) ->
     app_stub.view.status_var.set.assert_called_with(f"Couldn't read {tmp_path}: Access is denied (and 1 other problem)")
 
 
-def test_cancelling_the_files_dialog_adds_nothing(app_stub, mocker) -> None:
+def test_canceling_the_files_dialog_adds_nothing(app_stub, mocker) -> None:
     mocker.patch.object(app_module.Querybox, "get_open_filenames", return_value=None)  # what a cancel returns
     app_stub.on_add_files()
     assert list(app_stub.items) == []
 
 
-def test_add_items_adds_what_the_dialog_recognised(app_stub, mocker) -> None:
+def test_add_items_adds_what_the_dialog_recognized(app_stub, mocker) -> None:
     dialog = mocker.patch.object(app_module, "AddItemsDialog")
     app_stub.on_add_items()
     [add] = dialog.call_args.args[1:]
@@ -688,7 +688,7 @@ def test_shortcuts_per_system(app_stub, mocker, system, present, absent) -> None
 @pytest.mark.parametrize(("dialog", "busy", "mid_scan", "runs"), [
     (None, None, False, True),  # does what its button does
     (".settings", None, True, False),  # nothing while a dialog is open
-    (None, SCANNING, False, False),  # mid-scan, like its greyed-out button
+    (None, SCANNING, False, False),  # mid-scan, like its grayed-out button
     (None, SCANNING, True, True),  # Scan (to cancel) and Quit still work mid-scan
 ])
 def test_shortcuts_act_like_their_buttons(app_stub, mocker, dialog, busy, mid_scan, runs) -> None:

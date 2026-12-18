@@ -174,7 +174,7 @@ class Toast:
 
     def _bring_app_forward(self) -> None:
         self.close()
-        self.root.deiconify()  # in case it was minimised
+        self.root.deiconify()  # in case it was minimized
         self.root.lift()
         self.root.focus_force()
 

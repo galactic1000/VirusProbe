@@ -14,7 +14,7 @@ lazy from vt.client import ClientResponse
 
 lazy from .models import Stats
 lazy from .rate_limit import (
-    CANCEL_CHECK_INTERVAL, AsyncRateLimiter, ScanCancelledError, check_cancel, is_cancelled, sleep_with_cancel_async
+    CANCEL_CHECK_INTERVAL, AsyncRateLimiter, ScanCanceledError, check_cancel, is_canceled, sleep_with_cancel_async
 )
 lazy from .service_results import extract_stats
 
@@ -55,7 +55,7 @@ async def _post_file(client: Any, url: str, form: aiohttp.MultipartWriter, timeo
     )
 
 
-async def _until_cancelled[T](awaitable: Awaitable[T], cancel_event: threading.Event | None) -> T:
+async def _until_canceled[T](awaitable: Awaitable[T], cancel_event: threading.Event | None) -> T:
     """Await, but give up as soon as the user cancels: an upload can take many minutes."""
     if cancel_event is None:
         return await awaitable
@@ -63,11 +63,11 @@ async def _until_cancelled[T](awaitable: Awaitable[T], cancel_event: threading.E
     try:
         while not task.done():
             await asyncio.wait({task}, timeout=CANCEL_CHECK_INTERVAL)
-            if not task.done() and is_cancelled(cancel_event):
-                raise ScanCancelledError
+            if not task.done() and is_canceled(cancel_event):
+                raise ScanCanceledError
         return task.result()
     finally:
-        # Even if cancelled: file in use.
+        # Even if canceled: file in use.
         if not task.done():
             task.cancel()
             await asyncio.wait({task})  # doesn't re-raise its CancelledError
@@ -96,7 +96,7 @@ async def upload_file_async(
                 raise error
             return await response.json_async()
 
-        body = await rate_limiter.request(lambda: _until_cancelled(post(), cancel_event), cancel_event)
+        body = await rate_limiter.request(lambda: _until_canceled(post(), cancel_event), cancel_event)
     return body["data"]["id"]
 
 

@@ -21,7 +21,7 @@ _SUMMARY_KEYS = frozendict({
     ThreatLevel.MALICIOUS: "malicious",
     ThreatLevel.NOT_FOUND: "not_found",
     ThreatLevel.ERROR: "errors",
-    ThreatLevel.CANCELLED: "cancelled",
+    ThreatLevel.CANCELED: "canceled",
 })
 _CSV_COLUMNS = (
     "item", "type", "file_hash", "malicious", "suspicious", "harmless", "undetected",
@@ -55,7 +55,7 @@ def _md_cell(value: object) -> str:
 
 
 def _summary_lines(summary: dict[str, int], prefix: str) -> list[str]:
-    order = ("total", "clean", "suspicious", "malicious", "not_found", "cancelled", "errors")
+    order = ("total", "clean", "suspicious", "malicious", "not_found", "canceled", "errors")
     return [f"{prefix}{key.replace('_', ' ').capitalize()}: {summary[key]}" for key in order]
 
 

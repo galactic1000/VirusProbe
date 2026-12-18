@@ -196,7 +196,7 @@ class SetupDialog(Dialog):
 
 
 class AddItemsDialog(Dialog):
-    """Paste, type, or load hashes, URLs, domains, and IPs. Unrecognised lines stay in the box to fix."""
+    """Paste, type, or load hashes, URLs, domains, and IPs. Unrecognized lines stay in the box to fix."""
 
     def __init__(self, parent: tk.Misc, add: Callable[[list[ScanTarget]], int]) -> None:
         super().__init__(parent, "Add items")
@@ -284,7 +284,7 @@ class AddItemsDialog(Dialog):
 
 
 class SettingsDialog(Dialog):
-    """After show(), `result` is the new Settings, or None if cancelled."""
+    """After show(), `result` is the new Settings, or None if canceled."""
 
     def __init__(self, parent: tk.Misc, settings: Settings, clear_cache: Callable[[], str]) -> None:
         super().__init__(parent, "Settings")

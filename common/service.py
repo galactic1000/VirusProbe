@@ -18,9 +18,9 @@ lazy from .api_errors import NOT_FOUND_ERROR_CODE, describe_error, is_batch_fata
 lazy from .cache import CacheEntry, ScanCache
 lazy from .defaults import default_workers
 lazy from .models import ScannerConfig, ScanTarget, Stats
-lazy from .rate_limit import AsyncRateLimiter, ScanCancelledError, check_cancel, is_cancelled
+lazy from .rate_limit import AsyncRateLimiter, ScanCanceledError, check_cancel, is_canceled
 lazy from .service_results import (
-    cancelled_result, error_result, extract_details, extract_stats, found_result, not_found_result
+    canceled_result, error_result, extract_details, extract_stats, found_result, not_found_result
 )
 lazy from .service_scan import list_directory, run_bounded
 lazy from .service_upload import AnalysisTimeoutError, poll_analysis_async, submit_url_async, upload_file_async
@@ -80,8 +80,8 @@ def _expand(
         unreadable: list[OSError] = []
         try:
             files = list_directory(target.value, target.recursive, cancel_event, unreadable.append)
-        except ScanCancelledError:
-            errors.append(cancelled_result(ScanTargetKind.DIRECTORY, target.value))
+        except ScanCanceledError:
+            errors.append(canceled_result(ScanTargetKind.DIRECTORY, target.value))
             continue
         except OSError as exc:
             errors.append(error_result(ScanTargetKind.DIRECTORY, target.value, str(exc)))
@@ -208,16 +208,16 @@ class ScannerService:
 
     @staticmethod
     async def _resolve(target: ScanTarget, cancel_event: threading.Event | None) -> str | ScanResult:
-        """A file's SHA-256 or the normalised item, or the result to report instead."""
+        """A file's SHA-256 or the normalized item, or the result to report instead."""
         kind, text = target.kind, target.value
-        if is_cancelled(cancel_event):
-            return cancelled_result(kind, text)
+        if is_canceled(cancel_event):
+            return canceled_result(kind, text)
         if kind is not ScanTargetKind.FILE:
             return normalize(kind, text) or error_result(kind, text.strip(), _INVALID_INPUT[kind])
         try:
             return await asyncio.to_thread(_sha256_file, text, cancel_event)
-        except ScanCancelledError:
-            return cancelled_result(kind, text)
+        except ScanCanceledError:
+            return canceled_result(kind, text)
         except OSError as exc:
             return error_result(kind, text, str(exc))
 
@@ -288,8 +288,8 @@ class ScannerService:
         client = self._session_client()
         try:
             obj = await self._limiter.request(lambda: client.get_object_async(_api_path(kind, value)), cancel_event)
-        except ScanCancelledError:
-            return cancelled_result(kind, value)
+        except ScanCanceledError:
+            return canceled_result(kind, value)
         except vt.APIError as exc:
             if is_batch_fatal_api_error(exc):
                 raise
@@ -333,8 +333,8 @@ class ScannerService:
                     return error_result(kind, value, "The file changed while it was being uploaded; scan it again")
             else:
                 analysis_id = await submit_url_async(client, self._limiter, value, cancel_event)
-        except ScanCancelledError:
-            return cancelled_result(kind, value)
+        except ScanCanceledError:
+            return canceled_result(kind, value)
         except Exception as exc:  # noqa: BLE001  # reported on this item
             return self._failed(kind, value, f"{action} failed", exc)
         try:
@@ -346,8 +346,8 @@ class ScannerService:
                 timeout_minutes=self.config.upload_timeout_minutes,
                 cancel_event=cancel_event,
             )
-        except ScanCancelledError:
-            return cancelled_result(kind, value)
+        except ScanCanceledError:
+            return canceled_result(kind, value)
         except AnalysisTimeoutError:  # ours, not aiohttp's TimeoutError
             minutes = self.config.upload_timeout_minutes
             message = f"{submitted}, but VirusTotal had no verdict after {minutes} minute(s): scan it again later"

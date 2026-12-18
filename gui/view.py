@@ -38,7 +38,7 @@ _SUSPICIOUS_ORANGE = "#e8651a"  # a red-orange, one step below Malicious; the th
 _MALICIOUS_RED_LIGHT = "#b01e1e"  # plain red: Bootstrap's leans pink
 _MALICIOUS_RED_DARK = "#e35151"
 _SUSPICIOUS_TINT = "#f07d1a"  # for the faintly tinted rows
-_NOT_FOUND_GREY = 0.6  # how far Not found's blue is greyed, so it doesn't stand out
+_NOT_FOUND_GRAY = 0.6  # how far Not found's blue is grayed, so it doesn't stand out
 _SELECTED_TINT_DARK = 0.24  # extra tint on a selected row
 _SELECTED_TINT_LIGHT = 0.44  # pale tints on white need more to look selected
 
@@ -210,7 +210,7 @@ class MainWindow:
         self.tree.bind("<Button-3>", self._popup_menu)
         if windowing_system(self.tree) == "aqua":
             self.tree.bind("<Button-2>", self._popup_menu)  # right click on some Mac mice
-            self.tree.bind("<BackSpace>", lambda _e: self.root.on_remove_selected())  # the key labelled delete
+            self.tree.bind("<BackSpace>", lambda _e: self.root.on_remove_selected())  # the key labeled delete
 
         self.empty_label = ttk.Label(self.tree, style="Empty.TLabel", justify=tk.CENTER)
         self.empty_label.bind("<Button-1>", self._on_empty_click)
@@ -394,22 +394,22 @@ class MainWindow:
         style = ttk.Style()
         colors = style.colors
         dark = style.theme.mode == "dark"
-        # Strong enough for white and grey.
+        # Strong enough for white and gray.
         red = _MALICIOUS_RED_DARK if dark else _MALICIOUS_RED_LIGHT
         tints = {
             "malicious": (red, 0.32 if dark else 0.38),
             "suspicious": (_SUSPICIOUS_TINT, 0.34 if dark else 0.32),
         }
-        grey = mix(colors.fg, colors.bg, 0.4)
-        # Quiet blue-grey: cyan was too loud.
-        not_found = mix(colors.info, grey, _NOT_FOUND_GREY)
+        gray = mix(colors.fg, colors.bg, 0.4)
+        # Quiet blue-gray: cyan was too loud.
+        not_found = mix(colors.info, gray, _NOT_FOUND_GRAY)
         hover = mix(field, colors.fg, 0.06)
         selected = selection_color(style)
-        # Readable on the hover grey.
+        # Readable on the hover gray.
         texts = {
             "clean": readable(colors.success, hover, colors.fg),
             "not-found": readable(not_found, hover, colors.fg),
-            "error": readable(grey, hover, colors.fg),
+            "error": readable(gray, hover, colors.fg),
         }
         self.tree.tag_configure("hover", background=hover)
         self.tree.tag_configure("selected", background=selected)
@@ -430,12 +430,12 @@ class MainWindow:
             ThreatLevel.SUSPICIOUS: _SUSPICIOUS_ORANGE,
             ThreatLevel.CLEAN: colors.success,
             ThreatLevel.NOT_FOUND: not_found,
-            ThreatLevel.ERROR: grey,
+            ThreatLevel.ERROR: gray,
         }
         outlines = {str(level): readable(color, colors.bg, colors.fg) for level, color in filters.items()}
         for value, color in outlines.items():
             self._chips[value][0].configure(bootstyle=f"{color}-outline-toolbutton")
-        # All: light grey when chosen.
+        # All: light gray when chosen.
         all_style = self._chips[_ALL][0].cget("style")
         style.configure(all_style, foreground=colors.fg, bordercolor=colors.fg)
         fill = mix(colors.bg, colors.fg, 0.2 if dark else 0.14)
@@ -711,7 +711,7 @@ class MainWindow:
             widget.configure(state=state)
         self.scan_btn.configure(text="Cancel" if busy else "Scan", state=tk.NORMAL)
 
-    def set_cancelling(self) -> None:
+    def set_canceling(self) -> None:
         self.scan_btn.configure(state=tk.DISABLED)
 
     def set_upload_button(self, visible: bool, enabled: bool) -> None:

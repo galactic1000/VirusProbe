@@ -72,17 +72,17 @@ def test_submit_after_close_raises(runner) -> None:
 
 def test_close_cancels_pending_tasks(runner) -> None:
     started = asyncio.Event()
-    cancelled = asyncio.Event()
+    canceled = asyncio.Event()
 
     async def _long_running():
         started.set()
         try:
             await asyncio.sleep(60)
         except asyncio.CancelledError:
-            cancelled.set()
+            canceled.set()
             raise
 
     runner.submit(_long_running())
     runner.submit(asyncio.wait_for(started.wait(), timeout=2)).result(timeout=2)
     runner.close()
-    assert cancelled.is_set()
+    assert canceled.is_set()

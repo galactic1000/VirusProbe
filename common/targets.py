@@ -1,4 +1,4 @@
-"""Recognising and normalising scan inputs (hashes, URLs, domains, IPs)."""
+"""Recognizing and normalizing scan inputs (hashes, URLs, domains, IPs)."""
 
 import os
 import re
@@ -88,8 +88,8 @@ def email_domain(text: str) -> str | None:
     return normalize_domain(domain) if _EMAIL_LOCAL_RE.prefixmatch(local) else None
 
 
-def unrecognised_hint(text: str, file_advice: str) -> str:
-    """What an unrecognised entry was probably meant as, or "". `file_advice` is for ones like invoice.pdf."""
+def unrecognized_hint(text: str, file_advice: str) -> str:
+    """What an unrecognized entry was probably meant as, or "". `file_advice` is for ones like invoice.pdf."""
     if domain := email_domain(text):
         return f"VirusTotal can't check email addresses; to check the domain, use {domain}"
     return file_advice if _FILE_NAME_RE.prefixmatch(text.strip()) else ""

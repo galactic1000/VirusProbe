@@ -29,14 +29,14 @@ def smooth_square(left: float, top: float, side: float) -> list[tuple[float, flo
     reach = 1.528 * radius
     n = -1 / math.log2(1 - radius * (1 - 1 / math.sqrt(2)) / reach)
     right, bottom = left + side, top + side
-    centres = [  # each corner's centre and bulge
+    centers = [  # each corner's center and bulge
         (right - reach, bottom - reach, 1, 1),
         (left + reach, bottom - reach, -1, 1),
         (left + reach, top + reach, -1, -1),
         (right - reach, top + reach, 1, -1),
     ]
     points = []
-    for corner, (x, y, sx, sy) in enumerate(centres):
+    for corner, (x, y, sx, sy) in enumerate(centers):
         for step in range(257):
             angle = (corner + step / 256) * math.pi / 2
             dx = abs(math.cos(angle)) ** (2 / n)
@@ -62,13 +62,13 @@ def draw(margin: float, corner: float | SMOOTH) -> Image.Image:
         pen.polygon(smooth_square(at(0), at(0), side), fill=BACKGROUND)
     else:
         pen.rounded_rectangle((at(0), at(0), at(1), at(1)), radius=corner * side, fill=BACKGROUND)
-    centre = at(0.413)
+    center = at(0.413)
     handle_end = at(0.822)
     handle_width = 0.139 * side
-    pen.line((centre, centre, handle_end, handle_end), fill=GLASS, width=round(handle_width))
+    pen.line((center, center, handle_end, handle_end), fill=GLASS, width=round(handle_width))
     disc(handle_end, handle_end, handle_width / 2, GLASS)
-    disc(centre, centre, 0.304 * side, GLASS)
-    disc(centre, centre, 0.122 * side, DOT)
+    disc(center, center, 0.304 * side, GLASS)
+    disc(center, center, 0.122 * side, DOT)
     return image
 
 

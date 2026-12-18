@@ -7,7 +7,7 @@ from cli.display import item_label, print_banner, print_input_warnings, print_re
 from common import TOOL_VERSION
 from common.models import ScanTargetKind as K
 from common.models import Stats
-from common.service_results import cancelled_result, error_result, found_result, not_found_result
+from common.service_results import canceled_result, error_result, found_result, not_found_result
 
 pytestmark = pytest.mark.usefixtures("terminal_width")
 
@@ -32,8 +32,8 @@ def test_banner_is_one_line(out) -> None:
 def test_input_warnings(out) -> None:
     print_input_warnings([])
     assert out() == ""
-    print_input_warnings(["Skipping missing file: a.exe", "Skipping unrecognised item: x"])
-    assert out() == "! Skipping missing file: a.exe\n! Skipping unrecognised item: x\n\n"
+    print_input_warnings(["Skipping missing file: a.exe", "Skipping unrecognized item: x"])
+    assert out() == "! Skipping missing file: a.exe\n! Skipping unrecognized item: x\n\n"
 
 
 @pytest.mark.parametrize(
@@ -110,7 +110,7 @@ def test_details_break_only_between_items(out, monkeypatch) -> None:
     [
         (not_found_result(K.HASH, "a" * 64), "Not found   No VirusTotal record found"),
         (error_result(K.URL, "https://a.example.com/", "Rate limit hit"), "Error       Rate limit hit"),
-        (cancelled_result(K.IP, "1.1.1.1"), "Cancelled   Cancelled by user"),
+        (canceled_result(K.IP, "1.1.1.1"), "Canceled    Canceled by user"),
     ],
 )
 def test_results_without_counts(out, result, line) -> None:

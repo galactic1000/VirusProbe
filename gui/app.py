@@ -153,7 +153,7 @@ class VirusProbeGUI(ttk.Window):
         self.bind("<F5>", self._shortcut(self.on_scan, True))
 
     def _shortcut(self, command: Callable[[], object], mid_scan: bool) -> Callable[[tk.Event], str]:
-        """Like pressing the button: nothing while a dialog is open, or mid-scan if its button is greyed out."""
+        """Like pressing the button: nothing while a dialog is open, or mid-scan if its button is grayed out."""
 
         def run(_event: tk.Event) -> str:
             if not self.grab_current() and (mid_scan or not self.busy):
@@ -330,7 +330,7 @@ class VirusProbeGUI(ttk.Window):
 
     def _cancel(self) -> None:
         self.cancel_event.set()
-        self.view.set_cancelling()
+        self.view.set_canceling()
         self._set_status("Stopping…")
 
     def _apply_result(self, iid: str, result: ScanResult) -> None:
@@ -338,7 +338,7 @@ class VirusProbeGUI(ttk.Window):
         if row is None:
             return
         self.view.show_row(row)
-        if result.status is not ResultStatus.CANCELLED:  # items not reached report in too
+        if result.status is not ResultStatus.CANCELED:  # items not reached report in too
             self._progress[0] += 1
             self._show_progress()
         self._stale = True
@@ -362,7 +362,7 @@ class VirusProbeGUI(ttk.Window):
         elif self.cancel_event.is_set():
             done, total = self._progress
             not_done = "not scanned" if kind == SCANNING else "not uploaded"
-            self._set_status(f"{action} cancelled; {_plural(total - done, 'item')} {not_done}")
+            self._set_status(f"{action} canceled; {_plural(total - done, 'item')} {not_done}")
         else:
             counts = self.items.counts()
             summary = summarize(counts)

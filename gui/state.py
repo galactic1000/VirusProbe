@@ -151,11 +151,11 @@ class ItemList:
         ]
 
     def apply(self, iid: str, result: ScanResult) -> Row | None:
-        """A cancelled item goes back to how it was before the run."""
+        """A canceled item goes back to how it was before the run."""
         row = self._rows.get(iid)
         if row is None:  # removed while being scanned
             return None
-        if result.status is not ResultStatus.CANCELLED:
+        if result.status is not ResultStatus.CANCELED:
             row.result = result
         row.show_last_result()
         return row
@@ -183,7 +183,7 @@ _SEVERITY = frozendict({
     level: rank
     for rank, level in enumerate((
         ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.NOT_FOUND,
-        ThreatLevel.CLEAN, ThreatLevel.ERROR, ThreatLevel.CANCELLED,
+        ThreatLevel.CLEAN, ThreatLevel.ERROR, ThreatLevel.CANCELED,
     ))
 })
 SortKeys = dict[str, tuple]

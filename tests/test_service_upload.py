@@ -10,7 +10,7 @@ from aiohttp.test_utils import TestServer
 
 from common import service_upload
 from common.models import Stats
-from common.rate_limit import AsyncRateLimiter, ScanCancelledError
+from common.rate_limit import AsyncRateLimiter, ScanCanceledError
 from tests.helpers import FakeVT
 
 
@@ -39,7 +39,7 @@ async def test_large_file_uses_upload_url(file_factory, limiter, monkeypatch) ->
     assert limiter.acquire.await_count == 2
 
 
-def test_quotes_and_newlines_in_file_name_are_neutralised() -> None:
+def test_quotes_and_newlines_in_file_name_are_neutralized() -> None:
     form = service_upload._file_form(b"data", 'a"b\r\n.bin')
     assert _content_disposition(form) == "form-data; name=\"file\"; filename=\"a'b.bin\""
 
@@ -90,7 +90,7 @@ async def test_the_file_is_closed_however_the_upload_ends(file_factory, limiter,
     cancel = threading.Event()
     threading.Timer(0.2, cancel.set).start()
     started = asyncio.get_running_loop().time()
-    with pytest.raises(ScanCancelledError):  # at once, not after 30 s
+    with pytest.raises(ScanCanceledError):  # at once, not after 30 s
         await service_upload.upload_file_async(slow, limiter, sample, cancel)
     assert asyncio.get_running_loop().time() - started < 2
 
@@ -123,10 +123,10 @@ async def test_poll_times_out(limiter, monkeypatch) -> None:
         )
 
 
-async def test_poll_stops_when_cancelled(limiter) -> None:
+async def test_poll_stops_when_canceled(limiter) -> None:
     cancel = threading.Event()
     cancel.set()
-    with pytest.raises(ScanCancelledError):
+    with pytest.raises(ScanCanceledError):
         await service_upload.poll_analysis_async(
             FakeVT(), limiter, "id", requests_per_minute=4, timeout_minutes=0, cancel_event=cancel
         )
@@ -161,7 +161,7 @@ def test_upload_timeout_grows_with_the_file() -> None:
     assert service_upload.upload_timeout(650 * 1024 * 1024).total > 2 * 60 * 60
 
 
-async def test_an_upload_stops_when_its_scan_task_is_cancelled(limiter, file_factory) -> None:
+async def test_an_upload_stops_when_its_scan_task_is_canceled(limiter, file_factory) -> None:
     started, stopped = asyncio.Event(), asyncio.Event()
 
     async def endless_upload(path, data=None):

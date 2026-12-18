@@ -98,7 +98,7 @@ def test_read_settings_rejects(overrides, message) -> None:
         _read(upload_mode="manual", **overrides)
 
 
-def test_a_greyed_out_wait_doesnt_block_saving() -> None:
+def test_a_grayed_out_wait_doesnt_block_saving() -> None:
     assert _read(upload_timeout_minutes="").upload_timeout_minutes == Settings().upload_timeout_minutes
     assert _read(upload_timeout_minutes="5").upload_timeout_minutes == 5
 
@@ -249,7 +249,7 @@ def test_add_items_adds_every_line_and_closes(add_items) -> None:
     assert not add_items._toplevel.winfo_exists()
 
 
-def test_lines_that_are_not_recognised_stay_to_fix(add_items) -> None:
+def test_lines_that_are_not_recognized_stay_to_fix(add_items) -> None:
     add_items._box.insert("end", "8.8.8.8\ninvoice.pdf\nnonsense here")
     add_items._on_add()
     add_items._add.assert_called_once_with([ScanTarget(K.IP, "8.8.8.8")])

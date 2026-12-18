@@ -52,7 +52,7 @@ def test_escape_sequences_from_a_page_never_reach_the_terminal(capsys) -> None:
         assert code not in colorless
 
 
-def test_an_invalid_hash_is_not_labelled_sha_256() -> None:
+def test_an_invalid_hash_is_not_labeled_sha_256() -> None:
     assert item_label(error_result(K.HASH, "xyz", "Invalid hash")) == "xyz"
 
 

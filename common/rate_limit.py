@@ -12,17 +12,17 @@ CANCEL_CHECK_INTERVAL = 0.25  # seconds between cancel checks while waiting
 QUOTA_RETRY_DELAY = 60.0  # VirusTotal's per-minute quota frees up within a minute
 
 
-class ScanCancelledError(Exception):
-    """The user cancelled while this item was still in progress."""
+class ScanCanceledError(Exception):
+    """The user canceled while this item was still in progress."""
 
 
-def is_cancelled(cancel_event: threading.Event | None) -> bool:
+def is_canceled(cancel_event: threading.Event | None) -> bool:
     return cancel_event is not None and cancel_event.is_set()
 
 
 def check_cancel(cancel_event: threading.Event | None) -> None:
-    if is_cancelled(cancel_event):
-        raise ScanCancelledError
+    if is_canceled(cancel_event):
+        raise ScanCanceledError
 
 
 async def sleep_with_cancel_async(seconds: float, cancel_event: threading.Event | None = None) -> None:
@@ -40,7 +40,7 @@ class AsyncRateLimiter:
         self._timestamps: deque[float] = deque()
 
     async def acquire(self, cancel_event: threading.Event | None = None) -> None:
-        """Raises ScanCancelledError if the user cancels while waiting."""
+        """Raises ScanCanceledError if the user cancels while waiting."""
         check_cancel(cancel_event)
         if self._max_calls <= 0:
             return
