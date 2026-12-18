@@ -499,11 +499,35 @@ def test_settings_saved_and_theme_applied(app_stub, mocker) -> None:
     dialog = mocker.patch.object(app_module, "SettingsDialog")
     dialog.return_value.result = new
     save = mocker.patch.object(Settings, "save")
-    apply = mocker.patch.object(app_module, "apply_theme")
+    calls = mocker.Mock()
+    mocker.patch.object(app_stub, "_style_title_bars", calls.title_bars)
+    mocker.patch.object(app_module, "apply_theme", calls.apply_theme)
     app_stub.on_settings()
     assert app_stub.settings is new
     save.assert_called_once()
-    apply.assert_called_once_with("dark")
+    assert calls.mock_calls == [mocker.call.title_bars(), mocker.call.apply_theme("dark")]
+
+
+@pytest.mark.parametrize(("mode", "followed"), [("auto", True), ("light", False), ("dark", False)])
+def test_a_system_theme_switch_is_followed_only_on_system(app_stub, mocker, mode, followed) -> None:
+    app_stub.settings = Settings(theme_mode=mode)
+    apply = mocker.patch.object(app_module, "apply_theme")
+    app_stub._follow_system_theme()
+    assert apply.called is followed
+
+
+def test_a_theme_switch_restyles_every_shown_window(app_stub, mocker, tk_root) -> None:
+    settings = tk.Toplevel(tk_root)
+    message = tk.Toplevel(settings)  # e.g. a message box opened from Settings
+    tk_root.update()
+    app_stub.tk, app_stub._w = tk_root.tk, "."  # stands in for the main window, which tests keep hidden
+    mocker.patch.object(app_stub, "nametowidget", tk_root.nametowidget)
+    apply = mocker.patch.object(app_module, "apply_titlebar_theme")
+    try:
+        app_stub._style_title_bars()
+    finally:
+        settings.destroy()
+    assert {call.args for call in apply.call_args_list} == {(w, "auto") for w in (app_stub, settings, message)}
 
 
 def test_settings_cancelled(app_stub, mocker) -> None:

@@ -2,3 +2,4 @@
 pillow>=11.3.0
 tkinterdnd2>=0.7.0
 ttkbootstrap>=2.2.7
+jeepney>=0.9; sys_platform == "linux"  # follows the system theme

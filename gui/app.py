@@ -22,6 +22,7 @@ lazy from ttkbootstrap.utils import scale_size, windowing_system
 from common import ThreatLevel
 lazy from common import (
     CACHE_DB,
+    THEME_AUTO,
     TOOL_VERSION,
     UPLOAD_AUTO,
     UPLOAD_MANUAL,
@@ -44,7 +45,7 @@ lazy from .dialogs import ConfirmDialog, SettingsDialog, SetupDialog
 lazy from .model import Scanners, Settings
 lazy from .popup import Toast
 lazy from .state import SCANNING, SUBMITTING, ItemList, Row
-lazy from .style import THEME, apply_theme, apply_titlebar_theme, light_or_dark
+lazy from .style import THEME, apply_theme, apply_titlebar_theme, light_or_dark, watch_system_theme
 lazy from .view import ASSETS, MainWindow
 lazy from .workflows import run_batch
 
@@ -134,6 +135,7 @@ class VirusProbeGUI(ttk.Window):
         icon = ASSETS / ("icon.ico" if sys.platform == "win32" else "icon.png")
         super().__init__(title="VirusProbe", themename=theme, iconphoto=str(icon))
         self.withdraw()
+        apply_theme(self.settings.theme_mode)  # macOS can only ask Tk once the window exists
         self.geometry("{}x{}".format(*scale_size(self, self._SIZE)))
         self.minsize(*scale_size(self, self._MIN_SIZE))
         TkinterDnD.require(self)  # drag and drop
@@ -156,7 +158,11 @@ class VirusProbeGUI(ttk.Window):
         self._bind_shortcuts()
         self.bind_all("<Map>", self._style_new_window, add=True)
         self.place_window_center()
-        self.style.on_theme_change(lambda _style: apply_titlebar_theme(self))
+        self.style.on_theme_change(lambda _style: self._style_title_bars())
+        if sys.platform == "darwin":  # Tk reports macOS switches itself
+            self.bind("<<AppearanceChanged>>", lambda _e: self._follow_system_theme(), add=True)
+        else:
+            watch_system_theme(lambda: self._inbox.put((self._follow_system_theme, ())))
         self.deiconify()
         self.after(50, self._drain_inbox)
         if setup_at_start(self.settings, bad_saved_key):
@@ -559,6 +565,7 @@ class VirusProbeGUI(ttk.Window):
             if self.closing:
                 return
         if new.theme_mode != old.theme_mode:
+            self._style_title_bars()  # first: on macOS, isdark reads the window, which must be back on auto
             apply_theme(new.theme_mode)
         self._refresh()
 
@@ -606,9 +613,20 @@ class VirusProbeGUI(ttk.Window):
     def _set_status(self, text: str) -> None:
         self.view.status_var.set(text)
 
+    def _follow_system_theme(self) -> None:
+        """The system switched between light and dark: follow it if Settings says System."""
+        if self.settings.theme_mode == THEME_AUTO:
+            apply_theme(THEME_AUTO)
+
+    def _style_title_bars(self) -> None:
+        """Restyle every shown window's title bar, dialogs included: the setting can change while one is open."""
+        shown = self.tk.splitlist(self.tk.call("wm", "stackorder", self))
+        for window in {self, *map(self.nametowidget, shown)}:  # self too: it isn't listed while hidden
+            apply_titlebar_theme(window, self.settings.theme_mode)
+
     def _style_new_window(self, event: tk.Event) -> None:
         if isinstance(event.widget, tk.Toplevel):
-            apply_titlebar_theme(event.widget)
+            apply_titlebar_theme(event.widget, self.settings.theme_mode)
 
 
 def main() -> None:
