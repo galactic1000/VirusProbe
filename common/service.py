@@ -107,7 +107,7 @@ class ScannerService:
         *,
         client_factory: Callable[[str], Any] | None = None,
     ) -> None:
-        self.api_key = api_key
+        self.api_key = api_key.lower()  # keys are lower-case hex
         self.config = config or ScannerConfig()
         self._rpm = max(0, self.config.requests_per_minute)
         self.max_workers = max(1, self.config.max_workers or default_workers(self._rpm))
@@ -169,7 +169,7 @@ class ScannerService:
     async def _cache_put(self, key: str, stats: Stats | None, details: dict[str, str] | None = None) -> None:
         if not self._cache_ready:
             return
-        with contextlib.suppress(sqlite3.Error):  # a failed cache write only costs a repeat lookup later
+        with contextlib.suppress(sqlite3.Error):  # only costs a repeat lookup
             await asyncio.to_thread(self._cache.put, key, stats, details)
 
     # -- scanning ----------------------------------------------------------
@@ -204,17 +204,22 @@ class ScannerService:
                 on_result(result)
 
         await run_bounded(enumerate(items), run, self.max_workers)
-        return cast(list[ScanResult], results)  # run_bounded returns once every slot is filled
+        return cast(list[ScanResult], results)  # all filled by now
 
     @staticmethod
-    async def _hash_file(path: str, cancel_event: threading.Event | None) -> str | ScanResult:
-        """The file's SHA-256, or the result to report instead (cancelled, unreadable)."""
+    async def _resolve(target: ScanTarget, cancel_event: threading.Event | None) -> str | ScanResult:
+        """A file's SHA-256 or the normalised item, or the result to report instead."""
+        kind, text = target.kind, target.value
+        if is_cancelled(cancel_event):
+            return cancelled_result(kind, text)
+        if kind is not ScanTargetKind.FILE:
+            return normalize(kind, text) or error_result(kind, text.strip(), _INVALID_INPUT[kind])
         try:
-            return await asyncio.to_thread(_sha256_file, path, cancel_event)
+            return await asyncio.to_thread(_sha256_file, text, cancel_event)
         except ScanCancelledError:
-            return cancelled_result(ScanTargetKind.FILE, path)
+            return cancelled_result(kind, text)
         except OSError as exc:
-            return error_result(ScanTargetKind.FILE, path, str(exc))
+            return error_result(kind, text, str(exc))
 
     async def _scan_one(
         self,
@@ -222,26 +227,15 @@ class ScannerService:
         in_flight: dict[str, asyncio.Future[ScanResult]],
         cancel_event: threading.Event | None,
     ) -> ScanResult:
+        value = await self._resolve(target, cancel_event)
+        if isinstance(value, ScanResult):
+            return value
         kind = target.kind
-        if is_cancelled(cancel_event):
-            return cancelled_result(kind, target.value)
-
-        file_path = None
-        if kind is ScanTargetKind.FILE:
-            file_path = target.value
-            value = await self._hash_file(file_path, cancel_event)
-            if isinstance(value, ScanResult):
-                return value
-        else:
-            value = normalize(kind, target.value)
-            if value is None:
-                return error_result(kind, target.value.strip(), _INVALID_INPUT[kind])
-
+        file_path = target.value if kind is ScanTargetKind.FILE else None
         result = await self._lookup_once(kind, value, file_path, in_flight, cancel_event)
-        # A shared lookup may have been started by a different file with the same contents.
-        item = file_path if file_path is not None else value
+        # The lookup may be another file's.
         file_hash = value if kind in (ScanTargetKind.FILE, ScanTargetKind.HASH) else ""
-        return replace(result, item=item, kind=kind, file_hash=file_hash)
+        return replace(result, item=file_path or value, kind=kind, file_hash=file_hash)
 
     async def _lookup_once(
         self,
@@ -259,7 +253,7 @@ class ScannerService:
             shared = (upload_key,)
             key = upload_key
         else:
-            shared = (upload_key, key)  # an upload's result answers this item too
+            shared = (upload_key, key)  # an upload answers this too
         for candidate in shared:
             if (pending := in_flight.get(candidate)) is not None:
                 return await pending
@@ -271,7 +265,7 @@ class ScannerService:
             raise
         except BaseException as exc:
             future.set_exception(exc)
-            future.exception()  # mark retrieved: nobody may be waiting on it
+            future.exception()  # avoid a never-retrieved warning
             raise
         future.set_result(result)
         return result
@@ -287,7 +281,6 @@ class ScannerService:
         if cached := await self._cache_get(key):
             if cached.stats is not None:
                 return found_result(kind, value, cached.stats, details=cached.details, cached=True)
-            # A saved "not found" mustn't stop an upload.
             if self._should_submit(kind, file_path):
                 return await self._submit_and_wait(kind, value, file_path, cancel_event)
             return not_found_result(kind, value, cached=True)
@@ -335,7 +328,7 @@ class ScannerService:
         try:
             if file_path is not None:
                 analysis_id = await upload_file_async(client, self._limiter, file_path, cancel_event)
-                # The verdict is saved under the pre-upload hash, so the file mustn't have changed.
+                # Saved under the pre-upload hash.
                 if await asyncio.to_thread(_sha256_file, file_path, cancel_event) != value:
                     return error_result(kind, value, "The file changed while it was being uploaded; scan it again")
             else:
@@ -355,13 +348,13 @@ class ScannerService:
             )
         except ScanCancelledError:
             return cancelled_result(kind, value)
-        except AnalysisTimeoutError:  # not a network timeout, which aiohttp also raises as TimeoutError
+        except AnalysisTimeoutError:  # ours, not aiohttp's TimeoutError
             minutes = self.config.upload_timeout_minutes
             message = f"{submitted}, but VirusTotal had no verdict after {minutes} minute(s): scan it again later"
             return error_result(kind, value, message)
         except Exception as exc:  # noqa: BLE001  # reported on this item
             return self._failed(kind, value, f"{submitted}, but getting the verdict failed", exc)
-        # An analysis has no details: drop the saved "not found" so the next scan looks it up.
+        # So the next scan gets details.
         await self._cache_delete(_cache_key(kind, value))
         return found_result(kind, value, stats, uploaded=True)
 
@@ -385,18 +378,11 @@ class ScannerService:
 
     async def _submit_one(self, target: ScanTarget, cancel_event: threading.Event | None) -> ScanResult:
         kind = target.kind
-        if is_cancelled(cancel_event):
-            return cancelled_result(kind, target.value)
-        if kind is ScanTargetKind.URL:
-            url = normalize(kind, target.value)
-            if url is None:
-                return error_result(kind, target.value.strip(), _INVALID_INPUT[kind])
-            return await self._submit_and_wait(kind, url, None, cancel_event)
-        if kind is not ScanTargetKind.FILE:
+        if kind not in (ScanTargetKind.FILE, ScanTargetKind.URL):
             return error_result(kind, target.value, "Only files and URLs can be submitted for analysis")
-        path = target.value
-        sha256 = await self._hash_file(path, cancel_event)
-        if isinstance(sha256, ScanResult):
-            return sha256
-        result = await self._submit_and_wait(kind, sha256, path, cancel_event)
-        return replace(result, item=path, file_hash=sha256)
+        value = await self._resolve(target, cancel_event)
+        if isinstance(value, ScanResult):
+            return value
+        file_path = target.value if kind is ScanTargetKind.FILE else None
+        result = await self._submit_and_wait(kind, value, file_path, cancel_event)
+        return replace(result, item=file_path, file_hash=value) if file_path else result

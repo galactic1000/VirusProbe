@@ -153,7 +153,7 @@ class ItemList:
     def apply(self, iid: str, result: ScanResult) -> Row | None:
         """A cancelled item goes back to how it was before the run."""
         row = self._rows.get(iid)
-        if row is None:  # removed while it was being scanned
+        if row is None:  # removed while being scanned
             return None
         if result.status is not ResultStatus.CANCELLED:
             row.result = result
@@ -174,10 +174,7 @@ class ItemList:
         return Counter(row.result.threat_level for row in self._rows.values() if row.result is not None)
 
     def submittable(self, iids: Iterable[str] | None = None) -> list[Row]:
-        if iids is None:
-            rows = list(self._rows.values())
-        else:
-            rows = [self._rows[iid] for iid in iids if iid in self._rows]
+        rows = self._rows.values() if iids is None else [self._rows[iid] for iid in iids if iid in self._rows]
         return [row for row in rows if row.can_submit]
 
 
@@ -212,7 +209,7 @@ def search_text(row: Row) -> str:
 
 def _natural(text: str) -> tuple:
     """Case-insensitive, with numbers inside compared as numbers: report2 before report10."""
-    parts = re.split(r"(\d+)", text.casefold())  # text and numbers take turns, so the types line up
+    parts = re.split(r"(\d+)", text.casefold())  # text and numbers alternate
     return tuple(int(part) if i % 2 else part for i, part in enumerate(parts))
 
 
@@ -231,8 +228,8 @@ class TableRows:
     def __init__(self) -> None:
         self.level: ThreatLevel | None = None  # None shows everything
         self.query = ""  # casefolded; empty matches everything
-        self.sort: tuple[str, bool] | None = None  # (column, reversed); None: the order added
-        self._levels: dict[str, ThreatLevel | None] = {}  # in the order rows were added
+        self.sort: tuple[str, bool] | None = None  # (column, reversed); None: as added
+        self._levels: dict[str, ThreatLevel | None] = {}  # in the order added
         self._keys: dict[str, SortKeys] = {}
         self._texts: dict[str, str] = {}  # what search looks in
         self._positions: dict[str, int] = {}

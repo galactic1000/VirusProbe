@@ -48,7 +48,7 @@ def upload_timeout(file_size: int) -> aiohttp.ClientTimeout:
 async def _post_file(client: Any, url: str, form: aiohttp.MultipartWriter, timeout: aiohttp.ClientTimeout) -> Any:
     if not isinstance(client, VTClient):  # test doubles
         return await client.post_async(url, data=form)
-    # vt-py's post_async has no per-request timeout, so post on its session directly.
+    # post_async has no per-request timeout.
     session = client._get_session()
     return ClientResponse(
         await session.post(client._full_url(url), data=form, proxy=client._proxy, timeout=timeout)
@@ -67,10 +67,10 @@ async def _until_cancelled[T](awaitable: Awaitable[T], cancel_event: threading.E
                 raise ScanCancelledError
         return task.result()
     finally:
-        # Even if this task is cancelled: the upload mustn't outlive its file and connection.
+        # Even if cancelled: file in use.
         if not task.done():
             task.cancel()
-            await asyncio.wait({task})  # returns once it has stopped; its CancelledError stays in it
+            await asyncio.wait({task})  # doesn't re-raise its CancelledError
 
 
 async def upload_file_async(
@@ -87,10 +87,10 @@ async def upload_file_async(
     upload_url = "/files"
     if file_size >= _DIRECT_UPLOAD_LIMIT:
         upload_url = await rate_limiter.request(lambda: client.get_data_async("/files/upload_url"), cancel_event)
-    file = await asyncio.to_thread(path.open, "rb")  # in a thread: opening can block
+    file = await asyncio.to_thread(path.open, "rb")  # opening can block
     with file:
         async def post() -> Any:
-            file.seek(0)  # from the start again if the quota retry repeats it
+            file.seek(0)  # for a quota retry
             response = await _post_file(client, upload_url, _file_form(file, path.name), upload_timeout(file_size))
             if error := await client.get_error_async(response):
                 raise error

@@ -96,7 +96,7 @@ def test_row_cap_keeps_newest(make_cache, clock, tmp_path) -> None:
     for i in range(5):
         clock[0] += 1
         cache.put(f"file:{i}", STATS)
-    make_cache(max_rows=3)  # pruning happens on open and every 50 writes
+    make_cache(max_rows=3)  # prunes on open
     assert [cache.get(f"file:{i}") is not None for i in range(5)] == [False, False, True, True, True]
 
 
@@ -158,17 +158,17 @@ def test_a_read_does_not_wait_for_a_write_in_progress(make_cache, tmp_path) -> N
     cache = make_cache()
     cache.put("file:abc", STATS)
     with closing(sqlite3.connect(tmp_path / "vt_cache.db")) as other:
-        other.execute("BEGIN IMMEDIATE")  # another connection is part-way through a write
+        other.execute("BEGIN IMMEDIATE")  # another connection mid-write
         other.execute("DELETE FROM lookups")
         started = time.monotonic()
         assert cache.get("file:abc").stats == STATS  # the last committed state
-        assert time.monotonic() - started < 1  # at once, not after the busy timeout
+        assert time.monotonic() - started < 1  # not after the busy timeout
         other.rollback()
 
 
 def test_close_reaches_every_threads_connection(make_cache) -> None:
     cache = make_cache()
-    with ThreadPoolExecutor(1) as worker:  # one thread, reused, like the scanner's helper threads
+    with ThreadPoolExecutor(1) as worker:  # one reused thread, like the scanner's
         worker.submit(cache.put, "file:abc", STATS).result()
         connections = list(cache._connections)
         assert len(connections) == 2  # open()'s and the worker's
@@ -178,5 +178,5 @@ def test_close_reaches_every_threads_connection(make_cache) -> None:
                 conn.execute("SELECT 1")
         with pytest.raises(RuntimeError, match="open"):
             worker.submit(cache.get, "file:abc").result()
-        cache.open()  # the worker gets a new connection, not its closed one
+        cache.open()  # a new connection
         assert worker.submit(cache.get, "file:abc").result().stats == STATS

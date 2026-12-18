@@ -26,7 +26,7 @@ def check_cancel(cancel_event: threading.Event | None) -> None:
 
 
 async def sleep_with_cancel_async(seconds: float, cancel_event: threading.Event | None = None) -> None:
-    end = time.monotonic() + max(0.0, seconds)
+    end = time.monotonic() + seconds
     while (remaining := end - time.monotonic()) > 0:
         check_cancel(cancel_event)
         await asyncio.sleep(min(CANCEL_CHECK_INTERVAL, remaining))
@@ -34,28 +34,24 @@ async def sleep_with_cancel_async(seconds: float, cancel_event: threading.Event 
 
 
 class AsyncRateLimiter:
-
     def __init__(self, max_calls: int, period: float = 60.0) -> None:
         self._max_calls = max_calls
         self._period = period
         self._timestamps: deque[float] = deque()
-        self._lock = asyncio.Lock()
 
     async def acquire(self, cancel_event: threading.Event | None = None) -> None:
         """Raises ScanCancelledError if the user cancels while waiting."""
         check_cancel(cancel_event)
         if self._max_calls <= 0:
             return
-        while True:
-            async with self._lock:
-                now = time.monotonic()
-                while self._timestamps and now - self._timestamps[0] >= self._period:
-                    self._timestamps.popleft()
-                if len(self._timestamps) < self._max_calls:
-                    self._timestamps.append(now)
-                    return
-                wait = self._timestamps[0] + self._period - now
-            await sleep_with_cancel_async(wait, cancel_event)
+        while True:  # no lock: no await in between
+            now = time.monotonic()
+            while self._timestamps and now - self._timestamps[0] >= self._period:
+                self._timestamps.popleft()
+            if len(self._timestamps) < self._max_calls:
+                self._timestamps.append(now)
+                return
+            await sleep_with_cancel_async(self._timestamps[0] + self._period - now, cancel_event)
 
     async def request[T](self, call: Callable[[], Awaitable[T]], cancel_event: threading.Event | None = None) -> T:
         """On QuotaExceededError, waits a minute and retries once."""

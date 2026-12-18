@@ -54,10 +54,15 @@ def test_add_paths_expands_folders(app_stub, file_factory, tmp_path) -> None:
     assert all(row.kind is K.FILE for row in app_stub.items)
 
 
-def test_dropped_paths_with_spaces_are_added(app_stub, tk_root, file_factory) -> None:
-    app_stub.tk = tk_root.tk  # to split Tk's list, where a path with spaces comes in braces
+def test_dropped_paths_with_spaces_are_added_unless_a_dialog_is_open(app_stub, tk_root, file_factory, mocker) -> None:
+    app_stub.tk = tk_root.tk  # splits Tk's braced paths
+    grab = mocker.patch.object(app_stub, "grab_current", return_value="dialog", create=True)
     spaced, plain = file_factory("My Files/a.exe"), file_factory("b.exe")
-    app_stub.on_drop(SimpleNamespace(data=f"{{{spaced.as_posix()}}} {plain.as_posix()}"))
+    drop = SimpleNamespace(data=f"{{{spaced.as_posix()}}} {plain.as_posix()}")
+    app_stub.on_drop(drop)
+    assert not list(app_stub.items)
+    grab.return_value = None
+    app_stub.on_drop(drop)
     assert sorted(row.name for row in app_stub.items) == ["a.exe", "b.exe"]
 
 
@@ -93,7 +98,7 @@ def test_scan_without_key_opens_setup(app_stub, mocker) -> None:
     setup.return_value.skipped = False
     _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_scan()
-    assert setup.call_args.kwargs["key_page"] is True  # the welcome page was seen at startup
+    assert setup.call_args.kwargs["key_page"] is True  # welcome page seen at startup
     setup.return_value.show.assert_called_once()
     assert app_stub.busy is None
     app_stub.view.status_var.set.assert_called_with("Add an API key to scan")
@@ -143,11 +148,13 @@ def test_a_key_from_setup_keeps_the_other_settings_and_marks_the_setup_done(app_
 
 
 def test_scan_button_cancels_a_running_scan(app_stub, started) -> None:
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
+    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.on_scan()
     app_stub.on_scan()
     assert app_stub.cancel_event.is_set()
     app_stub.view.set_cancelling.assert_called_once()
+    app_stub._apply_result(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 9, 0)))  # sent before Cancel
+    app_stub.view.status_var.set.assert_called_with("Stopping…")
 
 
 def test_results_update_rows_and_progress(app_stub, started) -> None:
@@ -309,7 +316,7 @@ def test_scan_picks_up_leftover_unknown_items_in_auto_mode(app_stub, started, mo
 def test_report_only_mode_never_uploads(app_stub, started) -> None:
     [row] = _not_found_urls(app_stub, "http://a.example.com/")
     app_stub.view.selected_iids.return_value = [row.iid]
-    app_stub.on_upload()  # e.g. a right-click menu opened before Settings changed
+    app_stub.on_upload()  # e.g. a stale menu
     assert row.status == "Not found"
     app_stub.runner.submit.assert_not_called()
 
@@ -323,6 +330,8 @@ def test_remove_selected(app_stub) -> None:
     app_stub.on_remove_selected()
     assert list(app_stub.items) == [rows[1]]
     app_stub.view.delete_rows.assert_called_once_with([rows[0].iid])
+    app_stub.view.status_var.set.assert_called_with("Removed 1 item")
+
 
 
 def _confirm(mocker, answer: str | None, dont_ask: bool = False):
@@ -416,7 +425,7 @@ def test_report_format_follows_extension(app_stub, mocker, tmp_path, chosen, wri
     mocker.patch.object(app_module.Querybox, "get_save_filename", return_value=str(tmp_path / chosen))
     _confirm(mocker, "Not now")
     app_stub.on_report()
-    text = (tmp_path / written).read_text(encoding="utf-8-sig")  # the CSV starts with a byte-order mark for Excel
+    text = (tmp_path / written).read_text(encoding="utf-8-sig")  # a BOM for Excel
     if written.endswith(".json"):
         assert json.loads(text)["summary"]["clean"] == 1
     else:
@@ -488,9 +497,9 @@ def test_a_system_theme_switch_is_followed_only_on_system(app_stub, mocker, mode
 
 def test_a_theme_switch_restyles_every_shown_window(app_stub, mocker, tk_root) -> None:
     settings = tk.Toplevel(tk_root)
-    message = tk.Toplevel(settings)  # e.g. a message box opened from Settings
+    message = tk.Toplevel(settings)  # e.g. a message box from Settings
     tk_root.update()
-    app_stub.tk, app_stub._w = tk_root.tk, "."  # stands in for the main window, which tests keep hidden
+    app_stub.tk, app_stub._w = tk_root.tk, "."  # the hidden main window
     mocker.patch.object(app_stub, "nametowidget", tk_root.nametowidget)
     apply = mocker.patch.object(app_module, "apply_titlebar_theme")
     try:
@@ -511,7 +520,7 @@ def test_settings_cancelled(app_stub, mocker) -> None:
 def test_settings_do_not_open_mid_scan(app_stub, mocker) -> None:
     dialog = mocker.patch.object(app_module, "SettingsDialog")
     app_stub.busy = SCANNING
-    app_stub.on_settings()  # e.g. from the key/rate line, which stays clickable
+    app_stub.on_settings()  # e.g. from the key/rate line
     dialog.assert_not_called()
 
 

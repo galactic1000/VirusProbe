@@ -1,25 +1,9 @@
-from contextlib import asynccontextmanager
 lazy import asyncio
 lazy import threading
-lazy from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
+lazy from collections.abc import Awaitable, Callable, Iterable
 lazy from pathlib import Path
 
 lazy from .rate_limit import check_cancel
-
-
-def _first_error(group: BaseExceptionGroup) -> BaseException:
-    first = group.exceptions[0]
-    return _first_error(first) if isinstance(first, BaseExceptionGroup) else first
-
-
-@asynccontextmanager
-async def task_group() -> AsyncGenerator[asyncio.TaskGroup]:
-    """A TaskGroup that re-raises the first error, rather than an ExceptionGroup that hides it."""
-    try:
-        async with asyncio.TaskGroup() as tg:
-            yield tg
-    except BaseExceptionGroup as group:
-        raise _first_error(group) from None
 
 
 async def run_bounded[T](items: Iterable[T], worker: Callable[[T], Awaitable[None]], limit: int) -> None:
@@ -30,9 +14,12 @@ async def run_bounded[T](items: Iterable[T], worker: Callable[[T], Awaitable[Non
         for item in iterator:
             await worker(item)
 
-    async with task_group() as tg:
-        for _ in range(limit):
-            tg.create_task(drain())
+    try:
+        async with asyncio.TaskGroup() as tg:
+            for _ in range(limit):
+                tg.create_task(drain())
+    except BaseExceptionGroup as group:
+        raise group.exceptions[0] from None  # the first error, not the group
 
 
 def list_directory(
@@ -53,10 +40,10 @@ def list_directory(
             raise exc
         on_error(exc)
 
-    # Path.walk doesn't follow links, so nothing outside the folder is scanned.
+    # Path.walk doesn't follow links.
     files = []
     for folder, _dirs, names in root.walk(on_error=unreadable):
-        check_cancel(cancel_event)  # a big tree takes a while: don't make Ctrl+C wait for it
+        check_cancel(cancel_event)  # so Ctrl+C needn't wait
         for name in names:
             file = folder / name
             if file.is_file(follow_symlinks=False):

@@ -32,7 +32,7 @@ def main() -> None:
         with urllib.request.urlopen(IANA_URL, timeout=30) as response:
             text = response.read().decode("ascii")
         check(text)
-    except (OSError, ValueError) as exc:  # URLError is an OSError; UnicodeDecodeError a ValueError
+    except (OSError, ValueError) as exc:  # covers URLError, UnicodeDecodeError
         sys.exit(f"Not updating {OUTPUT.name}: {exc}")
     OUTPUT.write_text(text, encoding="ascii", newline="\n")
     print(f"{OUTPUT.relative_to(ROOT)}: {text.splitlines()[0].removeprefix('# ')}")

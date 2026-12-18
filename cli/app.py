@@ -125,7 +125,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--upload-filter",
         nargs="+", action="extend",
         metavar="GLOB",
-        help="Only upload files matching these globs (filename: *.exe; path: */src/*.dll); requires --upload",
+        help="Only upload files matching these globs (file name: *.exe; path: */src/*.dll); requires --upload",
     )
     upload.add_argument(
         "--upload-timeout",
@@ -160,7 +160,7 @@ def _build_parser() -> argparse.ArgumentParser:
     perf.add_argument(
         "-w", "--workers",
         type=int,
-        metavar="WORKERS",
+        metavar="N",
         help=(
             "Lookups at once (default: VT_WORKERS, else one per request a minute, "
             f"or {DEFAULT_SCAN_WORKERS} with no rate limit)"
@@ -209,24 +209,27 @@ def _validate_and_fill_defaults(parser: argparse.ArgumentParser, args: argparse.
         parser.error("--output needs a file name")
     if args.format and not args.output:
         parser.error("--format requires --output")
-
-
-def _handle_admin_actions(
-    parser: argparse.ArgumentParser,
-    args: argparse.Namespace,
-    explicit_api_key: str,
-    service: ScannerService,
-) -> bool:
+    if args.output is _OUTPUT_AUTO:
+        args.format = args.format or "json"
+        args.output = f"scan_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{args.format}"
+    elif args.output and not args.format:
+        args.format = format_for_path(args.output)
+        if args.format is None and Path(args.output).suffix:  # results.html: not a JSON file
+            parser.error(f"Can't tell the report format from {args.output}: use --format")
+        args.format = args.format or "json"
+    args.api_key = (args.api_key or "").strip()
     if args.save_api_key and args.clear_api_key:
         parser.error("Use only one of --save-api-key or --clear-api-key")
-    if args.save_api_key and not explicit_api_key:
+    if args.save_api_key and not args.api_key:
         parser.error("--save-api-key requires --api-key")
-    if args.save_api_key and not is_valid_api_key(explicit_api_key):
+    if args.save_api_key and not is_valid_api_key(args.api_key):
         parser.error(f"VirusTotal API key must be {API_KEY_RULE}")
 
+
+def _handle_admin_actions(args: argparse.Namespace, service: ScannerService) -> bool:
     try:
         if args.save_api_key:
-            save_api_key_to_env(explicit_api_key)
+            save_api_key_to_env(args.api_key)
             print("Saved API key to .env")
         if args.clear_api_key:
             removed = remove_api_key_from_env()
@@ -238,7 +241,7 @@ def _handle_admin_actions(
     if args.clear_cache:
         try:
             deleted = service.clear_cache()
-        except (sqlite3.Error, OSError) as exc:  # e.g. the desktop app has it open
+        except (sqlite3.Error, OSError) as exc:  # e.g. the app has it open
             print(format_colored(f"Couldn't clear the cache: {exc}", Fore.RED), file=sys.stderr)
             sys.exit(_EXIT_ERROR)
         print(f"Cleared SQLite cache ({deleted} entr{'y' if deleted == 1 else 'ies'})")
@@ -308,7 +311,7 @@ def _collect_targets(args: argparse.Namespace) -> tuple[list[ScanTarget], list[s
     if args.directory:
         if Path(args.directory).is_dir():
             targets.append(ScanTarget.from_directory(args.directory, recursive=args.recursive))
-        else:  # skipped like a missing --file, so nothing left means exit code 2
+        else:  # like a missing --file
             warnings.append(f"Skipping missing folder: {args.directory}")
     return unique(targets), warnings
 
@@ -323,7 +326,7 @@ def _run_scan(
     original_sigint = signal.getsignal(signal.SIGINT)
 
     def _on_sigint(*_: object) -> None:
-        if cancel_event.is_set():  # second Ctrl+C: stop immediately
+        if cancel_event.is_set():  # second Ctrl+C
             signal.signal(signal.SIGINT, original_sigint)
             raise KeyboardInterrupt
         cancel_event.set()
@@ -360,10 +363,9 @@ def _check_output_path(parser: argparse.ArgumentParser, output: str) -> None:
     try:
         path = check_report_path(output)
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, probe = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-        os.close(fd)
-        Path(probe).unlink()
-        if path.exists():  # an earlier report may be read-only or open in Excel
+        with tempfile.TemporaryFile(dir=path.parent):
+            pass
+        if path.exists():  # read-only, or open in Excel
             with path.open("ab"):  # changes nothing
                 pass
     except OSError as exc:
@@ -382,13 +384,23 @@ def _save_report(results: list[ScanResult], output: str, report_format: str) -> 
 def main() -> None:
     try:
         _main()
-    except KeyboardInterrupt:  # Ctrl+C outside the scan itself
+    except KeyboardInterrupt:  # Ctrl+C outside the scan
         print(format_colored("\nCancelled", Fore.YELLOW), file=sys.stderr)
         sys.exit(_EXIT_CANCELLED)
-    except BrokenPipeError:
-        # The reader quit early (e.g. `| head`): exit quietly.
+    except OSError:
+        if not _stdout_closed():
+            raise
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.__stdout__.fileno())
         sys.exit(_EXIT_ERROR)
+
+
+def _stdout_closed() -> bool:
+    """The reader quit early, e.g. `| head`. Windows raises EINVAL, not BrokenPipeError."""
+    try:
+        sys.stdout.flush()
+    except OSError:
+        return True
+    return False
 
 
 def _main() -> None:
@@ -396,21 +408,11 @@ def _main() -> None:
     parser = _build_parser()
     args = parser.parse_args()
     _validate_and_fill_defaults(parser, args)
-    if args.output is _OUTPUT_AUTO:
-        report_format = args.format or "json"
-        args.output = f"scan_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{report_format}"
-    else:
-        report_format = args.format or format_for_path(args.output or "")
-        if report_format is None and Path(args.output or "").suffix:  # results.html: not a JSON file
-            parser.error(f"Can't tell the report format from {args.output}: use --format")
-        report_format = report_format or "json"
-
-    explicit_api_key = (args.api_key or "").strip()
-    api_key = explicit_api_key or get_api_key() or ""
+    api_key = args.api_key or get_api_key() or ""
     has_scan_input = any(
         (args.files, args.directory, args.hashes, args.urls, args.domains, args.ips, args.targets, args.input)
     )
-    if args.clear_api_key and has_scan_input and not explicit_api_key:  # the scan would use the key being removed
+    if args.clear_api_key and has_scan_input and not args.api_key:
         parser.error("--clear-api-key can't be combined with a scan (use --api-key to scan with another key)")
     service = ScannerService(
         api_key=api_key,
@@ -424,7 +426,7 @@ def _main() -> None:
         ),
     )
     try:
-        if _handle_admin_actions(parser, args, explicit_api_key, service) and not has_scan_input:
+        if _handle_admin_actions(args, service) and not has_scan_input:
             return
         if not has_scan_input:
             parser.error(
@@ -436,22 +438,22 @@ def _main() -> None:
             parser.error(f"VirusTotal API key must be {API_KEY_RULE}")
         if args.output:
             _check_output_path(parser, args.output)
-        _scan_and_report(args, service, report_format)
+        _scan_and_report(args, service)
     finally:
         service.close()
 
 
-def _scan_and_report(args: argparse.Namespace, service: ScannerService, report_format: str) -> None:
+def _scan_and_report(args: argparse.Namespace, service: ScannerService) -> None:
     print_banner()
     idle_workers = args.workers > args.requests_per_minute > 0
     if idle_workers:
         print(format_colored(
-            f"Note: {args.workers} workers but only {args.requests_per_minute} requests/min -- "
-            f"extra workers will idle waiting for API slots. Consider --workers {args.requests_per_minute}.",
+            f"Note: {args.workers} workers but only {args.requests_per_minute} requests/min: the extra ones "
+            f"will wait for a slot. Consider --workers {args.requests_per_minute}.",
             Fore.YELLOW,
         ))
     if args.output:
-        print(format_colored(f"Report: {args.output} ({report_format})", Fore.CYAN))
+        print(format_colored(f"Report: {args.output} ({args.format})", Fore.CYAN))
     if args.upload:
         patterns = ", ".join(args.upload_filter or [])
         what = f"unknown files matching {patterns}" if patterns else "unknown files"
@@ -464,8 +466,7 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService, report_f
     if not targets:
         print(format_colored("Nothing to scan: every item was skipped", Fore.RED), file=sys.stderr)
         sys.exit(_EXIT_NOTHING_TO_SCAN)
-    # A folder's file count isn't known up front, so show "n of total" only when there's no folder.
-    total = None if args.directory else len(targets)
+    total = None if any(t.kind is ScanTargetKind.DIRECTORY for t in targets) else len(targets)
     results: list[ScanResult] = []
     shown = 0
 
@@ -473,29 +474,29 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService, report_f
         nonlocal shown
         results.append(result)
         if result.status is ResultStatus.CANCELLED:
-            return  # after Ctrl+C the unscanned items report in; the summary counts them
+            return  # counted in the summary
         shown += 1
         print_result(result, index=shown, total=total)
 
     ordered, cancelled, run_error = _run_scan(service, targets, on_result)
     if ordered is not None:
-        results = ordered  # on_result got them as they finished: report them in the order given
+        results = ordered  # in the order given
 
     if run_error is not None and not results and not isinstance(run_error, vt.APIError):
-        raise run_error  # unexpected failure with nothing to show: keep the traceback
-    if run_error is not None:
+        raise run_error  # keep the traceback
+    if run_error is not None and not (isinstance(run_error, OSError) and _stdout_closed()):
         print(format_colored(f"Scan aborted: {describe_error(run_error)}", Fore.RED), file=sys.stderr)
-    # Save first, so a Ctrl+C during the summary can't lose the report.
-    report_saved = _save_report(results, args.output, report_format) if args.output and results else None
+    # Before the summary, for Ctrl+C.
+    report_saved = _save_report(results, args.output, args.format) if args.output and results else None
     print_scan_summary(results)
     if report_saved:
         print(format_colored(f"Report saved to {args.output}", Fore.CYAN))
 
     if cancelled:
         sys.exit(_EXIT_CANCELLED)
-    if run_error is not None:
+    if run_error is not None or report_saved is False:
         sys.exit(_EXIT_ERROR)
     if args.fail_on and any(r.threat_level in _FAIL_ON_LEVELS[args.fail_on] for r in results):
-        sys.exit(_EXIT_THREAT_FOUND)
-    if report_saved is False or any(r.status is ResultStatus.ERROR for r in results):
+        sys.exit(_EXIT_THREAT_FOUND)  # even if some items failed
+    if any(r.status is ResultStatus.ERROR for r in results):
         sys.exit(_EXIT_ERROR)

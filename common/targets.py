@@ -58,7 +58,7 @@ def normalize_ip(text: str) -> str | None:
     except ValueError:
         return None
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        return str(ip.ipv4_mapped)  # ::ffff:1.2.3.4 (as dual-stack logs write it) is 1.2.3.4 to VirusTotal
+        return str(ip.ipv4_mapped)  # ::ffff:1.2.3.4 is 1.2.3.4
     return str(ip)
 
 
@@ -67,7 +67,7 @@ def normalize_domain(text: str) -> str | None:
     if value.isascii():
         value = value.lower()
     else:
-        # IDNA 2008, as browsers use; Python's "idna" codec (2003) turns faß.de into fass.de.
+        # IDNA 2008, like browsers.
         try:
             value = idna.encode(value, uts46=True, transitional=False).decode("ascii")
         except UnicodeError:  # idna.IDNAError included
@@ -88,16 +88,11 @@ def email_domain(text: str) -> str | None:
     return normalize_domain(domain) if _EMAIL_LOCAL_RE.prefixmatch(local) else None
 
 
-def looks_like_file_name(text: str) -> bool:
-    """For a hint when an entry isn't recognised: "invoice.pdf" was probably meant as a file."""
-    return bool(_FILE_NAME_RE.prefixmatch(text.strip()))
-
-
 def unrecognised_hint(text: str, file_advice: str) -> str:
     """What an unrecognised entry was probably meant as, or "". `file_advice` is for ones like invoice.pdf."""
     if domain := email_domain(text):
         return f"VirusTotal can't check email addresses; to check the domain, use {domain}"
-    return file_advice if looks_like_file_name(text) else ""
+    return file_advice if _FILE_NAME_RE.prefixmatch(text.strip()) else ""
 
 
 def _is_email_address(value: str) -> bool:
@@ -121,7 +116,7 @@ def normalize_url(text: str) -> str | None:
     if "://" not in value:
         if _is_email_address(value):
             return None
-        value = "http://" + value  # what VirusTotal itself assumes for a URL without a scheme
+        value = "http://" + value  # as VirusTotal assumes
     try:
         parts = urlsplit(value)
         port = parts.port
@@ -161,7 +156,7 @@ def unique(targets: Iterable[ScanTarget]) -> list[ScanTarget]:
     for target in targets:
         if target.kind in _NORMALIZERS:
             key = normalize(target.kind, target.value) or target.value.strip()
-        else:  # files and folders: one entry however the path is spelled (a.bin, .\A.BIN)
+        else:  # files: one entry per real path
             key = os.path.normcase(os.path.abspath(target.value))
         if (target.kind, key) not in seen:
             seen.add((target.kind, key))

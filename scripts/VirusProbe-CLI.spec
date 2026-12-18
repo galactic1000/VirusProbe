@@ -6,10 +6,7 @@ import sys
 sys.path.insert(0, SPECPATH)
 from shared import DOMAINS, ROOT, WINDOWS, windows_details
 
-if WINDOWS:
-    icon = str(ROOT / "gui" / "assets" / "icon.ico")
-else:
-    icon = None
+icon = str(ROOT / "gui" / "assets" / "icon.ico") if WINDOWS else None
 
 analysis = Analysis(
     [str(ROOT / "cli.py")],

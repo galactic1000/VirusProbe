@@ -82,7 +82,7 @@ def test_read_settings() -> None:
     settings = _read(api_key=f" {'A' * 64} ", requests_per_minute="0", upload_mode="auto", theme_label="Dark")
     assert settings == Settings(api_key="A" * 64, requests_per_minute=0, upload_mode="auto", theme_mode="dark")
     assert _read().api_key is None
-    # Settings doesn't show the remembered answers, so saving it keeps them.
+    # Saving keeps the answers Settings doesn't show.
     kept = _read(Settings(confirm_clear=False, open_report=True))
     assert kept.confirm_clear is False and kept.open_report is True
 
@@ -124,7 +124,7 @@ def test_setup_from_scan_starts_on_the_key(tk_root) -> None:
     box.build()
     try:
         assert box._page == "key"
-        box._on_back()  # the sign-up links are one click away
+        box._on_back()  # sign-up links one click away
         assert box._page == "guide"
     finally:
         box._toplevel.destroy()
@@ -273,7 +273,7 @@ def test_add_items_needs_something_to_add(add_items) -> None:
 
 def test_a_list_file_is_added_after_what_was_typed(add_items, mocker, tmp_path) -> None:
     iocs = tmp_path / "iocs.txt"
-    iocs.write_text("1.1.1.1\nexample.com\n", encoding="utf-8-sig")  # with a byte order mark
+    iocs.write_text("1.1.1.1\nexample.com\n", encoding="utf-8-sig")  # with a BOM
     mocker.patch.object(dialogs.Querybox, "get_open_filename", return_value=str(iocs))
     add_items._box.insert("end", "8.8.8.8")
     add_items._on_load_file()

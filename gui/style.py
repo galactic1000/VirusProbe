@@ -93,27 +93,28 @@ def flat_colours(style: Style) -> list[tuple[str, ...]]:
 
 
 @cache
-def _underline_font() -> tkfont.Font:
+def default_font(**options: object) -> tkfont.Font:
+    """Cached: Tk deletes a font once Python drops it."""
     font = tkfont.nametofont("TkDefaultFont").copy()
-    font.configure(underline=True)
+    font.configure(**options)
     return font
 
 
 def app_styles(style: Style) -> None:
     """Styles the main window, dialogs, and menu share. Pass it to on_theme_change."""
-    colors = style.colors
-    style.configure("Muted.TLabel", foreground=muted(colors))
+    colors, grey = style.colors, muted(style.colors)
+    style.configure("Muted.TLabel", foreground=grey)
     style.configure("Error.TLabel", foreground=readable(colors.danger, colors.bg, colors.fg))  # dim on dark
-    # Our own flat buttons: ttkbootstrap's links turn pale cyan on hover.
+    # ttkbootstrap's links turn cyan on hover.
     style.configure("Flat.TButton", foreground=colors.fg, background=colors.bg, relief=tk.FLAT, focuscolor=colors.fg)
     style.map("Flat.TButton", foreground=flat_colours(style), background=[])
-    # Links underline on hover: blue ones stay blue, muted ones go full-strength.
-    hover = [("hover", "!disabled", _underline_font())]
+    # Links underline on hover.
+    hover = [("hover", "!disabled", default_font(underline=True))]
     style.configure("Hyperlink.Flat.TButton", foreground=colors.primary, focuscolor=colors.primary, padding=0)
     style.map("Hyperlink.Flat.TButton", font=hover)
-    style.configure("Quiet.Flat.TButton", foreground=muted(colors), focuscolor=muted(colors), padding=0)
+    style.configure("Quiet.Flat.TButton", foreground=grey, focuscolor=grey, padding=0)
     style.map("Quiet.Flat.TButton", font=hover, foreground=[("hover", "!disabled", colors.fg)])
-    # The hovered item in the right-click menu looks like a selected table row.
+    # Like a selected table row.
     style.configure("PopupActive.TLabel", background=selection_colour(style), foreground=colors.fg)
 
 
@@ -127,18 +128,18 @@ def quiet_link(parent: tk.Misc, command: Callable[[], object], **options: object
 
 def apply_titlebar_theme(window: tk.Wm, theme_mode: str) -> None:
     """Windows and macOS draw title bars themselves; tell them to match the app's theme."""
-    if sys.platform not in ("win32", "darwin") or window.wm_overrideredirect():  # the menu and notice have none
+    if sys.platform not in ("win32", "darwin") or window.wm_overrideredirect():  # untitled: menu and notice
         return
-    if sys.platform == "darwin":  # left alone, macOS follows the system's setting, not the app's
+    if sys.platform == "darwin":  # else macOS follows the system
         try:
-            window.wm_attributes("-appearance", theme_mode)  # Tk 9.1 takes auto, light, and dark as they are
-        except tk.TclError:  # Tk 9.0 calls them aqua and darkaqua
+            window.wm_attributes("-appearance", theme_mode)  # Tk 9.1 takes auto, light, dark
+        except tk.TclError:  # Tk 9.0: aqua and darkaqua
             window.wm_attributes("-appearance", {"light": "aqua", "dark": "darkaqua"}.get(theme_mode, theme_mode))
         return
     style = Style.get_instance()
     dark = style is not None and style.theme.mode == "dark"
     _set_window_attribute(window, _DWMWA_USE_IMMERSIVE_DARK_MODE, int(dark))
-    # Windows 10 only redraws it on a focus change, so fake one, as Tk 9.1 does.
+    # Windows 10 redraws on focus: fake one.
     frame = _frame(window)
     focused = ctypes.windll.user32.GetForegroundWindow() == frame
     for active in (not focused, focused):
@@ -173,7 +174,7 @@ def watch_system_theme(on_change: Callable[[], object]) -> None:
         answers = follow()
         dark = next(answers, None)
         for now in answers:
-            if now is not None and now != dark:  # a failed read is no reason to switch
+            if now != dark:
                 dark = now
                 on_change()
 
@@ -195,7 +196,7 @@ def _windows_theme() -> Iterator[bool]:
     """Whether Windows is dark now, then again after each change to its theme settings."""
     try:
         key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, _PERSONALIZE)
-    except OSError:  # Windows from before dark mode (2018) has no such setting: it's light
+    except OSError:  # pre-2018 Windows: no dark mode
         yield False
         return
     with key:
@@ -226,21 +227,21 @@ def _mac_prefers_dark() -> bool | None:
 def _linux_theme() -> Iterator[bool]:
     """Whether the desktop is dark now, then again each time its portal announces a new colour scheme."""
     rule = MatchRule(type="signal", interface=_PORTAL_SETTINGS, member="SettingChanged", path=_PORTAL_PATH)
-    rule.add_arg_condition(0, _COLOR_SCHEME[0])  # only appearance settings wake the thread
+    rule.add_arg_condition(0, _COLOR_SCHEME[0])  # only appearance settings
     read = new_method_call(DBusAddress(_PORTAL_PATH, _PORTAL, _PORTAL_SETTINGS), "Read", "ss", _COLOR_SCHEME)
     try:
         with open_dbus_connection(bus="SESSION") as bus, bus.filter(rule) as signals:
-            Proxy(message_bus, bus).AddMatch(rule)  # before reading, so no switch is missed in between
+            Proxy(message_bus, bus).AddMatch(rule)  # before reading: no missed switch
             yield _is_dark(unwrap_msg(bus.send_and_get_reply(read, timeout=2.5))[0])
             while True:
                 _namespace, name, value = bus.recv_until_filtered(signals).body
                 if name == _COLOR_SCHEME[1]:
                     yield _is_dark(value)
-    except (OSError, KeyError, DBusErrorResponse):  # no session bus, no portal, or no answer in time
+    except (OSError, KeyError, DBusErrorResponse):  # no bus, portal, or answer
         return
 
 
 def _is_dark(color_scheme: tuple) -> bool:
-    while isinstance(color_scheme, tuple):  # wrapped in variants: ("v", ("u", 1))
+    while isinstance(color_scheme, tuple):  # variants: ("v", ("u", 1))
         color_scheme = color_scheme[1]
-    return color_scheme == 1  # 0 is no preference, which GNOME's Light mode gives
+    return color_scheme == 1  # 0: no preference (GNOME Light)

@@ -20,7 +20,8 @@ lazy from .app import VirusProbeGUI
 lazy from .popup import MenuItem, PopupMenu
 lazy from .state import Row, TableRows, search_text, sort_keys
 lazy from .style import (
-    READABLE, app_styles, contrast, flat_colours, link_button, mix, muted, quiet_link, readable, selection_colour
+    READABLE, app_styles, contrast, default_font, flat_colours, link_button, mix, muted, quiet_link, readable,
+    selection_colour,
 )
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -72,11 +73,9 @@ def _replace_states(style: ttk.Style, name: str, option: str, dropping: str, *ad
 class MainWindow:
     def __init__(self, root: VirusProbeGUI) -> None:
         self.root = root
-        base = tkfont.nametofont("TkDefaultFont")
-        self.bold_font = base.copy()
-        self.bold_font.configure(weight="bold")
-        self.title_font = self.bold_font.copy()  # the details' title, above their bold field labels
-        self.title_font.configure(size=base.actual("size") + 2)
+        self.bold_font = default_font(weight="bold")
+        self.title_font = self.bold_font.copy()  # the details' title
+        self.title_font.configure(size=self.bold_font.actual("size") + 2)
         self.mono_font = tkfont.nametofont("TkFixedFont")
 
         self.search_var = tk.StringVar()
@@ -84,22 +83,22 @@ class MainWindow:
         self.header_var = tk.StringVar()
         self.filter_var = tk.StringVar(value=_ALL)
         self._rows = TableRows()
-        self._hidden: set[str] = set()  # rows detached from the table by the filter
-        self._row_tag: dict[str, str] = {}  # each row's colour tag ("" for none)
+        self._hidden: set[str] = set()  # rows the filter detached
+        self._row_tag: dict[str, str] = {}  # each row's colour tag
         self._hover: str | None = None  # the row under the mouse
-        self._selected: set[str] = set()  # drawn with "-selected" tags; see _tags
+        self._selected: set[str] = set()  # drawn with "-selected" tags
         self._chips: dict[str, tuple[ttk.Radiobutton, str]] = {}
         self._shown_details: tuple[Row | None, int] = (None, 0)
-        self._details_content: tuple | None = None  # what the drawer shows, to skip rebuilding the same
+        self._details_content: tuple | None = None  # to skip identical rebuilds
         self._field_columns = 3
         self._identity_width = self._px(_IDENTITY_WIDTH)
         self._field_width = self._px(_FIELD_WIDTH)
         self._field_wrap = self._field_width
         self._value_labels: list[ttk.Label] = []
-        self._empty_message: str | None = None  # what the empty table says; None while it has rows
+        self._empty_message: str | None = None  # None while it has rows
         self._has_key = True
 
-        # Styles first: ttkbootstrap ignores a style name that doesn't exist yet.
+        # Styles first: ttkbootstrap ignores unknown ones.
         self._configure_layout()
         ttk.Style().on_theme_change(app_styles)  # before refresh_theme, registered below
         self._configure_styles()
@@ -107,22 +106,22 @@ class MainWindow:
         outer.pack(fill=tk.BOTH, expand=True)
         self._build_search_bar(outer)
         self._build_filters(outer)
-        # Packed before the table, so they keep their space when the window shrinks.
+        # Before the table, to keep their space.
         self._build_bottom_bar(outer)
         ttk.Separator(outer).pack(side=tk.BOTTOM, fill=tk.X)
-        # The table and the details drawer, split by a draggable bar; the table takes any extra room.
+        # The table takes any extra room.
         self.panes = ttk.Panedwindow(outer, orient=tk.VERTICAL)
         self.panes.pack(fill=tk.BOTH, expand=True)
         self._build_results(self.panes)
         self._build_details(self.panes)
-        for event in ("<B1-Motion>", "<ButtonRelease-1>", "<Configure>"):  # dragged, or the window resized
+        for event in ("<B1-Motion>", "<ButtonRelease-1>", "<Configure>"):  # dragged, or resized
             self.panes.bind(event, lambda _e: self.root.after_idle(self._keep_panes_visible), "+")
-        self.menu = PopupMenu(root)  # drawn in the app's theme; tk.Menu is a native Windows menu
+        self.menu = PopupMenu(root)  # themed; tk.Menu is native on Windows
         self._set_tab_order()
         for widget in (outer, self.tree, self.empty_label):
             widget.drop_target_register(DND_FILES)
             widget.dnd_bind("<<Drop>>", root.on_drop)
-        ttk.Style().on_theme_change(lambda _style: self.refresh_theme())  # now, and after every theme switch
+        ttk.Style().on_theme_change(lambda _style: self.refresh_theme())  # now and after theme switches
         self.search_entry.focus_set()
 
     # -- layout --------------------------------------------------------------
@@ -142,11 +141,10 @@ class MainWindow:
         self.scan_btn.pack(side=tk.RIGHT, padx=self._px((8, 0)), fill=tk.Y)
         self.search_entry = ttk.Entry(bar, textvariable=self.search_var, style="Search.TEntry")
         self.search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=self._px(4))
-        self.search_btn = ttk.Button(
+        ttk.Button(
             self.search_entry, icon="search", command=self.search, style="Field.Flat.TButton", takefocus=False,
             cursor="hand2",
-        )
-        self.search_btn.place(relx=1.0, x=-self._px(2), rely=0.5, anchor=tk.E)
+        ).place(relx=1.0, x=-self._px(2), rely=0.5, anchor=tk.E)
         for key in ("<Return>", "<KP_Enter>"):
             self.search_entry.bind(key, lambda _e: self.search())
         self.search_entry.bind("<Escape>", lambda _e: self.search_var.set(""))
@@ -158,7 +156,7 @@ class MainWindow:
     def _build_filters(self, parent: tk.Misc) -> None:
         row = ttk.Frame(parent, padding=self._px((14, 0, 14, 10)))
         row.pack(fill=tk.X)
-        # Packed first, so a narrow window squeezes the filters, not these.
+        # First, so narrow windows squeeze the filters.
         self.source_buttons = []
         for text, icon, command in (  # packed from the right
             ("Folder", "folder-plus", self.root.on_add_folder),
@@ -179,7 +177,7 @@ class MainWindow:
             )
             chip.pack(side=tk.LEFT, padx=self._px((0, 6)))
             self._chips[value] = (chip, caption)
-            if value == _ALL:  # a line sets All apart from the verdicts
+            if value == _ALL:  # a line after All
                 divider = ttk.Separator(row, orient=tk.VERTICAL)
                 divider.pack(side=tk.LEFT, fill=tk.Y, padx=self._px((4, 10)), pady=self._px(4))
 
@@ -195,7 +193,7 @@ class MainWindow:
         self.tree.bind("<ButtonPress-1>", self._on_tree_press, add=True)
         self.tree.bind("<ButtonRelease-1>", self._on_tree_release, add=True)
         self.tree.bind("<Motion>", lambda e: self._update_hover(e.x, e.y), add=True)
-        for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):  # Tk 8.6 on Linux sends the wheel as buttons 4 and 5
+        for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):  # Linux Tk 8.6: buttons 4 and 5
             self.tree.bind(wheel, lambda _e: self.tree.after_idle(self._hover_at_pointer), add=True)
         self.tree.bind("<Leave>", lambda _e: self._set_hover(None), add=True)
         scrollbar = ttk.Scrollbar(table, orient=tk.VERTICAL, command=self.tree.yview, bootstyle="round")
@@ -206,12 +204,12 @@ class MainWindow:
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.root.on_select(), add=True)
         self.tree.bind("<Delete>", lambda _e: self.root.on_remove_selected())
         self.tree.bind("<Double-1>", self._on_double_click)
-        for key in ("<Menu>", "<Shift-F10>"):  # the Menu key, and the usual shortcut for it
+        for key in ("<Menu>", "<Shift-F10>"):
             self.tree.bind(key, lambda _e: self._popup_menu_from_keyboard())
         self.tree.bind("<<Copy>>", lambda _e: self.root.on_copy())  # Ctrl+C, or Cmd+C on a Mac
         self.tree.bind("<Button-3>", self._popup_menu)
         if windowing_system(self.tree) == "aqua":
-            self.tree.bind("<Button-2>", self._popup_menu)  # right click on some Mac mice; elsewhere the middle button
+            self.tree.bind("<Button-2>", self._popup_menu)  # right click on some Mac mice
             self.tree.bind("<BackSpace>", lambda _e: self.root.on_remove_selected())  # the key labelled delete
 
         self.empty_label = ttk.Label(self.tree, style="Empty.TLabel", justify=tk.CENTER)
@@ -242,9 +240,8 @@ class MainWindow:
     def _build_details(self, parent: tk.Misc) -> None:
         height = round(self.bold_font.metrics("linespace") * 8.5)
         self.details = ScrolledFrame(parent, height=height, padding=self._px((14, 10, 14, 4)))
-        self.panes.add(self.details.container, weight=0)  # the ScrolledFrame sits inside its container
-        self.details.bind("<Configure>", self._on_details_resize)
-        self.details.bind("<Configure>", lambda _e: self._show_details_scrollbar(), "+")
+        self.panes.add(self.details.container, weight=0)  # it sits in its container
+        self.details.bind("<Configure>", self._on_details_resize, "+")  # "+": keep ScrolledFrame's own
         self.details.container.bind("<Configure>", lambda _e: self._show_details_scrollbar(), "+")
         self.details.hide_scrollbars()
         self.show_details(None, 0)
@@ -267,7 +264,7 @@ class MainWindow:
         self.clear_btn.pack(side=tk.RIGHT, padx=self._px((0, 8)))
         header = quiet_link(bar, self.root.on_settings, textvariable=self.header_var)
         header.pack(side=tk.RIGHT, padx=self._px((10, 16)))
-        # Packed last: it takes the space left and wraps there.
+        # Last: it takes the space left.
         self.status_label = ttk.Label(bar, textvariable=self.status_var, style="Muted.TLabel")
         self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.status_label.bind(
@@ -357,7 +354,7 @@ class MainWindow:
         items.append(("Copy", self.root.on_copy))
         if self.root.can_upload_selection():
             items.append(("Upload for analysis", self.root.on_upload))
-        if not self.root.busy:  # rows can't be removed during a scan
+        if not self.root.busy:  # no removing mid-scan
             items += [None, ("Remove", self.root.on_remove_selected)]
         self.menu.show(items, x_root, y_root)
 
@@ -367,8 +364,8 @@ class MainWindow:
         """Sizes and borders: set once, as theme switches keep them."""
         style = ttk.Style()
         style.configure("Treeview", rowheight=_row_height(tkfont.nametofont("TkDefaultFont").metrics("linespace")))
-        style.configure("Treeview.Heading", relief=tk.RAISED, borderwidth=1)  # its edges are coloured below
-        # ttkbootstrap's 2 px sash is too thin to grab.
+        style.configure("Treeview.Heading", relief=tk.RAISED, borderwidth=1)  # edges coloured below
+        # ttkbootstrap's 2 px sash is too thin.
         style.configure("Sash", sashthickness=self._px(6), gripcount=0)
 
     def _configure_styles(self) -> str:
@@ -377,17 +374,17 @@ class MainWindow:
         colors = style.colors
         field = style.lookup("Treeview", "background") or colors.inputbg
         style.configure("Placeholder.TLabel", foreground=muted(colors), background=colors.inputbg)
-        # The magnifier sits inside the search box: keep text clear of it.
+        # Keep text clear of the magnifier.
         style.configure("Search.TEntry", padding=self._px((6, 6, 34, 6)))
         style.configure("Field.Flat.TButton", background=colors.inputbg, padding=self._px((6, 2)))
-        # Icons take these colours too, but only from their own style, so the magnifier repeats them.
+        # Icons read only their own style.
         style.map("Field.Flat.TButton", foreground=flat_colours(style))
         style.configure("Empty.TLabel", background=field, foreground=muted(colors))
-        # A faint line between headings marks the columns; the theme draws none.
+        # The theme draws no column lines.
         heading = style.lookup("Treeview.Heading", "background") or colors.bg
         line = mix(heading, colors.fg, 0.16)
         style.configure("Treeview.Heading", lightcolor=heading, darkcolor=line, bordercolor=heading)
-        # Rows show selection with tags (see _tags), so drop the table's own selection colours.
+        # Selection is drawn with tags (see _tags).
         for option in ("background", "foreground"):
             _replace_states(style, "Treeview", option, "selected")
         return field
@@ -397,18 +394,18 @@ class MainWindow:
         style = ttk.Style()
         colors = style.colors
         dark = style.theme.mode == "dark"
-        # Tints strong enough to keep their hue on white and grey.
+        # Strong enough for white and grey.
         red = _MALICIOUS_RED_DARK if dark else _MALICIOUS_RED_LIGHT
         tints = {
             "malicious": (red, 0.32 if dark else 0.38),
             "suspicious": (_SUSPICIOUS_TINT, 0.34 if dark else 0.32),
         }
         grey = mix(colors.fg, colors.bg, 0.4)
-        # A quiet blue-grey; cyan was the loudest text in the table.
+        # Quiet blue-grey: cyan was too loud.
         not_found = mix(colors.info, grey, _NOT_FOUND_GREY)
         hover = mix(field, colors.fg, 0.06)
         selected = selection_colour(style)
-        # Readable on the hover grey, the darker of the two backgrounds.
+        # Readable on the hover grey.
         texts = {
             "clean": readable(colors.success, hover, colors.fg),
             "not-found": readable(not_found, hover, colors.fg),
@@ -427,7 +424,7 @@ class MainWindow:
             self.tree.tag_configure(f"{tag}-hover", foreground=colour, background=hover)
             on_selected = readable(mix(colour, colors.fg, 0.35), selected, colors.fg)
             self.tree.tag_configure(f"{tag}-selected", foreground=on_selected, background=selected)
-        # The filters in their verdict colours, readable on the window.
+        # Filters in verdict colours.
         filters = {
             ThreatLevel.MALICIOUS: red,
             ThreatLevel.SUSPICIOUS: _SUSPICIOUS_ORANGE,
@@ -438,14 +435,14 @@ class MainWindow:
         outlines = {str(level): readable(colour, colors.bg, colors.fg) for level, colour in filters.items()}
         for value, colour in outlines.items():
             self._chips[value][0].configure(bootstyle=f"{colour}-outline-toolbutton")
-        # All is in the text colour, filled light grey when chosen: Bootstrap's neutral looks disabled.
+        # All: light grey when chosen.
         all_style = self._chips[_ALL][0].cget("style")
         style.configure(all_style, foreground=colors.fg, bordercolor=colors.fg)
         fill = mix(colors.bg, colors.fg, 0.2 if dark else 0.14)
         chosen = {"background": fill, "lightcolor": fill, "darkcolor": fill, "bordercolor": colors.fg}
         for option, colour in chosen.items():
             _replace_states(style, all_style, option, "selected", ("selected", "!disabled", colour))
-        # Hover: a faint wash of the filter's colour, short of All's chosen fill.
+        # Hover: a faint wash.
         washes = {value: (colour, 0.16 if dark else 0.1) for value, colour in outlines.items()}
         washes[_ALL] = (colors.fg, 0.07 if dark else 0.05)
         for value, (colour, strength) in washes.items():
@@ -453,7 +450,7 @@ class MainWindow:
             wash = mix(colors.bg, colour, strength)
             for option in ("background", "lightcolor", "darkcolor"):
                 _replace_states(style, chip_style, option, "hover", ("hover", "!selected", "!disabled", wash))
-        # The sash, a shade off the window so it can be seen.
+        # A shade off, so it's visible.
         style.configure("Vertical.TPanedwindow", background=mix(colors.bg, colors.fg, 0.14))
 
     # -- search --------------------------------------------------------------
@@ -463,7 +460,7 @@ class MainWindow:
             self.placeholder.place_forget()
         else:
             self.placeholder.place(x=self._px(6), rely=0.5, anchor=tk.W)
-            if self._rows.query:  # cleared: show everything again without waiting for Enter
+            if self._rows.query:  # cleared: show all without Enter
                 self.search()
 
     def search(self) -> None:
@@ -502,7 +499,7 @@ class MainWindow:
             if not hidden:
                 self.tree.detach(iid)
                 self._hidden.add(iid)
-        elif hidden or self._rows.sort is not None:  # coming back, or its place in the sort may have changed
+        elif hidden or self._rows.sort is not None:  # back, or may need re-sorting
             if not hidden:
                 self.tree.detach(iid)
             self.tree.move(iid, "", self._rows.index_among(iid, self.tree.get_children()))
@@ -512,7 +509,7 @@ class MainWindow:
     def _on_filter(self) -> None:
         value = self.filter_var.get()
         current = str(self._rows.level) if self._rows.level is not None else _ALL
-        if value == current and value != _ALL:  # the filter on already: a second click turns it off
+        if value == current and value != _ALL:  # a second click turns it off
             value = _ALL
             self.filter_var.set(value)
         self._rows.level = ThreatLevel(value) if value else None
@@ -520,7 +517,7 @@ class MainWindow:
 
     def _refilter(self) -> None:
         self._reorder()
-        # Hidden rows leave selection() but Tk sends no <<TreeviewSelect>>, so update the drawer here.
+        # Tk sends no <<TreeviewSelect>> for hidden rows.
         self.root.on_select()
         if (focus := self.tree.focus()) and focus not in self._hidden:
             self.tree.see(focus)
@@ -530,7 +527,7 @@ class MainWindow:
         for name, heading in self._headings.items():
             arrow = ""
             if self._rows.sort is not None and self._rows.sort[0] == name:
-                # ▼ on the first click (A to Z, most hits, worst verdict first), ▲ reversed.
+                # ▼ first click, ▲ reversed.
                 arrow = "  ▲" if self._rows.sort[1] else "  ▼"
             self.tree.heading(name, text=heading + arrow)
         self._reorder()
@@ -545,7 +542,7 @@ class MainWindow:
         for iid in shown:
             self.tree.move(iid, "", tk.END)
         self._hidden = set(every) - set(shown)
-        self._show_selection()  # a row the filter hid comes back still selected
+        self._show_selection()  # a hidden row comes back selected
         self._update_empty_state()
 
     def delete_rows(self, iids: list[str]) -> None:
@@ -602,16 +599,18 @@ class MainWindow:
 
     def _on_details_resize(self, event: tk.Event) -> None:
         """Fit as many columns of fields as the width allows, and wrap their text to the column."""
-        # The drawer's padding, then the left column and its gap; then each column's gap.
+        # Padding, then column widths and gaps.
         room = event.width - self._px(28) - self._identity_width - self._px(24)
         columns = max(1, min(4, room // self._field_width))
         self._field_wrap = max(self._px(100), room // columns - self._px(20))
         if columns != self._field_columns:
             self._field_columns = columns
-            self.show_details(*self._shown_details, force=True)
+            self._details_content = None  # rebuild
+            self.show_details(*self._shown_details)
         else:
             for label in self._value_labels:
                 label.configure(wraplength=self._field_wrap)
+        self._show_details_scrollbar()
 
     def _show_details_scrollbar(self) -> None:
         """Show the scrollbar whenever the details overflow, not only on hover."""
@@ -622,12 +621,12 @@ class MainWindow:
             else:
                 self.details.hide_scrollbars()
 
-    def show_details(self, row: Row | None, selected: int, *, force: bool = False) -> None:
+    def show_details(self, row: Row | None, selected: int) -> None:
         """Show one row's details, or how many are selected; unchanged ones aren't rebuilt, keeping the scroll."""
         self._shown_details = (row, selected)
         shown = (row.iid, row.status, row.result) if row is not None else None
         content = (shown, selected)
-        if content == self._details_content and not force:
+        if content == self._details_content:
             return
         self._details_content = content
         for child in self.details.winfo_children():
@@ -639,7 +638,7 @@ class MainWindow:
             ttk.Label(self.details, text=text, style="Muted.TLabel").pack(anchor=tk.W, pady=self._px((4, 0)))
         else:
             self._fill_details(row)
-        # ScrolledFrame binds the wheel only to the widgets there when the pointer came in.
+        # ScrolledFrame binds the wheel on <Enter>.
         self.details.enable_scrolling()
 
     def _fill_details(self, row: Row) -> None:

@@ -55,7 +55,7 @@ def test_settings_survive_a_restart_and_defaults_write_nothing() -> None:
         theme_mode="dark", confirm_clear=False, open_report=False, setup_done=True,
     )
     changed.save()
-    env.use_env_file_only()  # as the next start does: only what's in the file
+    env.use_env_file_only()  # as the next start does
     assert Settings.load() == (changed, False)
     Settings().save()
     assert not env.DOTENV_PATH.exists()

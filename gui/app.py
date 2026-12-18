@@ -58,7 +58,7 @@ def add_mac_menu(
     app_menu.add_command(label="About VirusProbe", command=unless_in_a_dialog(on_about))
     app_menu.add_separator()
     app_menu.on_preferences(unless_in_a_dialog(on_settings))
-    app_menu.on_quit(on_quit)  # instead of Tk's default, which exits mid-scan
+    app_menu.on_quit(on_quit)  # Tk's default exits mid-scan
     menubar.add_window_menu()
     window.configure(menu=menubar)
 
@@ -81,7 +81,7 @@ def open_path(path: str) -> None:
     if sys.platform == "win32":
         os.startfile(path)
     else:
-        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])  # don't wait: xdg-open can block
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])  # xdg-open can block
 
 
 class VirusProbeGUI(ttk.Window):
@@ -91,23 +91,23 @@ class VirusProbeGUI(ttk.Window):
     def __init__(self) -> None:
         self.settings, bad_saved_key = Settings.load()
         theme = f"{THEME}-{light_or_dark(self.settings.theme_mode)}"
-        # On Windows the .ico, whose ready-made small sizes stay sharp.
+        # .ico on Windows: sharper when small
         icon = ASSETS / ("icon.ico" if sys.platform == "win32" else "icon.png")
         super().__init__(title="VirusProbe", themename=theme, iconphoto=str(icon))
         self.withdraw()
-        apply_theme(self.settings.theme_mode)  # macOS can only ask Tk once the window exists
+        apply_theme(self.settings.theme_mode)  # macOS needs the window first
         self.geometry("{}x{}".format(*scale_size(self, self._SIZE)))
         self.minsize(*scale_size(self, self._MIN_SIZE))
-        TkinterDnD.require(self)  # drag and drop
+        TkinterDnD.require(self)
 
         self.items = ItemList()
         self.scanners = Scanners(CACHE_DB)
         self.runner = BackgroundAsyncRunner()
         self.cancel_event = threading.Event()
-        self.busy: str | None = None  # SCANNING or SUBMITTING while a run is in progress
+        self.busy: str | None = None  # SCANNING or SUBMITTING during a run
         self.closing = False
         self._progress = [0, 0]
-        self._stale = False  # results came in: _drain_inbox refreshes once for them all
+        self._stale = False  # _drain_inbox refreshes once
         self._inbox: queue.SimpleQueue[tuple[Callable[..., object], tuple[object, ...]]] = queue.SimpleQueue()
         self._report_dir = str(Path.home())
 
@@ -147,7 +147,7 @@ class VirusProbeGUI(ttk.Window):
         if system == "x11":
             shortcuts.append(("q", self.on_window_close, True))
         for key, command, mid_scan in shortcuts:
-            keys = {key, key.upper()} if len(key) == 1 else {key}  # a letter works with Caps Lock on too
+            keys = {key, key.upper()} if len(key) == 1 else {key}  # for Caps Lock
             for name in keys:
                 self.bind(f"<{mod}-{name}>", self._shortcut(command, mid_scan))
         self.bind("<F5>", self._shortcut(self.on_scan, True))
@@ -180,6 +180,8 @@ class VirusProbeGUI(ttk.Window):
         AddItemsDialog(self, self._add_targets).show()
 
     def on_drop(self, event: object) -> None:
+        if self.grab_current():  # grabs don't stop drops
+            return
         self.add_paths(self.tk.splitlist(getattr(event, "data", "")))
 
     def add_paths(self, paths: Iterable[str]) -> None:
@@ -199,7 +201,7 @@ class VirusProbeGUI(ttk.Window):
             else:
                 problems.append(f"Skipped {path}: not a file or folder")
         self._add_targets(ScanTarget.from_file_path(os.path.abspath(path)) for path in files)
-        if problems:  # after _add_targets, which sets its own status
+        if problems:  # _add_targets set its status
             more = f" (and {_plural(len(problems) - 1, 'other problem')})" if len(problems) > 1 else ""
             self._set_status(problems[0] + more)
 
@@ -220,11 +222,12 @@ class VirusProbeGUI(ttk.Window):
         self.view.show_details(rows[0] if len(rows) == 1 else None, len(rows))
 
     def on_remove_selected(self) -> None:
-        if self.busy:
-            return
         iids = self.view.selected_iids()
+        if self.busy or not iids:
+            return
         self.items.remove(iids)
         self.view.delete_rows(iids)
+        self._set_status(f"Removed {_plural(len(iids), 'item')}")
         self._refresh()
 
     def on_clear(self) -> None:
@@ -284,7 +287,7 @@ class VirusProbeGUI(ttk.Window):
             return
         rows = {row.iid: row for row in self.items.pending()}
         if self.settings.upload_mode == UPLOAD_AUTO:
-            # Unknown files and URLs left from before auto upload was switched on.
+            # Unknown items from before auto upload.
             rows |= {row.iid: row for row in self.items.submittable()}
         if not rows:
             self._set_status(
@@ -335,7 +338,7 @@ class VirusProbeGUI(ttk.Window):
         if row is None:
             return
         self.view.show_row(row)
-        if result.status is not ResultStatus.CANCELLED:  # after Cancel, items not reached report in too
+        if result.status is not ResultStatus.CANCELLED:  # items not reached report in too
             self._progress[0] += 1
             self._show_progress()
         self._stale = True
@@ -365,7 +368,7 @@ class VirusProbeGUI(ttk.Window):
             summary = summarize(counts)
             retry = " · press Scan to retry the errors" if counts.get(ThreatLevel.ERROR) else ""
             self._set_status(f"{action} complete: {summary}{retry}")
-            if self.focus_displayof() is None:  # only when the window is in the background
+            if self.focus_displayof() is None:  # only in the background
                 self.toast.show(f"{action} complete", summary)
 
     def _drain_inbox(self) -> None:
@@ -381,7 +384,7 @@ class VirusProbeGUI(ttk.Window):
                 self.report_callback_exception(*sys.exc_info())
             if self.closing and not self.busy:
                 return  # the window is gone
-        if self._stale:  # once per batch: a folder answered from the cache sends thousands of results
+        if self._stale:  # once per batch
             self._stale = False
             self._refresh()
         self.after(50, self._drain_inbox)
@@ -430,11 +433,11 @@ class VirusProbeGUI(ttk.Window):
         if open_it:
             try:
                 open_path(path)
-            except OSError as exc:  # e.g. no app for .md files on Windows, or no xdg-open on Linux
+            except OSError as exc:  # e.g. no app for .md files
                 self._set_status(f"Report saved, but couldn't open it: {exc.strerror or exc}")
 
     def on_settings(self) -> None:
-        if self.busy:  # the key/rate line opens it too, and isn't disabled
+        if self.busy:  # the key/rate line isn't disabled
             return
         dialog = SettingsDialog(self, self.settings, self._clear_cache)
         dialog.show()
@@ -458,10 +461,7 @@ class VirusProbeGUI(ttk.Window):
         try:
             new.save()
         except (OSError, UnicodeDecodeError) as exc:
-            if isinstance(exc, UnicodeDecodeError):
-                reason = "the .env file isn't UTF-8 text"
-            else:
-                reason = exc.strerror or exc
+            reason = "the .env file isn't UTF-8 text" if isinstance(exc, UnicodeDecodeError) else exc.strerror or exc
             Messagebox.show_warning(
                 f"These settings will be used until VirusProbe closes, but couldn't be saved:\n{reason}",
                 title="Settings not saved",
@@ -470,7 +470,7 @@ class VirusProbeGUI(ttk.Window):
             if self.closing:
                 return
         if new.theme_mode != old.theme_mode:
-            self._style_title_bars()  # first: on macOS, isdark reads the window, which must be back on auto
+            self._style_title_bars()  # first: isdark reads it on macOS
             apply_theme(new.theme_mode)
         self._refresh()
 
@@ -487,7 +487,7 @@ class VirusProbeGUI(ttk.Window):
     def on_window_close(self) -> None:
         self.closing = True
         if self.busy:
-            self._cancel()  # _finish calls on_window_close again once the run has stopped
+            self._cancel()  # _finish calls this again
             return
         self.runner.close()
         self.scanners.close()
@@ -512,8 +512,9 @@ class VirusProbeGUI(ttk.Window):
     def _show_progress(self) -> None:
         done, total = self._progress
         self.view.set_progress(done, total)
-        verb = "Scanning" if self.busy == SCANNING else "Uploading"
-        self._set_status(f"{verb} {done} of {total}…")
+        if not self.cancel_event.is_set():  # keep "Stopping…"
+            verb = "Scanning" if self.busy == SCANNING else "Uploading"
+            self._set_status(f"{verb} {done} of {total}…")
 
     def _set_status(self, text: str) -> None:
         self.view.status_var.set(text)
@@ -526,7 +527,9 @@ class VirusProbeGUI(ttk.Window):
     def _style_title_bars(self) -> None:
         """Restyle every shown window's title bar, dialogs included."""
         shown = self.tk.splitlist(self.tk.call("wm", "stackorder", self))
-        for window in {self, *map(self.nametowidget, shown)}:  # self too: it isn't listed while hidden
+        # Not dropdowns: no tkinter widget.
+        titled = [name for name in shown if not self.tk.getboolean(self.tk.call("wm", "overrideredirect", name))]
+        for window in {self, *map(self.nametowidget, titled)}:  # hidden self isn't listed
             apply_titlebar_theme(window, self.settings.theme_mode)
 
     def _style_new_window(self, event: tk.Event) -> None:

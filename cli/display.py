@@ -48,23 +48,23 @@ def _width() -> int:
     return max(60, min(120, shutil.get_terminal_size((100, 24)).columns))
 
 
-def _wrap(text: str, indent: str, *, highlight: str = "", color: str = "") -> str:
+def _wrap(text: str, indent: str, *, highlight: str, color: str) -> str:
     """Wrap text to the terminal, then colour `highlight`, so escape codes don't count towards widths."""
     wrapped = textwrap.fill(
         text, _width() - 1, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False
     )
-    return wrapped.replace(highlight, format_colored(highlight, color), 1) if highlight else wrapped
+    return wrapped.replace(highlight, format_colored(highlight, color), 1)
 
 
-def _join_lines(parts: list[str], indent: str, separator: str = " · ") -> str:
-    """Join parts on as few lines as fit, breaking only between parts."""
+def _join_lines(parts: list[str], indent: str) -> str:
+    """Joins parts with " · ", wrapping only between parts."""
     lines, line = [], ""
     for part in parts:
-        if line and len(indent + line + separator + part) >= _width():
+        if line and len(f"{indent}{line} · {part}") >= _width():
             lines.append(line)
             line = part
         else:
-            line = f"{line}{separator}{part}" if line else part
+            line = f"{line} · {part}" if line else part
     lines.append(line)
     return "\n".join(indent + text for text in lines)
 
@@ -109,11 +109,10 @@ def print_result(result: ScanResult, index: int | None = None, total: int | None
     print(header)
 
     level = result.threat_level
-    match result.status:
-        case ResultStatus.OK:
-            explanation = f"{result.hits}  {result.reason}" if result.reason else result.hits
-        case _:
-            explanation = _safe(result.message or "Unexpected error")
+    if result.status is ResultStatus.OK:
+        explanation = f"{result.hits}  {result.reason}" if result.reason else result.hits
+    else:
+        explanation = _safe(result.message or "Unexpected error")
     line = f"{_INDENT}{level:<{_VERDICT_WIDTH}}  {explanation}"
     print(_wrap(line, _DETAIL_INDENT, highlight=str(level), color=Style.BRIGHT + _COLOR[level]))
 
@@ -151,7 +150,7 @@ def print_scan_summary(results: list[ScanResult]) -> None:
     )
     for result in flagged:
         level = result.threat_level
-        note = result.hits if result.status is ResultStatus.OK else _safe(result.message)
+        note = result.hits if result.status is ResultStatus.OK else _safe(result.message or "Unexpected error")
         print(
             _wrap(
                 f"  {level:<{_VERDICT_WIDTH}}  {result.kind.label} {item_label(result)}  {note}",

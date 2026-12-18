@@ -40,12 +40,12 @@ class ScanCache:
         self._not_found_ttl = not_found_ttl
         self._max_rows = max_rows
         self._local = threading.local()  # this thread's (generation, connection)
-        self._connections: list[sqlite3.Connection] = []  # every thread's, so close() can close them all
-        # Taken to open, close, or add a connection; never to read or write.
+        self._connections: list[sqlite3.Connection] = []  # every thread's, for close()
+        # For opening and closing only.
         self._connections_lock = threading.Lock()
-        self._generation = 0  # bumped by close(), so threads stop using the connections it closed
+        self._generation = 0  # bumped by close()
         self._is_open = False
-        self._writes = itertools.count(1)  # safe to share: each next() is a single step
+        self._writes = itertools.count(1)  # next() is atomic
 
     def open(self) -> None:
         with self._connections_lock:
@@ -55,9 +55,9 @@ class ScanCache:
             try:
                 conn = self._connect(set_up=True)
             except sqlite3.OperationalError:
-                raise  # e.g. locked or read-only: the file itself is fine
+                raise  # locked or read-only, not damaged
             except sqlite3.DatabaseError:
-                # Damaged: it only holds a cache, so start afresh.
+                # Damaged: start a fresh cache.
                 self._delete_files()
                 conn = self._connect(set_up=True)
             self._adopt(conn)
@@ -73,7 +73,7 @@ class ScanCache:
         try:
             conn.execute("PRAGMA synchronous=NORMAL")  # per connection
             if set_up:
-                conn.execute("PRAGMA journal_mode=WAL")  # kept in the file, so once is enough
+                conn.execute("PRAGMA journal_mode=WAL")  # stored in the file
                 if conn.execute("PRAGMA user_version").fetchone()[0] != _SCHEMA_VERSION:
                     conn.executescript(
                         f"""
@@ -123,13 +123,13 @@ class ScanCache:
         *counts, details, saved_at = row
         found = counts[0] is not None
         if time.time() - saved_at > (self._found_ttl if found else self._not_found_ttl):
-            return None  # expired rows are removed by the next prune
+            return None  # expired; pruned later
         return CacheEntry(Stats(*counts) if found else None, json.loads(details))
 
     def put(self, key: str, stats: Stats | None, details: dict[str, str] | None = None) -> None:
         counts = tuple(stats) if stats is not None else (None, None, None, None)
         conn = self._connection()
-        with conn:  # one transaction: committed at the end, or rolled back on an error
+        with conn:  # one transaction
             conn.execute(
                 "INSERT OR REPLACE INTO lookups VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (key, *counts, json.dumps(details or {}), int(time.time())),

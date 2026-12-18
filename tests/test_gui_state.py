@@ -94,7 +94,7 @@ def test_row_display_fields() -> None:
     row = Row("row1", _file("C:/samples/setup.exe"))
     assert (row.name, row.hits, row.file_hash, row.threat_level) == ("setup.exe", "—", "", None)
     row.result = found_result(K.FILE, "x", Stats(1, 2, 3, 4), file_hash="b" * 64)
-    assert (row.hits, row.file_hash) == ("1/10", "b" * 64)  # malicious only, as on virustotal.com
+    assert (row.hits, row.file_hash) == ("1/10", "b" * 64)  # malicious only, like virustotal.com
     assert Row("row2", ScanTarget(K.HASH, "c" * 32)).file_hash == "c" * 32
 
 
@@ -133,7 +133,7 @@ def test_a_row_shown_again_goes_back_to_its_place() -> None:
     table = _table(a=ThreatLevel.MALICIOUS, b=None, c=ThreatLevel.MALICIOUS, d=None)
     table.level = ThreatLevel.MALICIOUS
     on_show = table.shown()
-    table.update("b", ThreatLevel.MALICIOUS)  # its result arrives while the filter is on
+    table.update("b", ThreatLevel.MALICIOUS)  # result arrives while filtered
     assert table.index_among("b", on_show) == 1  # between a and c
     table.update("d", ThreatLevel.MALICIOUS)
     assert table.index_among("d", on_show) == 2  # after both
@@ -176,7 +176,7 @@ def test_sorting_cycles_through_both_ways_and_back_to_the_order_added() -> None:
     assert table.sort is None
     assert table.shown() == ["b", "c", "a"]
     table.toggle_sort("item")
-    table.toggle_sort("type")  # another column starts again from its first order
+    table.toggle_sort("type")  # a new column restarts its order
     assert table.sort == ("type", False)
 
 

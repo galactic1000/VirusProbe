@@ -6,17 +6,9 @@ import sys
 sys.path.insert(0, SPECPATH)
 from shared import DOMAINS, LINUX, MACOS, ROOT, VERSION, WINDOWS, windows_details
 
-# Only the icon in use is shipped.
-if WINDOWS:
-    icon = str(ROOT / "gui" / "assets" / "icon.ico")
-else:
-    icon = str(ROOT / "gui" / "assets" / "icon.png")
-
-# Pillow imports PIL._tkinter_finder from C code on Linux, so PyInstaller can't see it.
-if LINUX:
-    hidden_imports = ["PIL._tkinter_finder"]
-else:
-    hidden_imports = []
+icon = str(ROOT / "gui" / "assets" / ("icon.ico" if WINDOWS else "icon.png"))  # only the one in use is shipped
+# Imported from C on Linux, so PyInstaller misses it.
+hidden_imports = ["PIL._tkinter_finder"] if LINUX else []
 
 analysis = Analysis(
     [str(ROOT / "gui.py")],

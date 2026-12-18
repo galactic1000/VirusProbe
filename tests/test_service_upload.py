@@ -27,7 +27,7 @@ async def test_small_file_upload(file_factory, limiter) -> None:
     [(url, form)] = client.uploads
     assert url == "/files"
     assert limiter.acquire.await_count == 1
-    # Only the bare file name leaves the machine, never the local path.
+    # Only the file name leaves the machine.
     assert _content_disposition(form) == 'form-data; name="file"; filename="sample.exe"'
 
 
@@ -70,7 +70,7 @@ def opened_files(monkeypatch) -> list:
 
 async def test_the_file_is_closed_however_the_upload_ends(file_factory, limiter, opened_files) -> None:
     sample = str(file_factory("sample.bin", b"MZ"))
-    opened_files.clear()  # only the uploads' own files from here on
+    opened_files.clear()  # only the uploads' files from here
     await service_upload.upload_file_async(FakeVT(), limiter, sample)  # succeeds
 
     failing = FakeVT()
@@ -90,7 +90,7 @@ async def test_the_file_is_closed_however_the_upload_ends(file_factory, limiter,
     cancel = threading.Event()
     threading.Timer(0.2, cancel.set).start()
     started = asyncio.get_running_loop().time()
-    with pytest.raises(ScanCancelledError):  # at once, not after the 30 s upload
+    with pytest.raises(ScanCancelledError):  # at once, not after 30 s
         await service_upload.upload_file_async(slow, limiter, sample, cancel)
     assert asyncio.get_running_loop().time() - started < 2
 
@@ -177,7 +177,7 @@ async def test_an_upload_stops_when_its_scan_task_is_cancelled(limiter, file_fac
         service_upload.upload_file_async(slow, limiter, str(file_factory("big.bin")), threading.Event())
     )
     await asyncio.wait_for(started.wait(), 2)
-    upload.cancel()  # as the TaskGroup does when another item hits a rejected key
+    upload.cancel()  # as the TaskGroup does
     with pytest.raises(asyncio.CancelledError):
         await upload
-    assert stopped.is_set()  # not left running after its file and connection are closed
+    assert stopped.is_set()  # not left running

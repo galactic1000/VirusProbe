@@ -5,13 +5,7 @@ import sys
 from pathlib import Path
 
 lazy from PyInstaller.utils.win32.versioninfo import (  # Windows only: it needs pefile
-    FixedFileInfo,
-    StringFileInfo,
-    StringStruct,
-    StringTable,
-    VarFileInfo,
-    VarStruct,
-    VSVersionInfo,
+    FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +14,7 @@ MACOS = sys.platform == "darwin"
 LINUX = sys.platform.startswith("linux")
 
 # From TOOL_VERSION, so builds always match the code.
-VERSION = re.search(r'TOOL_VERSION = "(.+)"', (ROOT / "common" / "__init__.py").read_text()).group(1)
+VERSION = re.search(r'TOOL_VERSION = "([^"]+)"', (ROOT / "common" / "__init__.py").read_text()).group(1)
 
 # The list of top-level domains. Without it the programs stop at startup.
 DOMAINS = (str(ROOT / "common" / "data"), "common/data")

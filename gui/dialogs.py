@@ -7,7 +7,6 @@ lazy from collections.abc import Callable
 lazy from dataclasses import replace
 lazy from functools import partial
 lazy from pathlib import Path
-lazy from tkinter import font as tkfont
 lazy from typing import Any
 
 import ttkbootstrap as ttk
@@ -23,7 +22,7 @@ lazy from common import (
 )
 
 lazy from .model import Settings
-lazy from .style import link_button, mix, readable
+lazy from .style import default_font, link_button, mix, readable
 
 _UPLOAD_CHOICES = (
     (UPLOAD_NEVER, "Leave as not found"),
@@ -35,12 +34,6 @@ _API_KEY_PAGE = "https://www.virustotal.com/gui/my-apikey"
 _RELEASES = "https://github.com/galactic1000/VirusProbe/releases/latest"
 _THEMES = frozendict({THEME_AUTO: "System", THEME_LIGHT: "Light", THEME_DARK: "Dark"})  # System follows the OS
 _SCREEN_MARGIN = 120  # kept free for the taskbar or dock and the title bar, at 100% scaling
-
-
-def _heading_font() -> tkfont.Font:
-    font = tkfont.nametofont("TkDefaultFont").copy()
-    font.configure(weight="bold")
-    return font
 
 
 class KeyField(ttk.Frame):
@@ -91,11 +84,11 @@ class SetupDialog(Dialog):
     def create_body(self, master: tk.Misc) -> None:
         px = partial(scale_size, master)
         wrap = px(440)
-        heading = _heading_font()
+        heading = default_font(weight="bold")
         pages = ttk.Frame(master, padding=px((24, 20, 24, 4)))
         pages.pack(fill=tk.BOTH, expand=True)
 
-        # Both pages share one spot, so the window keeps one size.
+        # One spot: the size stays put.
         self._guide = ttk.Frame(pages)
         self._guide.grid(row=0, column=0, sticky=tk.NSEW)
         if self._note:
@@ -145,48 +138,39 @@ class SetupDialog(Dialog):
             style="Muted.TLabel",
             wraplength=wrap,
         ).pack(side=tk.BOTTOM, anchor=tk.W, pady=px((10, 0)))
-        if self._page == "key":
-            self._key_page.tkraise()
-        else:
-            self._guide.tkraise()
 
     @override
     def create_buttonbox(self, master: tk.Misc) -> None:
         px = partial(scale_size, master)
-        self._buttons = ttk.Frame(master, padding=px((24, 8, 24, 16)))
-        self._buttons.pack(fill=tk.X)
+        buttons = ttk.Frame(master, padding=px((24, 8, 24, 16)))
+        buttons.pack(fill=tk.X)
+        self._primary = ttk.Button(buttons, bootstyle="primary")
+        self._primary.pack(side=tk.RIGHT)
+        self._other = ttk.Button(buttons, bootstyle="neutral-outline")
+        self._other.pack(side=tk.RIGHT, padx=px((0, 8)))
         for key in ("<Return>", "<KP_Enter>"):
             self._toplevel.bind(key, self._on_return)
-        self._show_buttons()
+        self._go(self._page)
 
-    def _show_buttons(self) -> None:
-        px = partial(scale_size, self._buttons)
-        for child in self._buttons.winfo_children():
-            child.destroy()
-        if self._page == "guide":
-            primary = ttk.Button(self._buttons, text="Next", command=self._on_next, bootstyle="primary")
-            other = ttk.Button(self._buttons, text="Skip", command=self._on_skip, bootstyle="neutral-outline")
-        else:
-            primary = ttk.Button(self._buttons, text="Save", command=self._on_save, bootstyle="primary")
-            other = ttk.Button(self._buttons, text="Back", command=self._on_back, bootstyle="neutral-outline")
-        primary.pack(side=tk.RIGHT)
-        other.pack(side=tk.RIGHT, padx=px((0, 8)))
-        self._initial_focus = primary if self._page == "guide" else self._key_entry
+    def _go(self, page: str) -> None:
+        """Reuses the buttons: one may still be handling Enter."""
+        self._page = page
+        guide = page == "guide"
+        (self._guide if guide else self._key_page).tkraise()
+        self._primary.configure(text="Next" if guide else "Save", command=self._on_next if guide else self._on_save)
+        self._other.configure(text="Skip" if guide else "Back", command=self._on_skip if guide else self._on_back)
+        self._initial_focus = self._primary if guide else self._key_entry
 
     def _on_skip(self) -> None:
         self.skipped = True
         self._toplevel.destroy()
 
     def _on_next(self) -> None:
-        self._page = "key"
-        self._key_page.tkraise()
-        self._show_buttons()
-        self._key_entry.focus_set()
+        self._go("key")
+        self._initial_focus.focus_set()
 
     def _on_back(self) -> None:
-        self._page = "guide"
-        self._guide.tkraise()
-        self._show_buttons()
+        self._go("guide")
         self._initial_focus.focus_set()
 
     def _on_return(self, event: tk.Event) -> None:
@@ -244,8 +228,8 @@ class AddItemsDialog(Dialog):
             side=tk.RIGHT, padx=px((0, 8))
         )
         mod = "Command" if windowing_system(master) == "aqua" else "Control"
-        for key in ("Return", "KP_Enter"):  # Enter alone starts a new line
-            self._toplevel.bind(f"<{mod}-{key}>", lambda _e: self._on_add())
+        for key in ("Return", "KP_Enter"):  # Enter alone adds a line
+            self._box.text.bind(f"<{mod}-{key}>", lambda _e: self._on_add() or "break")  # before Text adds a line
 
     def _on_load_file(self) -> None:
         path = Querybox.get_open_filename(
@@ -278,7 +262,7 @@ class AddItemsDialog(Dialog):
         if not targets and not rejected:
             self._show_error("Paste or type something to add first.")
             return
-        added = self._add(targets)  # leaves out what's already in the list
+        added = self._add(targets)  # skips what's already listed
         if not rejected:
             self._toplevel.destroy()
             return
@@ -296,7 +280,7 @@ class AddItemsDialog(Dialog):
         self._error_label.configure(wraplength=self._box.winfo_reqwidth())
         self._error_label.pack(anchor=tk.W, pady=scale_size(top, (8, 0)))
         top.update_idletasks()
-        top.geometry(f"{top.winfo_reqwidth()}x{top.winfo_reqheight()}")  # Dialog fixes the size when it's built
+        top.geometry(f"{top.winfo_reqwidth()}x{top.winfo_reqheight()}")  # Dialog fixes it when built
 
 
 class SettingsDialog(Dialog):
@@ -320,13 +304,13 @@ class SettingsDialog(Dialog):
     @override
     def create_body(self, master: tk.Misc) -> None:
         px = partial(scale_size, master)  # sizes at 100% display scaling
-        # Scrolls only on a screen too short for it all.
+        # Scrolls only on short screens.
         self._scroller = ScrolledFrame(master, padding=0)
         self._scroller.pack(fill=tk.BOTH, expand=True)
         body = self._body = ttk.Frame(self._scroller, padding=px((20, 16, 20, 4)))
         body.pack(fill=tk.BOTH, expand=True)
-        body.columnconfigure(2, weight=1)  # extra width from the key field goes after the hints
-        heading = _heading_font()
+        body.columnconfigure(2, weight=1)  # extra width goes after the hints
+        heading = default_font(weight="bold")
         row = 0
 
         def section(title: str) -> None:
@@ -362,7 +346,7 @@ class SettingsDialog(Dialog):
             "set from requests per minute",
         )
 
-        section("Upload unknown items")  # files and URLs VirusTotal has no record of
+        section("Upload unknown items")  # unknown to VirusTotal
         for value, text in _UPLOAD_CHOICES:
             ttk.Radiobutton(body, text=text, value=value, variable=self._upload_mode).grid(
                 row=row, column=0, columnspan=3, sticky=tk.W, pady=px(2)
@@ -390,7 +374,7 @@ class SettingsDialog(Dialog):
         ttk.Label(cache_row, textvariable=self._cache_status, style="Muted.TLabel").pack(side=tk.LEFT, padx=px((10, 0)))
         field("Cache", cache_row)
 
-        # Takes no room until there's something to say.
+        # No room until needed.
         self._error_label = ttk.Label(body, textvariable=self._error, style="Error.TLabel")
         self._error_label.grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=px((10, 0)))
         self._error_label.grid_remove()
@@ -437,21 +421,21 @@ class SettingsDialog(Dialog):
         widget = event.widget
         if not isinstance(widget, tk.Misc) or not str(widget).startswith(f"{self._body}."):
             return
-        canvas = self._scroller.master  # the content sits in a canvas that does the scrolling
-        view = int(canvas.cget("height"))  # the sizes _fit asked for, not what's drawn so far
+        canvas = self._scroller.master  # the canvas that scrolls
+        view = int(canvas.cget("height"))  # the size _fit asked for
         total = self._body.winfo_reqheight()
         if total <= view:
             return
         top = widget.winfo_rooty() - self._body.winfo_rooty()
         bottom = top + widget.winfo_height()
         first = canvas.canvasy(0)
-        context = scale_size(widget, 40)  # about a section heading, so its title shows too
-        if top < first:  # above the visible part; in the first screenful, go right to the top
+        context = scale_size(widget, 40)  # roughly a heading's height
+        if top < first:  # above (snaps to the top)
             if bottom + context <= view:
                 canvas.yview_moveto(0)
             else:
                 canvas.yview_moveto((top - context) / total)
-        elif bottom > first + view:  # below it; in the last screenful, go right to the bottom
+        elif bottom > first + view:  # below (snaps to the bottom)
             if total - top + context <= view:
                 canvas.yview_moveto(1)
             else:
@@ -538,6 +522,8 @@ def read_settings(
             raise ValueError(f"{name} must be at least {minimum}.")
         return value
 
+    rpm = number(requests_per_minute, "Requests per minute", 0)  # in the order shown
+    lookups = number(workers, "Parallel lookups", 1)
     try:
         timeout = number(upload_timeout_minutes, "Wait for results", 0)
     except ValueError:
@@ -548,8 +534,8 @@ def read_settings(
     return replace(
         current,
         api_key=key or None,
-        requests_per_minute=number(requests_per_minute, "Requests per minute", 0),
-        workers=number(workers, "Parallel lookups", 1),
+        requests_per_minute=rpm,
+        workers=lookups,
         upload_timeout_minutes=timeout,
         upload_mode=upload_mode,
         theme_mode=theme,

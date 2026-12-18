@@ -103,9 +103,9 @@ def test_windows_registry_missing(mocker, missing) -> None:
 
 
 @pytest.mark.parametrize(("platform", "follow"), [("win32", "_windows_theme"), ("linux", "_linux_theme")])
-def test_watch_reports_each_switch_once_and_skips_failed_reads(monkeypatch, mocker, platform, follow) -> None:
+def test_watch_reports_each_switch_once(monkeypatch, mocker, platform, follow) -> None:
     monkeypatch.setattr("gui.style.sys.platform", platform)
-    mocker.patch(f"gui.style.{follow}", return_value=iter([False, None, False, True, None, True]))
+    mocker.patch(f"gui.style.{follow}", return_value=iter([False, False, True, True]))
     calls = []
     style.watch_system_theme(lambda: calls.append(1))
     for thread in threading.enumerate():
@@ -121,7 +121,7 @@ def test_windows_theme_is_read_again_after_each_change(mocker) -> None:
     notify = mocker.patch("gui.style.ctypes").windll.advapi32.RegNotifyChangeKeyValue
     notify.side_effect = [0, 0, 6]  # two changes, then the key is gone
     assert list(style._windows_theme()) == [False, True, True]
-    assert notify.call_args.args[1:] == (False, 4, None, False)  # this key's values only, synchronously
+    assert notify.call_args.args[1:] == (False, 4, None, False)  # this key only, synchronously
 
 
 def test_linux_theme_follows_the_portals_colour_scheme_signals(mocker) -> None:

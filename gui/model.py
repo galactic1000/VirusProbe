@@ -54,7 +54,7 @@ class Settings:
         else:
             remove_api_key_from_env()
         save_requests_per_minute_to_env(self.requests_per_minute)
-        # At the default, save nothing, so it keeps following requests per minute.
+        # Default: unsaved, so it follows the rate.
         save_workers_to_env(None if self.workers == default_workers(self.requests_per_minute) else self.workers)
         save_upload_timeout_minutes_to_env(self.upload_timeout_minutes)
         save_upload_mode_to_env(self.upload_mode)
@@ -81,7 +81,7 @@ class Scanners:
         self._identity: tuple[str, ScannerConfig] | None = None
 
     def get(self, api_key: str, config: ScannerConfig) -> ScannerService:
-        if self._scanner is None or self._identity != (api_key, config):
+        if self._identity != (api_key, config):
             self.close()
             self._scanner = ScannerService(api_key, self.cache_db, config)
             self._identity = (api_key, config)

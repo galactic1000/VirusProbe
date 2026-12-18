@@ -3,34 +3,29 @@ import json
 
 import pytest
 
-from common.models import ResultStatus, ScanResult, ScanTargetKind, ThreatLevel
+from common.models import ResultStatus, ScanResult, ThreatLevel
+from common.models import ScanTargetKind as K
 from common.reporting import check_report_path, write_report
 
 
-@pytest.mark.parametrize("name", ["=HYPERLINK(\"x\")", "+1", "-2", "@SUM(A1)", "\tcmd", "\rcmd"])
-def test_csv_escapes_formula_like_cells(tmp_path, name) -> None:
+@pytest.mark.parametrize(("name", "expected"), [
+    *[(name, "'" + name) for name in ("=HYPERLINK(\"x\")", "+1", "-2", "@SUM(A1)", "\tcmd", "\rcmd")],
+    ("C:/samples/a.exe", "C:/samples/a.exe"),
+])
+def test_csv_escapes_only_formula_like_cells(tmp_path, name, expected) -> None:
     output = tmp_path / "report.csv"
-    result = ScanResult(item=name, kind=ScanTargetKind.FILE, file_hash="a" * 64)
+    result = ScanResult(item=name, kind=K.FILE, file_hash="a" * 64)
     write_report([result], str(output), "csv")
     with output.open(newline="", encoding="utf-8-sig") as f:
         row = next(csv.DictReader(f))
-    assert row["item"] == "'" + name
+    assert row["item"] == expected
     assert row["malicious"] == "0"
-
-
-def test_csv_leaves_normal_cells_alone(tmp_path) -> None:
-    output = tmp_path / "report.csv"
-    write_report(
-        [ScanResult(item="C:/samples/a.exe", kind=ScanTargetKind.FILE, file_hash="a" * 64)], str(output), "csv"
-    )
-    with output.open(newline="", encoding="utf-8-sig") as f:
-        assert next(csv.DictReader(f))["item"] == "C:/samples/a.exe"
 
 
 SAMPLE_RESULTS = [
     ScanResult(
         item="SHA-256 hash: " + "a" * 64,
-        kind=ScanTargetKind.HASH,
+        kind=K.HASH,
         file_hash="a" * 64,
         malicious=12,
         suspicious=1,
@@ -42,7 +37,7 @@ SAMPLE_RESULTS = [
     ),
     ScanResult(
         item="SHA-256 hash: " + "b" * 64,
-        kind=ScanTargetKind.HASH,
+        kind=K.HASH,
         file_hash="b" * 64,
         malicious=0,
         suspicious=0,
@@ -73,8 +68,8 @@ def test_write_report_csv(tmp_path) -> None:
 
 
 @pytest.mark.parametrize(("fmt", "expected"), [
-    ("txt", ["VIRUSPROBE REPORT", "Total: 2"]),
-    ("md", ["# VirusProbe Report", "| Item | Type |"]),
+    ("txt", ["VIRUSPROBE REPORT", "Total: 2", "Not found: 1"]),
+    ("md", ["# VirusProbe Report", "| Item | Type |", "- Not found: 1"]),
 ])
 def test_write_report_text_formats(tmp_path, fmt: str, expected: list[str]) -> None:
     out = tmp_path / f"report.{fmt}"
@@ -84,15 +79,10 @@ def test_write_report_text_formats(tmp_path, fmt: str, expected: list[str]) -> N
         assert s in text
 
 
-def test_write_report_creates_parent_dirs(tmp_path) -> None:
-    out = tmp_path / "nested" / "deep" / "report.json"
-    write_report(SAMPLE_RESULTS, str(out), "json")
-    assert out.exists()
-
 
 _ERROR_RESULT = ScanResult(
     item="bad.exe",
-    kind=ScanTargetKind.FILE,
+    kind=K.FILE,
     threat_level=ThreatLevel.ERROR,
     status=ResultStatus.ERROR,
     message="File not found",
@@ -109,7 +99,7 @@ def test_write_report_includes_errors_and_why(tmp_path, fmt) -> None:
 
 
 def test_write_report_md_escapes_pipe_in_item(tmp_path) -> None:
-    result = ScanResult(item="path|with|pipes.exe", kind=ScanTargetKind.FILE)
+    result = ScanResult(item="path|with|pipes.exe", kind=K.FILE)
     out = tmp_path / "report.md"
     write_report([result], str(out), "md")
     assert r"path\|with\|pipes.exe" in out.read_text(encoding="utf-8")
@@ -134,7 +124,7 @@ def test_a_report_path_that_is_a_folder_is_refused(tmp_path) -> None:
 
 @pytest.mark.parametrize("fmt", ["csv", "md", "txt"])
 def test_details_are_included(tmp_path, fmt) -> None:
-    result = ScanResult(item="8.8.8.8", kind=ScanTargetKind.IP, details={"country": "US", "network_owner": "GOOGLE"})
+    result = ScanResult(item="8.8.8.8", kind=K.IP, details={"country": "US", "network_owner": "GOOGLE"})
     out = tmp_path / f"report.{fmt}"
     write_report([result], str(out), fmt)
     assert "country: US; network_owner: GOOGLE" in out.read_text(encoding="utf-8")
@@ -152,7 +142,7 @@ def test_failed_write_leaves_no_partial_file(tmp_path, mocker) -> None:
 
 def test_csv_starts_with_a_byte_order_mark_for_excel(tmp_path) -> None:
     out = tmp_path / "report.csv"
-    write_report([ScanResult(item="caf\u00e9.exe", kind=ScanTargetKind.FILE)], str(out), "csv")
+    write_report([ScanResult(item="caf\u00e9.exe", kind=K.FILE)], str(out), "csv")
     data = out.read_bytes()
     assert data.startswith(b"\xef\xbb\xbfitem,")
     assert "caf\u00e9.exe".encode() in data

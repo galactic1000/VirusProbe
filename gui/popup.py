@@ -27,13 +27,13 @@ class PopupMenu:
         self._window: tk.Toplevel | None = None
         self._items: list[tuple[ttk.Label, Callable[[], object]]] = []
         self._active = -1
-        self._plain = ""  # an item's style when not hovered
+        self._plain = ""  # unhovered item style
 
     def show(self, items: Sequence[MenuItem], x: int, y: int) -> None:
         self.close()
         window = tk.Toplevel(self.root)
         window.withdraw()
-        window.overrideredirect(True)  # no title bar or native border
+        window.overrideredirect(True)  # no title bar or border
         body = ttk.Frame(window, bootstyle=_PANEL, padding=scale_size(window, 4))
         body.pack(fill=tk.BOTH, expand=True)
 
@@ -57,10 +57,11 @@ class PopupMenu:
         window.bind("<Escape>", lambda _e: self.close())
         window.bind("<Down>", lambda _e: self._move(1))
         window.bind("<Up>", lambda _e: self._move(-1))
-        window.bind("<Return>", lambda _e: self._choose_active())
+        for key in ("<Return>", "<KP_Enter>"):
+            window.bind(key, lambda _e: self._choose_active())
         window.bind("<FocusOut>", lambda _e: self.root.after(1, self._close_if_unfocused))
 
-        # Flip above or left when there's no room; no clamping, as monitors can sit at negative x/y.
+        # Flip if no room; x/y may be negative.
         window.update_idletasks()
         width, height = window.winfo_reqwidth(), window.winfo_reqheight()
         if x + width > window.winfo_screenwidth():
@@ -96,14 +97,12 @@ class PopupMenu:
     def _move(self, step: int) -> None:
         if not self._items:
             return
-        if self._active >= 0:
-            start = self._active
-        else:  # nothing highlighted: Down goes to the first item, Up to the last
-            start = -1 if step > 0 else 0
+        # -1: Down goes first, Up last.
+        start = self._active if self._active >= 0 or step > 0 else 0
         self._highlight((start + step) % len(self._items))
 
     def _choose_active(self) -> None:
-        if 0 <= self._active < len(self._items):
+        if self._active >= 0:
             self._choose(self._items[self._active][1])
 
     def _choose(self, command: Callable[[], object]) -> None:
@@ -129,9 +128,9 @@ class _Notice(ttk.ToastNotification):
         title_font, body_font = self._fonts
         self.container.grid_content(row=0, column=1)[0].configure(font=title_font)
         self.container.grid_content(row=1, column=1)[0].configure(font=body_font)
-        # Replaces its close-on-click, bound on the window.
+        # Replaces its close-on-click.
         self.toplevel.bind("<ButtonPress>", lambda _e: self._on_click())
-        self._reposition()  # the icon and text made it bigger
+        self._reposition()  # icon and text added
         round_corners(self.toplevel, small=False)
         return self
 
@@ -144,19 +143,19 @@ class Toast:
         self._icon_path = icon
         self._icon: ImageTk.PhotoImage | None = None
         self._notice: _Notice | None = None
-        self._body_font = tkfont.nametofont("TkDefaultFont").copy()  # kept here: Tk deletes a font once Python drops it
-        if sys.platform != "darwin":  # notifications use larger text, except on macOS
+        self._body_font = tkfont.nametofont("TkDefaultFont").copy()  # kept: Tk deletes dropped fonts
+        if sys.platform != "darwin":  # larger text, except on macOS
             self._body_font.configure(size=self._body_font.actual("size") + 2)  # Linux's default is in pixels
         self._title_font = self._body_font.copy()
         if sys.platform == "win32":
-            self._title_font.configure(family="Segoe UI Semibold")  # as Windows 11's toasts; Tk has no semibold weight
+            self._title_font.configure(family="Segoe UI Semibold")  # as Windows 11's toasts
         else:
             self._title_font.configure(weight="bold")
 
     def show(self, title: str, message: str, duration_ms: int = 4000) -> None:
         self.close()
         line = self._body_font.metrics("linespace")
-        # Top right on macOS, below the menu bar; elsewhere bottom right, clear of the taskbar.
+        # Top right on macOS; elsewhere bottom right.
         right, top, bottom = scale_size(self.root, (16, 40, 64 if sys.platform == "win32" else 16))
         position = (right, top, "ne") if sys.platform == "darwin" else (right, bottom, "se")
         self._notice = _Notice(
@@ -169,7 +168,7 @@ class Toast:
         """Close it at once; it only fades out when its time is up."""
         if self._notice is not None:
             if self._notice.toplevel is not None:
-                self._notice.toplevel.destroy()  # first, or hide() starts a fade that outlives the window
+                self._notice.toplevel.destroy()  # first: hide() would fade it
             self._notice.hide()  # takes it off ttkbootstrap's list
             self._notice = None
 

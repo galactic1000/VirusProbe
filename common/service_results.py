@@ -51,7 +51,7 @@ def _count(value: Any) -> int:
     try:
         return max(0, int(value))
     except (TypeError, ValueError):
-        return 0  # a missing or odd count mustn't take the whole scan down
+        return 0  # a bad count mustn't fail the scan
 
 
 def extract_stats(stats: Mapping[str, Any]) -> Stats:
@@ -91,7 +91,7 @@ def _threat_label(classification: Mapping[str, Any]) -> str:
 def _date(timestamp: Any) -> str:
     if isinstance(timestamp, datetime):
         return timestamp.date().isoformat()
-    # Not datetime.fromtimestamp: on Windows it rejects dates before 1970 (old WHOIS records).
+    # fromtimestamp fails before 1970 on Windows.
     return (_EPOCH + timedelta(seconds=timestamp)).date().isoformat()
 
 
@@ -100,7 +100,7 @@ def _detail_text(attribute: str, value: Any) -> str:
         return _date(value)
     if attribute == "popular_threat_classification" and isinstance(value, Mapping):
         return _threat_label(value)
-    if isinstance(value, Mapping):  # vendor -> category; vt-py returns it as a UserDict, not a dict
+    if isinstance(value, Mapping):  # vt-py gives a UserDict
         return _categories(value)
     return str(value)
 
@@ -114,7 +114,7 @@ def extract_details(kind: ScanTargetKind, obj: Any) -> dict[str, str]:
         try:
             text = _detail_text(attribute, value)
         except (TypeError, ValueError, OverflowError):
-            continue  # one unreadable field is just left out
+            continue  # skip an unreadable field
         if text:
             details[label] = text
     return details
@@ -142,10 +142,7 @@ def found_result(
         item=item,
         kind=kind,
         file_hash=file_hash,
-        malicious=stats.malicious,
-        suspicious=stats.suspicious,
-        harmless=stats.harmless,
-        undetected=stats.undetected,
+        **stats._asdict(),
         threat_level=verdict.level,
         message=message,
         reason=verdict.reason,
@@ -157,11 +154,8 @@ def found_result(
 
 def not_found_result(kind: ScanTargetKind, item: str, *, cached: bool = False) -> ScanResult:
     return ScanResult(
-        item=item,
-        kind=kind,
-        threat_level=ThreatLevel.NOT_FOUND,
-        status=ResultStatus.NOT_FOUND,
-        message="No VirusTotal record found",
+        item=item, kind=kind,
+        threat_level=ThreatLevel.NOT_FOUND, status=ResultStatus.NOT_FOUND, message="No VirusTotal record found",
         was_cached=cached,
     )
 

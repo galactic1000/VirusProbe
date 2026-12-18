@@ -30,7 +30,7 @@ def no_real_env_file(monkeypatch, tmp_path):
 def no_real_virustotal(monkeypatch) -> None:
     """Fail loudly if any test would talk to the real VirusTotal API."""
 
-    class _Refuse:  # a class, so isinstance(client, vt.Client) still works
+    class _Refuse:  # so isinstance(client, vt.Client) works
         def __init__(self, *_args, **_kwargs):
             raise AssertionError("test tried to create a real vt.Client; use the fake_vt fixture")
 

@@ -8,7 +8,7 @@ lazy import math
 
 lazy from PIL import Image, ImageDraw
 
-ASSETS = Path(__file__).resolve().parent.parent / "gui" / "assets"
+ASSETS = Path(__file__).resolve().parents[1] / "gui" / "assets"
 CANVAS = 2048
 BACKGROUND = (13, 110, 253)  # the theme's primary blue, as on the Scan button
 GLASS = (255, 255, 255)
@@ -29,7 +29,7 @@ def smooth_square(left: float, top: float, side: float) -> list[tuple[float, flo
     reach = 1.528 * radius
     n = -1 / math.log2(1 - radius * (1 - 1 / math.sqrt(2)) / reach)
     right, bottom = left + side, top + side
-    centres = [  # each corner's centre, and which way it bulges out
+    centres = [  # each corner's centre and bulge
         (right - reach, bottom - reach, 1, 1),
         (left + reach, bottom - reach, -1, 1),
         (left + reach, top + reach, -1, -1),
@@ -74,7 +74,7 @@ def draw(margin: float, corner: float | SMOOTH) -> Image.Image:
 
 def main() -> None:
     draw(**APPLE).resize((512, 512), Image.Resampling.LANCZOS).save(ASSETS / "icon.png")
-    draw(**WINDOWS).save(ASSETS / "icon.ico", sizes=[(n, n) for n in ICO_SIZES])  # Pillow scales it to each size
+    draw(**WINDOWS).save(ASSETS / "icon.ico", sizes=[(n, n) for n in ICO_SIZES])  # Pillow scales to each size
     print(f"Wrote icon.png and icon.ico to {ASSETS}")
 
 

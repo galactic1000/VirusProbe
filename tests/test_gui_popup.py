@@ -16,9 +16,9 @@ def test_shows_in_a_corner_and_fades_out(toast, tk_root) -> None:
     window = toast._notice.toplevel
     window.update_idletasks()
     system = tk_root.tk.call("tk", "windowingsystem")
-    if system != "x11":  # X11 reports what a window manager confirmed, and none manages this window
+    if system != "x11":  # X11 needs a window manager
         assert window.attributes("-topmost")
-    if system != "aqua":  # a Mac gets a tooltip-style window instead
+    if system != "aqua":  # Macs get a tooltip-style window
         assert window.overrideredirect()
     assert window.winfo_x() + window.winfo_reqwidth() <= tk_root.winfo_screenwidth()
     assert window.winfo_y() + window.winfo_reqheight() <= tk_root.winfo_screenheight()
@@ -45,14 +45,17 @@ def test_shows_the_apps_icon(toast) -> None:
 
 def test_a_new_notice_replaces_the_old_one(toast, tk_root) -> None:
     tk_root.tk.eval("set ::errors {}; proc bgerror {message} {lappend ::errors $message}")
-    toast.show("Scan complete", "1 clean")
-    first = toast._notice.toplevel
-    toast.show("Upload complete", "1 malicious")
-    assert not first.winfo_exists() and toast._notice.toplevel.winfo_exists()
-    for _ in range(10):  # long enough for a fade step
-        tk_root.after(10)
-        tk_root.update()
-    assert tk_root.tk.eval("set ::errors") == ""
+    try:
+        toast.show("Scan complete", "1 clean")
+        first = toast._notice.toplevel
+        toast.show("Upload complete", "1 malicious")
+        assert not first.winfo_exists() and toast._notice.toplevel.winfo_exists()
+        for _ in range(10):  # long enough for a fade step
+            tk_root.after(10)
+            tk_root.update()
+        assert tk_root.tk.eval("set ::errors") == ""
+    finally:
+        tk_root.tk.eval("rename bgerror {}; unset ::errors")
 
 
 def test_a_click_brings_the_app_forward(toast, tk_root, mocker) -> None:
@@ -62,7 +65,7 @@ def test_a_click_brings_the_app_forward(toast, tk_root, mocker) -> None:
     toast.show("Scan complete", "1 clean")
     window = toast._notice.toplevel
     message = toast._notice.container.grid_content(row=1, column=1)[0]
-    message.event_generate("<Button-1>")  # anywhere on it, not only its edge
+    message.event_generate("<Button-1>")  # anywhere on it
     tk_root.update()
     assert toast._notice is None and not window.winfo_exists()  # at once, not faded
     deiconify.assert_called_once()
@@ -90,7 +93,7 @@ def _active(menu) -> str:
 
 def test_menu_arrows_skip_the_divider_and_wrap_around(menu) -> None:
     menu, _ = menu
-    menu._move(-1)  # nothing highlighted: Up goes to the last item
+    menu._move(-1)  # none highlighted: Up goes last
     assert _active(menu) == "Remove"
     menu._move(1)
     assert _active(menu) == "Open"

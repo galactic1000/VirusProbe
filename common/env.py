@@ -48,9 +48,9 @@ def _drop_byte_order_mark() -> None:
 
 def load_env_file() -> None:
     try:
-        text = DOTENV_PATH.read_text(encoding="utf-8-sig")  # UTF-8, with or without a byte-order mark
+        text = DOTENV_PATH.read_text(encoding="utf-8-sig")  # with or without a BOM
     except (OSError, UnicodeDecodeError):
-        return  # missing, unreadable, or not UTF-8: run on what's in the environment
+        return  # use the environment as is
     dotenv.load_dotenv(stream=io.StringIO(text), override=False)
 
 
@@ -209,7 +209,7 @@ def _remove_env(var: str) -> bool:
     """Take a setting out of .env (deleting the file once it's empty) and out of this process."""
     removed = False
     if DOTENV_PATH.exists():
-        _drop_byte_order_mark()  # or a setting on the first line isn't found
+        _drop_byte_order_mark()  # else the first setting is missed
         if var in dotenv.dotenv_values(DOTENV_PATH):
             removed, _ = dotenv.unset_key(DOTENV_PATH, var)
         if not DOTENV_PATH.read_text(encoding="utf-8").strip():

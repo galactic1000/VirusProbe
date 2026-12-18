@@ -12,15 +12,16 @@ def runner():
     r.close()
 
 
+async def _one() -> int:
+    return 1
+
+
 # -- submit ----------------------------------------------------------------------
 
 
 def test_thread_starts_on_first_submit(runner) -> None:
-    async def _coro():
-        return 1
-
     assert not runner._thread.is_alive()
-    runner.submit(_coro()).result(timeout=2)
+    runner.submit(_one()).result(timeout=2)
     assert runner._thread.is_alive()
 
 
@@ -52,10 +53,7 @@ def test_submit_runs_concurrently(runner) -> None:
 
 
 def test_close_stops_the_thread_and_can_be_repeated(runner) -> None:
-    async def _coro():
-        return 1
-
-    runner.submit(_coro()).result(timeout=2)
+    runner.submit(_one()).result(timeout=2)
     thread = runner._thread
     runner.close()
     thread.join(timeout=2)
@@ -64,21 +62,15 @@ def test_close_stops_the_thread_and_can_be_repeated(runner) -> None:
     runner.close()  # a second close does nothing
 
 
-def test_submit_after_close_raises() -> None:
-    r = BackgroundAsyncRunner()
-    r.close()
-
-    async def _coro():
-        return 1
-
-    coro = _coro()
+def test_submit_after_close_raises(runner) -> None:
+    runner.close()
+    coro = _one()
     with pytest.raises(RuntimeError, match="not available"):
-        r.submit(coro)
+        runner.submit(coro)
     coro.close()
 
 
-def test_close_cancels_pending_tasks() -> None:
-    r = BackgroundAsyncRunner()
+def test_close_cancels_pending_tasks(runner) -> None:
     started = asyncio.Event()
     cancelled = asyncio.Event()
 
@@ -90,11 +82,7 @@ def test_close_cancels_pending_tasks() -> None:
             cancelled.set()
             raise
 
-    r.submit(_long_running())
-    r.submit(_wait_for_event(started)).result(timeout=2)
-    r.close()
+    runner.submit(_long_running())
+    runner.submit(asyncio.wait_for(started.wait(), timeout=2)).result(timeout=2)
+    runner.close()
     assert cancelled.is_set()
-
-
-async def _wait_for_event(ev: asyncio.Event) -> None:
-    await asyncio.wait_for(ev.wait(), timeout=2)

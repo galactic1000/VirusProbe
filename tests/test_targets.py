@@ -4,11 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from common.models import ScanTarget, ScanTargetKind
+from common.models import ScanTarget
+from common.models import ScanTargetKind as K
 from common.targets import detect, email_domain, indicator_lines, normalize, refang, unique
 from common.tlds import TLDS, load_tlds
 
-H, U, D, IP = ScanTargetKind.HASH, ScanTargetKind.URL, ScanTargetKind.DOMAIN, ScanTargetKind.IP
+H, U, D, IP = K.HASH, K.URL, K.DOMAIN, K.IP
 
 
 @pytest.mark.parametrize(("text", "kind", "value"), [
@@ -60,8 +61,8 @@ def test_unique_compares_canonical_forms_and_keeps_order() -> None:
         ScanTarget(H, "A" * 64),
         ScanTarget(D, "b.example.com."),
         ScanTarget(H, "a" * 64),
-        ScanTarget(ScanTargetKind.FILE, "C:/x.bin"),
-        ScanTarget(ScanTargetKind.FILE, "C:/x.bin"),
+        ScanTarget(K.FILE, "C:/x.bin"),
+        ScanTarget(K.FILE, "C:/x.bin"),
         ScanTarget(H, "junk"),
         ScanTarget(H, " junk "),
     ]
@@ -75,18 +76,20 @@ def test_unique_compares_canonical_forms_and_keeps_order() -> None:
     ("a\u200db.com", None),  # a hidden joiner is refused, not silently dropped
 ])
 def test_international_domains(text, expected) -> None:
-    assert normalize(ScanTargetKind.DOMAIN, text) == expected
+    assert normalize(D, text) == expected
 
 
 def test_an_ipv4_mapped_address_is_the_ipv4_address() -> None:
-    assert normalize(ScanTargetKind.IP, "::ffff:203.0.113.5") == "203.0.113.5"
+    assert normalize(IP, "::ffff:203.0.113.5") == "203.0.113.5"
 
 
 def test_one_lookup_per_url_however_it_is_spelled() -> None:
-    spellings = ["http://example.com", "http://example.com/", "HTTP://Example.com/", "http://example.com./", "http://example.com:80/"]
+    spellings = [
+        "http://example.com", "http://example.com/", "HTTP://Example.com/", "http://example.com./", "http://example.com:80/"
+    ]
     assert [t.value for t in unique([detect(s) for s in spellings])] == ["http://example.com/"]
-    assert normalize(ScanTargetKind.URL, "https://u:p@Example.com:8443/a?b#c") == "https://u:p@example.com:8443/a?b#c"
-    assert normalize(ScanTargetKind.URL, "http://[2001:DB8::1]/x") == "http://[2001:db8::1]/x"
+    assert normalize(U, "https://u:p@Example.com:8443/a?b#c") == "https://u:p@example.com:8443/a?b#c"
+    assert normalize(U, "http://[2001:DB8::1]/x") == "http://[2001:db8::1]/x"
 
 
 def test_refanging_leaves_a_real_path_alone() -> None:
@@ -195,10 +198,10 @@ def test_email_domain(text, domain) -> None:
 
 
 @pytest.mark.parametrize(("text", "kind", "value"), [
-    ("duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion", ScanTargetKind.DOMAIN,
+    ("duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion", D,
      "duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion"),
-    ("hxxp://abc[.]onion/login", ScanTargetKind.URL, "http://abc.onion/login"),
-    ("example.bit", ScanTargetKind.DOMAIN, "example.bit"),
+    ("hxxp://abc[.]onion/login", U, "http://abc.onion/login"),
+    ("example.bit", D, "example.bit"),
 ])
 def test_tor_and_namecoin_addresses_are_recognised(text, kind, value) -> None:
     assert detect(text) == ScanTarget(kind, value)

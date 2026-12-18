@@ -1,13 +1,16 @@
+import errno
 import json
 import sqlite3
 import sys
+from pathlib import Path
 
 import pytest
 import vt
 
 import cli.app as cli_app
 from cli.app import _build_parser
-from common.models import ResultStatus, ScanResult, ScanTargetKind, Stats, ThreatLevel
+from common.models import ResultStatus, ScanResult, Stats, ThreatLevel
+from common.models import ScanTargetKind as K
 from common.service_results import cancelled_result, found_result
 
 API_KEY = "a" * 64  # well-formed: 64 hex characters
@@ -20,14 +23,14 @@ def _clean_results(targets) -> list[ScanResult]:
     """One Clean result per target; a folder reports as one file."""
     results = []
     for target in targets:
-        kind = ScanTargetKind.FILE if target.kind is ScanTargetKind.DIRECTORY else target.kind
+        kind = K.FILE if target.kind is K.DIRECTORY else target.kind
         results.append(found_result(kind, target.value, CLEAN_STATS))
     return results
 
 
 def _hash_result(threat_level: ThreatLevel, **fields) -> ScanResult:
     """A hash lookup's result, with the item as production reports it: the hash itself."""
-    return ScanResult(item=SHA256, kind=ScanTargetKind.HASH, file_hash=SHA256, threat_level=threat_level, **fields)
+    return ScanResult(item=SHA256, kind=K.HASH, file_hash=SHA256, threat_level=threat_level, **fields)
 
 
 class FakeService:
@@ -176,7 +179,7 @@ def test_clear_api_key_with_a_scan_using_another_key(monkeypatch, mocker) -> Non
     captured = _capture_targets(mocker)
     _run_main(monkeypatch, ["cli.py", "--clear-api-key", "--api-key", "b" * 64, "-s", SHA256])
     remove.assert_called_once()
-    assert captured  # the scan ran, with the key given
+    assert captured  # ran with the given key
 
 
 @pytest.mark.parametrize("saved_key", [None, "short-key"], ids=["missing", "malformed"])
@@ -190,7 +193,7 @@ def test_directory_and_files_can_be_mixed(mocker, monkeypatch, tmp_path) -> None
     sample.write_bytes(b"a")
     captured = _capture_targets(mocker)
     _run_main(monkeypatch, ["cli.py", "-d", str(tmp_path), "-f", str(sample)])
-    assert [t.kind for t in captured] == [ScanTargetKind.FILE, ScanTargetKind.DIRECTORY]
+    assert [t.kind for t in captured] == [K.FILE, K.DIRECTORY]
 
 
 @pytest.mark.usefixtures("valid_key")
@@ -496,16 +499,16 @@ def test_an_unusable_report_path_is_refused_before_scanning(mocker, monkeypatch,
 
 
 @pytest.mark.usefixtures("valid_key")
-def test_a_report_that_cannot_be_saved_keeps_the_fail_on_exit_code(mocker, monkeypatch, capsys) -> None:
-    _service_reporting(mocker, lambda targets, _: [found_result(ScanTargetKind.IP, "1.1.1.1", MALICIOUS_STATS)])
+def test_a_report_that_cannot_be_saved_beats_the_fail_on_exit_code(mocker, monkeypatch, capsys) -> None:
+    _service_reporting(mocker, lambda targets, _: [found_result(K.IP, "1.1.1.1", MALICIOUS_STATS)])
     mocker.patch.object(cli_app, "write_report", side_effect=PermissionError(13, "Access is denied"))
-    assert _exit_code(monkeypatch, ["cli.py", "-t", "1.1.1.1", "-o", "out.json", "--fail-on", "malicious"]) == 3
+    assert _exit_code(monkeypatch, ["cli.py", "-t", "1.1.1.1", "-o", "out.json", "--fail-on", "malicious"]) == 1
     assert "Couldn't save the report to out.json: Access is denied" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("valid_key")
 def test_a_report_that_cannot_be_saved_is_an_error(mocker, monkeypatch) -> None:
-    _service_reporting(mocker, lambda targets, _: [found_result(ScanTargetKind.IP, "1.1.1.1", CLEAN_STATS)])
+    _service_reporting(mocker, lambda targets, _: [found_result(K.IP, "1.1.1.1", CLEAN_STATS)])
     mocker.patch.object(cli_app, "write_report", side_effect=OSError(28, "No space left on device"))
     assert _exit_code(monkeypatch, ["cli.py", "-t", "1.1.1.1", "-o", "out.json"]) == 1
 
@@ -514,8 +517,8 @@ def test_a_report_that_cannot_be_saved_is_an_error(mocker, monkeypatch) -> None:
 def test_ctrl_c_does_not_print_every_unscanned_item(mocker, monkeypatch, capsys) -> None:
     def make(targets, cancel_event):
         cancel_event.set()
-        done = [found_result(ScanTargetKind.IP, f"10.0.0.{n}", CLEAN_STATS) for n in (1, 2)]
-        return done + [cancelled_result(ScanTargetKind.FILE, f"file{n}.bin") for n in range(298)]
+        done = [found_result(K.IP, f"10.0.0.{n}", CLEAN_STATS) for n in (1, 2)]
+        return done + [cancelled_result(K.FILE, f"file{n}.bin") for n in range(298)]
 
     _service_reporting(mocker, make)
     assert _exit_code(monkeypatch, ["cli.py", "-t", "10.0.0.1"]) == 130
@@ -527,7 +530,7 @@ def test_ctrl_c_does_not_print_every_unscanned_item(mocker, monkeypatch, capsys)
 
 @pytest.mark.usefixtures("valid_key")
 def test_ctrl_c_while_the_summary_prints_keeps_the_report(mocker, monkeypatch, tmp_path) -> None:
-    _service_reporting(mocker, lambda targets, _: [found_result(ScanTargetKind.IP, "1.1.1.1", CLEAN_STATS)])
+    _service_reporting(mocker, lambda targets, _: [found_result(K.IP, "1.1.1.1", CLEAN_STATS)])
     mocker.patch.object(cli_app, "print_scan_summary", side_effect=KeyboardInterrupt)
     assert _exit_code(monkeypatch, ["cli.py", "-t", "1.1.1.1", "-o", "out.json"]) == 130
     assert (tmp_path / "out.json").exists()
@@ -585,14 +588,28 @@ def test_a_missing_folder_is_skipped_like_a_missing_file(mocker, monkeypatch, ca
     assert "Skipping missing folder: no_such_folder" in capsys.readouterr().out
 
 
-def test_a_closed_pipe_stops_quietly(mocker, monkeypatch) -> None:
-    mocker.patch.object(cli_app, "_main", side_effect=BrokenPipeError)
+@pytest.mark.parametrize("error", [BrokenPipeError(errno.EPIPE, "Broken pipe"), OSError(errno.EINVAL, "Invalid")])
+def test_a_reader_quitting_early_stops_quietly_and_keeps_the_report(mocker, monkeypatch, capsys, error) -> None:
+    def closed(*_args):  # Windows reports it as EINVAL
+        raise error
+
+    def reader_quits(*_args, **_kwargs):  # `| head` has read enough
+        monkeypatch.setattr(sys, "stdout", mocker.Mock(write=closed, flush=closed))
+        closed()
+
+    _capture_targets(mocker)
+    mocker.patch.object(cli_app, "print_result", side_effect=reader_quits)
     dup2 = mocker.patch.object(cli_app.os, "dup2")
-    mocker.patch.object(cli_app.os, "open", return_value=99)
-    with pytest.raises(SystemExit) as exc:
-        cli_app.main()
-    assert exc.value.code == 1
+    assert _exit_code(monkeypatch, ["cli.py", "-s", SHA256, SHA256.replace("a", "b"), "-o", "report.json"]) == 1
+    assert capsys.readouterr().err == ""  # no "Scan aborted", no traceback
     dup2.assert_called_once()
+    assert Path("report.json").exists()
+
+
+def test_other_os_errors_are_not_taken_for_a_closed_pipe(mocker) -> None:
+    mocker.patch.object(cli_app, "_main", side_effect=OSError(errno.EIO, "I/O error"))
+    with pytest.raises(OSError, match="I/O error"):
+        cli_app.main()
 
 
 def test_a_file_name_given_as_an_item_gets_a_hint(mocker, monkeypatch, capsys) -> None:
@@ -612,7 +629,7 @@ def test_an_email_address_points_to_its_domain(mocker, monkeypatch, capsys, item
 
 
 @pytest.mark.parametrize(
-    "flag,dest",
+    ("flag", "dest"),
     [("-t", "targets"), ("-f", "files"), ("-s", "hashes"), ("--url", "urls"), ("--domain", "domains"), ("--ip", "ips")],
 )
 def test_a_repeated_option_adds_to_the_list(flag, dest) -> None:
@@ -635,7 +652,7 @@ def test_an_existing_report_that_cannot_be_overwritten_is_refused_before_scannin
 ) -> None:
     report = tmp_path / "results.csv"
     report.write_text("old")
-    report.chmod(0o444)  # read-only, as a report open in Excel is locked
+    report.chmod(0o444)  # as if open in Excel
     try:
         captured = _capture_targets(mocker)
         assert _exit_code(monkeypatch, ["cli.py", "-t", "1.1.1.1", "-o", str(report)]) == 2

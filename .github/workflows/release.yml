@@ -47,7 +47,7 @@ jobs:
         run: pip install -r .github/requirements-build.txt
 
       - name: Refresh the list of top-level domains
-        # If IANA can't be reached, the committed list is used.
+        # Falls back to the committed list.
         continue-on-error: true
         run: python scripts/update_tlds.py
 
@@ -55,9 +55,9 @@ jobs:
         run: pyinstaller scripts/VirusProbe-CLI.spec
 
       - name: Check the command-line tool runs
-        # Also proves the domain list was bundled.
+        # Exits 2 after loading the domain list.
         shell: bash
-        run: dist/VirusProbe-CLI --version
+        run: dist/VirusProbe-CLI --api-key "$(printf 'a%.0s' {1..64})" -t example.invalid || [ $? -eq 2 ]
 
       - name: Build the desktop app
         run: pyinstaller scripts/VirusProbe-GUI.spec
@@ -74,7 +74,7 @@ jobs:
             mv dist/VirusProbe-GUI release/VirusProbe-GUI-linux
           else
             mv dist/VirusProbe-CLI release/VirusProbe-CLI-macos
-            # ditto keeps the app's symlinks, which zip -r breaks.
+            # ditto keeps symlinks; zip -r breaks them.
             ditto -c -k --keepParent dist/VirusProbe-GUI.app release/VirusProbe-GUI-macos.zip
           fi
           ls -l release

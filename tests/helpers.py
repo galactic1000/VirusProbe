@@ -15,10 +15,6 @@ class FakeRateLimiter:
         return await call()
 
 
-def stats_dict(stats: Stats) -> dict[str, int]:
-    return stats._asdict()
-
-
 def vt_object(kind: str, object_id: str, attributes: dict[str, Any]) -> vt.Object:
     """A real vt.Object, so tests see the same types as production (e.g. UserDict, not dict)."""
     return vt.Object.from_dict({"type": kind, "id": object_id, "attributes": attributes})
@@ -49,7 +45,7 @@ class FakeVT:
     closed: bool = False
 
     def add(self, path: str, stats: Stats, **attributes: Any) -> None:
-        self.objects[path] = {"last_analysis_stats": stats_dict(stats), **attributes}
+        self.objects[path] = {"last_analysis_stats": stats._asdict(), **attributes}
 
     async def get_object_async(self, path: str) -> vt.Object:
         self.requests.append(path)
@@ -59,7 +55,7 @@ class FakeVT:
             if self.pending_polls > 0:
                 self.pending_polls -= 1
                 return vt_object("analysis", path, {"status": "queued", "stats": {}})
-            return vt_object("analysis", path, {"status": "completed", "stats": stats_dict(self.analysis_stats)})
+            return vt_object("analysis", path, {"status": "completed", "stats": self.analysis_stats._asdict()})
         if path in self.objects:
             return vt_object("object", path, self.objects[path])
         raise vt.APIError("NotFoundError", f"{path} not found")

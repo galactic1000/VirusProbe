@@ -150,6 +150,8 @@ so on), and can be given more than once.
 | 3 | `--fail-on` was given and something matched |
 | 130 | Stopped with Ctrl+C |
 
+A match for `--fail-on` gives 3 even if some items failed, but 1 if the report couldn't be saved.
+
 ## Desktop app
 
 `Add items` takes hashes, URLs, domains, and IPs, pasted or typed one per line, or loaded from a

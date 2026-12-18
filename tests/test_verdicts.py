@@ -64,14 +64,14 @@ def test_verdict_reasons(kind, stats, reason) -> None:
 
 def test_reason_reaches_results_display_and_reports(tmp_path, capsys) -> None:
     result = found_result(K.IP, "1.1.1.1", Stats(1, 0, 57, 34))
-    assert result.reason.startswith("Only 1 of 92")  # not empty, which every "in" below would accept
+    assert result.reason.startswith("Only 1 of 92")  # not empty, which "in" would accept
     assert (result.threat_level, result.to_dict()["reason"]) == (CLEAN, result.reason)
 
     print_result(result)
     assert result.reason in " ".join(capsys.readouterr().out.split())  # it may wrap
 
     write_report([result], str(tmp_path / "r.csv"), "csv")
-    with (tmp_path / "r.csv").open(newline="", encoding="utf-8") as f:
+    with (tmp_path / "r.csv").open(newline="", encoding="utf-8-sig") as f:
         assert next(csv.DictReader(f))["reason"] == result.reason
     for fmt in ("md", "txt"):
         write_report([result], str(tmp_path / f"r.{fmt}"), fmt)

@@ -56,7 +56,7 @@ def _md_cell(value: object) -> str:
 
 def _summary_lines(summary: dict[str, int], prefix: str) -> list[str]:
     order = ("total", "clean", "suspicious", "malicious", "not_found", "cancelled", "errors")
-    return [f"{prefix}{key.capitalize()}: {summary[key]}" for key in order]
+    return [f"{prefix}{key.replace('_', ' ').capitalize()}: {summary[key]}" for key in order]
 
 
 def _render_json(results: Sequence[ScanResult], generated_at: str) -> str:
@@ -113,7 +113,7 @@ def _render_txt(results: Sequence[ScanResult], generated_at: str) -> str:
             f"{r.item} [{r.kind}] - M:{r.malicious} S:{r.suspicious} H:{r.harmless} U:{r.undetected}"
             f" => {r.threat_level} ({r.status})"
         )
-        if r.reason or r.message:  # an error's message says what went wrong
+        if r.reason or r.message:
             line += f" - {r.reason or r.message}"
         if r.details:
             line += f" | {_details_text(r)}"
@@ -138,11 +138,11 @@ def write_report(results: Sequence[ScanResult], output_path: str, report_format:
     text = _RENDERERS[report_format](results, datetime.now().isoformat(timespec="seconds"))
     output = check_report_path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    # Without a byte-order mark, Excel misreads UTF-8 (café → cafÃ©).
+    # A BOM, or Excel misreads UTF-8.
     encoding = "utf-8-sig" if report_format == "csv" else "utf-8"
     with tempfile.NamedTemporaryFile(
         "w", encoding=encoding, newline="", dir=output.parent, prefix=f".{output.name}.", suffix=".tmp",
-        delete_on_close=False,  # still deleted when the block ends, if not renamed
+        delete_on_close=False,  # deleted at the end unless renamed
     ) as temp:
         temp.write(text)
         temp.close()

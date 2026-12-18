@@ -18,7 +18,7 @@ def test_contrast_runs_from_1_to_21() -> None:
 def test_pale_colours_are_darkened_on_white(colour) -> None:
     darker = readable(colour, WHITE, TEXT_ON_WHITE)
     assert contrast(darker, WHITE) >= 4.5
-    assert contrast(darker, WHITE) < 6  # only as far as needed: still its own colour
+    assert contrast(darker, WHITE) < 6  # only as far as needed
 
 
 def test_a_readable_colour_is_left_alone() -> None:

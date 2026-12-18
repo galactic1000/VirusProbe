@@ -58,18 +58,14 @@ def test_read_setting(monkeypatch, getter, var: str, value: str, expected) -> No
     (save_theme_mode_to_env, THEME_MODE_ENV_VAR, "light", "light"),
     (save_theme_mode_to_env, THEME_MODE_ENV_VAR, "invalid", None),
 ])
-def test_save_setting(mocker, monkeypatch, save, var: str, value, expected: str | None) -> None:
+def test_save_setting(mocker, save, var: str, value, expected: str | None) -> None:
     mocker.patch("common.env.dotenv.set_key")
-    monkeypatch.delenv(var, raising=False)
     save(value)
     assert os.environ.get(var) == expected
 
 
 @pytest.fixture
-def env_file(tmp_path, monkeypatch):
-    """conftest's scratch .env, with the settings these tests use unset."""
-    for var in (API_KEY_ENV_VAR, WORKERS_ENV_VAR, RPM_ENV_VAR):
-        monkeypatch.delenv(var, raising=False)
+def env_file(tmp_path):
     return tmp_path / ".env"
 
 
@@ -110,7 +106,7 @@ def test_a_file_that_is_not_utf8_is_skipped_rather_than_crashing(env_file) -> No
     env_file.write_text(f"VT_API_KEY={_OLD_KEY}\n", encoding="utf-16")  # PowerShell 5.1's `>`
     load_env_file()
     assert get_api_key() is None
-    with pytest.raises(UnicodeDecodeError):  # the GUI reports this; nothing is overwritten
+    with pytest.raises(UnicodeDecodeError):  # the GUI reports it; nothing overwritten
         save_requests_per_minute_to_env(10)
     assert env_file.read_text(encoding="utf-16") == f"VT_API_KEY={_OLD_KEY}\n"
 
@@ -150,11 +146,8 @@ def test_flags_read(monkeypatch, value, confirm, done, open_report) -> None:
     assert get_open_report() is open_report
 
 
-def test_flags_are_written_only_away_from_the_default(monkeypatch, env_file) -> None:
+def test_flags_are_written_only_away_from_the_default(env_file) -> None:
     env_file.write_text("VT_OTHER=value\n", encoding="utf-8")
-    monkeypatch.delenv(CONFIRM_CLEAR_ENV_VAR, raising=False)
-    monkeypatch.delenv(SETUP_DONE_ENV_VAR, raising=False)
-    monkeypatch.delenv(OPEN_REPORT_ENV_VAR, raising=False)
     save_confirm_clear_to_env(False)
     save_setup_done_to_env(True)
     save_open_report_to_env(False)

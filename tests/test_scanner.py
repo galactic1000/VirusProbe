@@ -10,7 +10,8 @@ import threading
 import pytest
 import vt
 
-from common.models import ResultStatus, ScanResult, ScanTarget, ScanTargetKind, Stats, ThreatLevel
+from common.models import ResultStatus, ScanResult, ScanTarget, Stats, ThreatLevel
+from common.models import ScanTargetKind as K
 from common.rate_limit import ScanCancelledError
 from common.service import ScannerService
 from common.service_results import extract_details
@@ -32,7 +33,7 @@ async def scan(service: ScannerService, *targets: ScanTarget, **kwargs) -> list[
 
 
 def target(kind: str, value: str, recursive: bool = False) -> ScanTarget:
-    return ScanTarget(ScanTargetKind(kind), value, recursive)
+    return ScanTarget(K(kind), value, recursive)
 
 
 # -- hashes ------------------------------------------------------------------
@@ -42,7 +43,7 @@ async def test_hash_found(make_scanner, fake_vt) -> None:
     label = {"suggested_threat_label": "trojan.emotet"}
     fake_vt.add(f"/files/{SHA256}", MALICIOUS_STATS, popular_threat_classification=label)
     [result] = await scan(make_scanner(), target("hash", SHA256.upper()))
-    assert (result.item, result.kind, result.file_hash) == (SHA256, ScanTargetKind.HASH, SHA256)
+    assert (result.item, result.kind, result.file_hash) == (SHA256, K.HASH, SHA256)
     assert result.stats == MALICIOUS_STATS
     assert result.threat_level is ThreatLevel.MALICIOUS
     assert result.details["threat_label"] == "trojan.emotet"
@@ -135,7 +136,7 @@ async def test_file_and_its_hash_share_a_cache_entry(make_scanner, fake_vt, file
 async def test_works_without_a_cache(make_scanner, fake_vt, tmp_path) -> None:
     fake_vt.add(f"/files/{SHA256}", CLEAN_STATS)
     service = make_scanner()
-    service._cache.path = tmp_path / "missing.txt" / "nested" / "db"  # can't be made: missing.txt is a file
+    service._cache.path = tmp_path / "missing.txt" / "nested" / "db"  # missing.txt is a file
     (tmp_path / "missing.txt").write_text("not a folder")
     [result] = await scan(service, target("hash", SHA256))
     assert result.stats == CLEAN_STATS
@@ -159,7 +160,7 @@ async def test_file_is_hashed_and_looked_up(make_scanner, fake_vt, file_factory)
     path = file_factory("sample.exe", b"MZ")
     fake_vt.add(f"/files/{sha256(b'MZ')}", MALICIOUS_STATS)
     [result] = await scan(make_scanner(), ScanTarget.from_file_path(str(path)))
-    assert (result.item, result.kind, result.file_hash) == (str(path), ScanTargetKind.FILE, sha256(b"MZ"))
+    assert (result.item, result.kind, result.file_hash) == (str(path), K.FILE, sha256(b"MZ"))
     assert result.threat_level is ThreatLevel.MALICIOUS
 
 
@@ -202,7 +203,7 @@ async def test_url_lookup(make_scanner, fake_vt) -> None:
     url = "https://evil.example.com/login"
     fake_vt.add(f"/urls/{vt.url_id(url)}", MALICIOUS_STATS, title="Sign in")
     [result] = await scan(make_scanner(), target("url", url))
-    assert (result.item, result.kind) == (url, ScanTargetKind.URL)
+    assert (result.item, result.kind) == (url, K.URL)
     assert result.threat_level is ThreatLevel.MALICIOUS
     assert result.details["title"] == "Sign in"
 
@@ -223,7 +224,7 @@ async def test_domain_lookup(make_scanner, fake_vt) -> None:
     fake_vt.add("/domains/example.com", CLEAN_STATS, categories=categories)
     [result] = await scan(make_scanner(), target("domain", "EXAMPLE.com."))
     assert result.item == "example.com"
-    # One list: vendor tags dropped, case-only duplicates merged.
+    # One list: tags dropped, duplicates merged.
     assert result.details["categories"] == "education, reference"
 
 
@@ -347,7 +348,7 @@ async def test_hash_lookups_are_never_uploaded(make_scanner, fake_vt) -> None:
 async def test_unknown_url_is_submitted_when_enabled(make_scanner, fake_vt) -> None:
     [result] = await scan(make_scanner(upload_not_found=True), target("url", "https://new.example.com/"))
     assert fake_vt.submitted_urls == ["https://new.example.com/"]
-    assert result.was_uploaded and result.kind is ScanTargetKind.URL
+    assert result.was_uploaded and result.kind is K.URL
 
 
 async def test_after_an_upload_the_next_scan_looks_the_file_up_for_its_details(
@@ -358,7 +359,7 @@ async def test_after_an_upload_the_next_scan_looks_the_file_up_for_its_details(
     await scan(service, ScanTarget.from_file_path(str(path)))  # caches "not found", then uploads
     fake_vt.add(f"/files/{sha256(b'new')}", fake_vt.analysis_stats, type_description="Win32 EXE")
     [again] = await scan(make_scanner(), target("hash", sha256(b"new")))  # uploads off
-    assert not again.was_cached  # not the saved "not found", nor a verdict without details
+    assert not again.was_cached  # not the saved "not found"
     assert again.details == {"file_type": "Win32 EXE"}
 
 
@@ -416,8 +417,8 @@ async def test_submit_files_and_urls(make_scanner, fake_vt, file_factory) -> Non
     sample = file_factory("a.bin", b"a")
     targets = [
         ScanTarget.from_file_path(str(sample)),
-        ScanTarget(ScanTargetKind.URL, "hxxps://evil[.]example[.]com/x"),
-        ScanTarget(ScanTargetKind.DOMAIN, "evil.example.com"),
+        ScanTarget(K.URL, "hxxps://evil[.]example[.]com/x"),
+        ScanTarget(K.DOMAIN, "evil.example.com"),
     ]
     seen = []
     async with make_scanner() as service:
@@ -532,7 +533,7 @@ async def test_a_file_that_changes_during_upload_is_not_given_the_new_verdict(
     assert result.status is ResultStatus.ERROR
     assert "changed while it was being uploaded" in result.message
     [again] = await scan(make_scanner(), target("hash", sha256(b"version 1")))
-    assert not again.was_cached  # no verdict was saved under the old hash
+    assert not again.was_cached  # nothing saved under the old hash
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="NTFS junctions")
@@ -564,12 +565,12 @@ def test_threat_label_without_a_suggested_label() -> None:
         "popular_threat_name": [{"count": 3, "value": "emotet"}],
     }
     obj = vt_object("file", "x", {"popular_threat_classification": classification, "type_description": "Win32 EXE"})
-    assert extract_details(ScanTargetKind.FILE, obj) == {"threat_label": "trojan.emotet", "file_type": "Win32 EXE"}
+    assert extract_details(K.FILE, obj) == {"threat_label": "trojan.emotet", "file_type": "Win32 EXE"}
 
 
 def test_empty_vendor_categories_are_skipped() -> None:
     obj = vt_object("domain", "x", {"categories": {"A": "", "B": "news", "C": "News, , blogs"}})
-    assert extract_details(ScanTargetKind.DOMAIN, obj) == {"categories": "blogs, news"}
+    assert extract_details(K.DOMAIN, obj) == {"categories": "blogs, news"}
 
 
 def test_listing_a_folder_stops_when_cancelled(tmp_path) -> None:
@@ -625,7 +626,7 @@ def test_a_locked_root_folder_raises_even_when_errors_are_collected(tmp_path, un
 
 
 async def test_a_locked_subfolder_becomes_an_error_result(make_scanner, fake_vt, tmp_path, unreadable) -> None:
-    folder = tmp_path / "scanned"  # apart from the test's cache in tmp_path
+    folder = tmp_path / "scanned"  # away from the test's cache
     (folder / "locked").mkdir(parents=True)
     (folder / "a.txt").write_bytes(b"a")
     fake_vt.add(f"/files/{sha256(b'a')}", CLEAN_STATS)
