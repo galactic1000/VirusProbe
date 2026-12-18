@@ -5,6 +5,7 @@ import pytest
 from common import TOOL_VERSION, env
 from common.cache import ScanCache
 from common.models import Stats
+from gui import dialogs
 from gui.dialogs import KeyField, SettingsDialog, SetupDialog, read_settings
 from gui.model import Scanners, Settings
 
@@ -288,3 +289,13 @@ def test_an_error_makes_room_for_itself(built, mocker) -> None:
     box._on_save()
     assert box._toplevel.winfo_reqheight() > before
     assert box._scroller.master.winfo_reqheight() == box._body.winfo_reqheight()
+
+
+@pytest.mark.parametrize(("bg", "fg", "darker"), [("#ffffff", "#212529", True), ("#212529", "#ffffff", False)])
+def test_clear_button_yellow_is_darker_only_on_light_themes(monkeypatch, mocker, bg, fg, darker) -> None:
+    colors = mocker.Mock(warning="#ffc107", bg=bg, fg=fg)
+    monkeypatch.setattr(dialogs.ttk, "Style", lambda: mocker.Mock(colors=colors))
+    button = mocker.Mock()
+    dialogs._color_clear_button(button)
+    bootstyle = button.configure.call_args.kwargs["bootstyle"]
+    assert (bootstyle != "warning-outline") is darker

@@ -373,6 +373,7 @@ class MainWindow:
         muted = readable(mix(colors.fg, colors.bg, 0.4), colors.bg, colors.fg)
         field = style.lookup("Treeview", "background") or colors.inputbg
         style.configure("Muted.TLabel", foreground=muted)
+        style.configure("Error.TLabel", foreground=readable(colors.danger, colors.bg, colors.fg))  # dim on dark
         style.configure("Placeholder.TLabel", foreground=muted, background=colors.inputbg)
         style.configure("Empty.TLabel", background=field, foreground=muted)
         # A faint line between headings marks the columns; the theme draws none.

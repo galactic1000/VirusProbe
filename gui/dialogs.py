@@ -96,7 +96,7 @@ class SetupDialog(Dialog):
         self._guide = ttk.Frame(pages)
         self._guide.grid(row=0, column=0, sticky=tk.NSEW)
         if self._note:
-            ttk.Label(self._guide, text=self._note, bootstyle="danger", wraplength=wrap).pack(
+            ttk.Label(self._guide, text=self._note, style="Error.TLabel", wraplength=wrap).pack(
                 anchor=tk.W, pady=px((0, 10))
             )
         ttk.Label(self._guide, text="Welcome to VirusProbe", font=heading).pack(anchor=tk.W)
@@ -135,7 +135,7 @@ class SetupDialog(Dialog):
         key_field = KeyField(self._key_page, self._key)
         key_field.pack(anchor=tk.W)
         self._key_entry = key_field.entry
-        self._error_label = ttk.Label(self._key_page, textvariable=self._error, bootstyle="danger", wraplength=wrap)
+        self._error_label = ttk.Label(self._key_page, textvariable=self._error, style="Error.TLabel", wraplength=wrap)
         ttk.Label(
             self._key_page,
             text="It's saved in a .env file next to VirusProbe. You can change it any time in Settings.",
@@ -292,11 +292,9 @@ class SettingsDialog(Dialog):
         )
 
         cache_row = ttk.Frame(body)
-        # The theme's yellow is faint on white, so light themes get a darker one.
-        colors = ttk.Style().colors
-        darkest = readable(colors.warning, colors.bg, colors.fg)
-        yellow = "warning" if darkest == colors.warning else mix(colors.warning, darkest, 0.5)
-        clear_btn = ttk.Button(cache_row, text="Clear", command=self._on_clear_cache, bootstyle=f"{yellow}-outline")
+        clear_btn = ttk.Button(cache_row, text="Clear", command=self._on_clear_cache)
+        _color_clear_button(clear_btn)
+        clear_btn.bind("<<ThemeChanged>>", lambda _e: _color_clear_button(clear_btn), add=True)
         clear_btn.pack(side=tk.LEFT)
         ttk.Label(cache_row, textvariable=self._cache_status, style="Muted.TLabel").pack(side=tk.LEFT, padx=px((10, 0)))
         if self._clear_cache is None:
@@ -305,7 +303,7 @@ class SettingsDialog(Dialog):
         field("Cache", cache_row)
 
         # Takes no room until there's something to say.
-        self._error_label = ttk.Label(body, textvariable=self._error, bootstyle="danger")
+        self._error_label = ttk.Label(body, textvariable=self._error, style="Error.TLabel")
         self._error_label.grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=px((10, 0)))
         self._error_label.grid_remove()
         self._initial_focus = self._key_entry
@@ -412,6 +410,14 @@ class SettingsDialog(Dialog):
             self._fit()
             return
         self._toplevel.destroy()
+
+
+def _color_clear_button(button: ttk.Button) -> None:
+    """The theme's yellow is faint on white, so light themes get a darker one."""
+    colors = ttk.Style().colors
+    darkest = readable(colors.warning, colors.bg, colors.fg)
+    yellow = "warning" if darkest == colors.warning else mix(colors.warning, darkest, 0.5)
+    button.configure(bootstyle=f"{yellow}-outline")
 
 
 def check_api_key(text: str) -> str:
