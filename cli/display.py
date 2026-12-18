@@ -85,7 +85,7 @@ def _source(result: ScanResult) -> str:
 
 
 def print_banner() -> None:
-    print(format_colored(f"{TOOL_NAME} {TOOL_VERSION}", Style.BRIGHT + Fore.CYAN) + _dim(" · VirusTotal scanner"))
+    print(format_colored(f"{TOOL_NAME} {TOOL_VERSION}", Style.BRIGHT + Fore.CYAN) + _dim(" · A VirusTotal scanner"))
     print()
 
 

@@ -26,7 +26,7 @@ def out(capsys):
 
 def test_banner_is_one_line(out) -> None:
     print_banner()
-    assert out() == f"VirusProbe {TOOL_VERSION} · VirusTotal scanner\n\n"
+    assert out() == f"VirusProbe {TOOL_VERSION} · A VirusTotal scanner\n\n"
 
 
 def test_input_warnings(out) -> None:

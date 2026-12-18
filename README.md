@@ -58,8 +58,9 @@ VirusProbe-CLI -s 275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd
 
 ## What you can check
 
-- Files, and folders of files (`-r` to include subfolders). Only a file's SHA-256 is sent, unless
-  you choose to upload it; an upload sends the file and its name, never the folder it's in.
+- Files, and folders of files (`-r` to include subfolders; links aren't followed). Only a file's
+  SHA-256 is sent, unless you choose to upload it; an upload sends the file and its name, never the
+  folder it's in.
 - MD5, SHA-1, and SHA-256 hashes.
 - URLs, domains, and IPv4 and IPv6 addresses.
 
@@ -77,7 +78,7 @@ looked up:
 
 ```text
 $ VirusProbe-CLI -t 1.1.1.1 275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f
-VirusProbe 1.4.1 · VirusTotal scanner
+VirusProbe 1.4.1 · A VirusTotal scanner
 
 [1/2] IP      1.1.1.1
       Clean       1/92  Only 1 of 92 engines flags it as malicious; one listing alone is common for
@@ -100,7 +101,7 @@ lists anything that needs a look. If a script needs the results, write a JSON or
 Some examples:
 
 ```bash
-VirusProbe-CLI -f setup.exe driver.sys                      # files
+VirusProbe-CLI -f setup.exe driver.sys                       # files
 VirusProbe-CLI -d ./downloads -r                             # a folder and its subfolders
 VirusProbe-CLI -s HASH1 HASH2                                # hashes
 VirusProbe-CLI --url "hxxps://login-example[.]com/verify" --ip 203.0.113.7
@@ -126,7 +127,7 @@ VirusProbe-CLI -d ./samples --upload --upload-filter "*.exe" "*.dll"
 | `--upload-filter GLOB ...` | With `-u`, only upload files that match. `*.exe` matches the file name; a pattern with a slash, like `*/src/*.dll`, matches the full path. |
 | `--upload-timeout MINUTES` | With `-u`, how long to wait for a verdict (default 20; 0 waits as long as it takes) |
 | `-o, --output [FILE]` | Write a report. Without a name it's `scan_report_<date>_<time>`, ending in `.json` or the `--format` you chose. |
-| `--format {json,csv,txt,md}` | Report format (default: from the file name's extension; JSON if it has none) |
+| `--format {json,csv,txt,md}` | Report format (default: from the file name's extension; JSON if it has none, and an error if it's one it doesn't know) |
 | `--fail-on {malicious,suspicious}` | Exit with code 3 if anything is at least this bad |
 | `--rpm N` | Requests a minute allowed by your key (default 4, the free limit; 0 for no limit) |
 | `-w, --workers N` | Lookups at once (default: same as `--rpm`, or 4 with no limit) |
@@ -144,7 +145,7 @@ so on), and can be given more than once.
 | Code | Meaning |
 |---|---|
 | 0 | The scan finished. Threats found don't count as a failure, unless you use `--fail-on`. |
-| 1 | Some items failed, the report couldn't be saved, or the scan stopped early (a rejected key, quota used up) |
+| 1 | Some items failed, the report or cache couldn't be written, or the scan stopped early (a rejected key, quota used up) |
 | 2 | A mistake in the options, a report path that can't be written, or nothing to scan |
 | 3 | `--fail-on` was given and something matched |
 | 130 | Stopped with Ctrl+C |
@@ -171,7 +172,7 @@ anything unfinished stays in the list for next time.
 
 Keyboard shortcuts (Cmd instead of Ctrl on a Mac):
 
-| Keys | Does |
+| Keys | What it does |
 |---|---|
 | Ctrl+Enter or F5 | Scan, or cancel a running scan |
 | Ctrl+O | Add files |
@@ -204,7 +205,7 @@ checked:
 
 Anything is also Suspicious when 3 or more engines call it suspicious.
 
-The two columns differ because antivirus engines rarely flag a file by mistake, while URL, domain
+The two columns differ because antivirus engines rarely flag a file by mistake, while URL, domain,
 and IP verdicts come mostly from blocklists, where well-known services such as public DNS resolvers
 often turn up on one list. Bars are a share of the engines that answered, so they keep working as
 VirusTotal adds engines: with about 70 file engines, Malicious starts at 7.
