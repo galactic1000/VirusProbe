@@ -29,19 +29,15 @@ lazy from common import (
     ResultStatus,
     ScanResult,
     ScanTarget,
-    ScanTargetKind,
     describe_error,
-    detect,
     format_for_path,
-    indicator_lines,
     use_env_file_only,
     write_report,
 )
 lazy from common.service_scan import list_directory
-lazy from common.targets import hash_type, unrecognised_hint
 
 lazy from .async_runner import BackgroundAsyncRunner
-lazy from .dialogs import ConfirmDialog, SettingsDialog, SetupDialog
+lazy from .dialogs import AddItemsDialog, ConfirmDialog, SettingsDialog, SetupDialog
 lazy from .model import Scanners, Settings
 lazy from .popup import Toast
 lazy from .state import SCANNING, SUBMITTING, ItemList, Row
@@ -79,32 +75,6 @@ def add_mac_menu(
 
 def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
-
-
-def skipped_message(added: int, rejected: list[str]) -> str:
-    """Status after adding text: the first few lines skipped, and what they were likely meant as."""
-    names = ", ".join(line if len(line) <= 40 else line[:39] + "…" for line in rejected[:3])
-    if len(rejected) > 3:
-        names += f" and {len(rejected) - 3} more"
-    hints = (unrecognised_hint(line, "to scan a file, use the Files button or drop it here") for line in rejected)
-    unique_hints = list(dict.fromkeys(filter(None, hints)))[:2]
-    sentences = [f"Added {added}; skipped {names}: not a hash, URL, domain or IP"]
-    sentences += [hint[0].upper() + hint[1:] for hint in unique_hints]
-    return ". ".join(sentences)
-
-
-def describe_input(text: str) -> str | None:
-    """What the input box shows next to the text being typed."""
-    if not text.strip():
-        return None
-    if "\n" in text.strip():
-        return _plural(len(indicator_lines(text)), "line")
-    target = detect(text)
-    if target is None:
-        return "Not recognised"
-    if target.kind is ScanTargetKind.HASH:
-        return f"{hash_type(target.value)} hash"
-    return f"{target.kind.label} detected"
 
 
 _SUMMARY_ORDER = (
@@ -176,7 +146,8 @@ class VirusProbeGUI(ttk.Window):
         shortcuts: list[tuple[str, Callable[[], object], bool]] = [  # key, command, works mid-scan
             ("o", self.on_add_files, False),
             ("s", self.on_report, False),
-            ("l", self.focus_entry, False),
+            ("f", self.focus_search, True),
+            ("l", self.focus_search, True),
             ("Return", self.on_scan, True),
             ("KP_Enter", self.on_scan, True),
         ]
@@ -200,56 +171,11 @@ class VirusProbeGUI(ttk.Window):
 
         return run
 
-    def focus_entry(self) -> None:
-        self.view.entry.focus_set()
-        self.view.entry.select_range(0, tk.END)
+    def focus_search(self) -> None:
+        self.view.search_entry.focus_set()
+        self.view.search_entry.select_range(0, tk.END)
 
     # -- adding items ----------------------------------------------------------
-
-    def on_entry_changed(self, text: str) -> None:
-        self.view.show_placeholder(not text)
-        self.view.set_detected(describe_input(text))
-
-    def on_add(self) -> list[str]:
-        """Add what's typed in the box; return the lines that weren't recognised."""
-        if self.busy:
-            return []
-        text = self.view.entry_var.get()
-        if not text.strip():
-            return []
-        rejected = self.add_text(text)
-        if rejected and len(indicator_lines(text)) == 1:
-            self.view.entry_var.set(rejected[0])  # a single unrecognised line stays in the box to fix
-        else:
-            self.view.entry_var.set("")
-        return rejected
-
-    def on_paste(self) -> str | None:
-        """Pasting several lines adds them all, rather than squashing them into the box."""
-        try:
-            text = self.clipboard_get()
-        except tk.TclError:
-            return None
-        if "\n" not in text.strip():
-            return None
-        self.add_text(text)
-        return "break"
-
-    def add_text(self, text: str) -> list[str]:
-        """Add every recognised line of `text`; return the lines that weren't recognised."""
-        if self.busy:
-            return []
-        targets, rejected = [], []
-        for line in indicator_lines(text):
-            target = detect(line)
-            if target is None:
-                rejected.append(line)
-            else:
-                targets.append(target)
-        added = self._add_targets(targets)
-        if rejected:
-            self._set_status(skipped_message(added, rejected))
-        return rejected
 
     def on_add_files(self) -> None:
         self.add_paths(Querybox.get_open_filenames(self, title="Choose files to scan") or ())
@@ -259,24 +185,8 @@ class VirusProbeGUI(ttk.Window):
         if folder:
             self.add_paths([folder])
 
-    def on_import_list(self) -> None:
-        path = Querybox.get_open_filename(
-            self,
-            title="Import a list of hashes, URLs, domains or IPs",
-            filetypes=[("Text files", "*.txt *.csv *.ioc"), ("All files", "*.*")],
-        )
-        if not path:
-            return
-        try:
-            text = Path(path).read_text(encoding="utf-8-sig")
-        except OSError as exc:
-            Messagebox.show_error(f"Couldn't read {path}:\n{exc.strerror or exc}", title="Import list", parent=self)
-            return
-        except UnicodeDecodeError:
-            message = f"Couldn't read {path}:\nit isn't UTF-8 text. Save it as UTF-8 and try again."
-            Messagebox.show_error(message, title="Import list", parent=self)
-            return
-        self.add_text(text)
+    def on_add_items(self) -> None:
+        AddItemsDialog(self, self._add_targets).show()
 
     def on_drop(self, event: object) -> None:
         self.add_paths(self.tk.splitlist(getattr(event, "data", "")))
@@ -380,8 +290,6 @@ class VirusProbeGUI(ttk.Window):
     def on_scan(self) -> None:
         if self.busy:
             self._cancel()
-            return
-        if self.on_add():  # Scan takes what's typed too; stop if some wasn't recognised
             return
         rows = {row.iid: row for row in self.items.pending()}
         if self.settings.upload_mode == UPLOAD_AUTO:

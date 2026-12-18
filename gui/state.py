@@ -209,6 +209,11 @@ def sort_keys(row: Row) -> SortKeys:
     }
 
 
+def search_text(row: Row) -> str:
+    """What search looks in: the item (a file's full path) and its hash once known."""
+    return f"{row.target.value}\n{row.file_hash}".casefold()
+
+
 def _natural(text: str) -> tuple:
     """Case-insensitive, with numbers inside compared as numbers: report2 before report10."""
     parts = re.split(r"(\d+)", text.casefold())  # text and numbers take turns, so the types line up
@@ -225,35 +230,40 @@ class _Reversed:
 
 
 class TableRows:
-    """Which rows the table shows (all, or one verdict), in the order added or sorted by a column."""
+    """Which rows the table shows (by verdict and search), in the order added or sorted by a column."""
 
     def __init__(self) -> None:
         self.level: ThreatLevel | None = None  # None shows everything
+        self.query = ""  # casefolded; empty matches everything
         self.sort: tuple[str, bool] | None = None  # (column, reversed); None: the order added
         self._levels: dict[str, ThreatLevel | None] = {}  # in the order rows were added
         self._keys: dict[str, SortKeys] = {}
+        self._texts: dict[str, str] = {}  # what search looks in
         self._positions: dict[str, int] = {}
         self._next_position = itertools.count()
 
     def __len__(self) -> int:
         return len(self._levels)
 
-    def update(self, iid: str, level: ThreatLevel | None, keys: SortKeys | None = None) -> None:
+    def update(self, iid: str, level: ThreatLevel | None, keys: SortKeys | None = None, text: str = "") -> None:
         """Track a new row, or a row whose verdict changed (None: no verdict yet)."""
         if iid not in self._positions:
             self._positions[iid] = next(self._next_position)
         self._levels[iid] = level
         self._keys[iid] = keys or {}
+        self._texts[iid] = text
 
     def remove(self, iids: Iterable[str]) -> None:
         for iid in iids:
             self._levels.pop(iid, None)
             self._keys.pop(iid, None)
+            self._texts.pop(iid, None)
             self._positions.pop(iid, None)
 
     def clear(self) -> None:
         self._levels.clear()
         self._keys.clear()
+        self._texts.clear()
         self._positions.clear()
 
     def toggle_sort(self, column: str) -> None:
@@ -266,7 +276,8 @@ class TableRows:
             self.sort = None
 
     def shows(self, iid: str) -> bool:
-        return self.level is None or self._levels.get(iid) is self.level
+        level = self.level is None or self._levels.get(iid) is self.level
+        return level and self.query in self._texts.get(iid, "")
 
     def all(self) -> list[str]:
         return list(self._levels)

@@ -151,13 +151,15 @@ so on), and can be given more than once.
 
 ## Desktop app
 
-Type or paste into the box at the top and press Enter; the box shows what it thinks each item is.
-Pasting several lines adds them all. You can also use `Files`, `Folder` or `Import list`, or
-drop files and folders onto the window. Press `Scan` to check everything that's waiting; while it
-runs, the same button cancels, and anything unfinished stays in the list for next time.
+`Add items` takes hashes, URLs, domains and IPs, pasted or typed one per line, or loaded from a
+file; `Files` and `Folder` add files, and you can also drop files and folders onto the window.
+Press `Scan` to check everything that's waiting; while it runs, the same button cancels, and
+anything unfinished stays in the list for next time.
 
-- The buttons above the table filter by verdict and show how many of each there are. Click a
-  column heading to sort, and click again to reverse.
+- The box at the top searches the list by name, path or hash: press Enter or the search button.
+  Clear it, or press Esc, to see everything again.
+- The buttons above the table filter by verdict and show how many of each there are; they work
+  together with the search. Click a column heading to sort, and click again to reverse.
 - Select a row to see its details underneath, with a link to its VirusTotal page. Double-click a
   row to open that page.
 - Right-click a row (or press the Menu key) to open it, copy it, upload it, or remove it.
@@ -174,7 +176,7 @@ Keyboard shortcuts (Cmd instead of Ctrl on a Mac):
 | Ctrl+Enter or F5 | Scan, or cancel a running scan |
 | Ctrl+O | Add files |
 | Ctrl+S | Save report |
-| Ctrl+L | Go to the input box |
+| Ctrl+F or Ctrl+L | Go to the search box |
 | Ctrl+C / Delete | Copy / remove the selected rows |
 | Ctrl+, | Settings |
 | Ctrl+Q | Quit (Linux and Mac; Alt+F4 on Windows) |

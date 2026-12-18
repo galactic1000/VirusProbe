@@ -4,10 +4,12 @@ import pytest
 
 from common import TOOL_VERSION, env
 from common.cache import ScanCache
-from common.models import Stats
+from common.models import ScanTarget, ScanTargetKind, Stats
 from gui import dialogs
-from gui.dialogs import KeyField, SettingsDialog, SetupDialog, read_settings
+from gui.dialogs import AddItemsDialog, KeyField, SettingsDialog, SetupDialog, read_settings
 from gui.model import Scanners, Settings
+
+K = ScanTargetKind
 
 
 @pytest.fixture
@@ -299,3 +301,52 @@ def test_clear_button_yellow_is_darker_only_on_light_themes(monkeypatch, mocker,
     dialogs._color_clear_button(button)
     bootstyle = button.configure.call_args.kwargs["bootstyle"]
     assert (bootstyle != "warning-outline") is darker
+
+
+@pytest.fixture
+def add_items(tk_root, mocker):
+    box = AddItemsDialog(tk_root, mocker.Mock())
+    box.build()
+    yield box
+    if box._toplevel.winfo_exists():
+        box._toplevel.destroy()
+
+
+def test_add_items_adds_every_line_and_closes(add_items) -> None:
+    add_items._box.insert("end", "# feed\nevil[.]example[.]com\n\n8.8.8.8")
+    add_items._on_add()
+    add_items._add.assert_called_once_with([ScanTarget(K.DOMAIN, "evil.example.com"), ScanTarget(K.IP, "8.8.8.8")])
+    assert not add_items._toplevel.winfo_exists()
+
+
+def test_lines_that_are_not_recognised_stay_to_fix(add_items) -> None:
+    add_items._box.insert("end", "8.8.8.8\ninvoice.pdf\nnonsense here")
+    add_items._on_add()
+    add_items._add.assert_called_once_with([ScanTarget(K.IP, "8.8.8.8")])
+    assert add_items._text() == "invoice.pdf\nnonsense here"
+    assert add_items._error.get() == "Added 1. The rest aren't a hash, URL, domain or IP."
+
+
+def test_add_items_needs_something_to_add(add_items) -> None:
+    add_items._box.insert("end", "  \n# just a comment")
+    add_items._on_add()
+    add_items._add.assert_not_called()
+    assert add_items._error.get() == "Paste or type something to add first."
+
+
+def test_a_list_file_is_added_after_what_was_typed(add_items, mocker, tmp_path) -> None:
+    iocs = tmp_path / "iocs.txt"
+    iocs.write_text("1.1.1.1\nexample.com\n", encoding="utf-8-sig")  # with a byte order mark
+    mocker.patch.object(dialogs.Querybox, "get_open_filename", return_value=str(iocs))
+    add_items._box.insert("end", "8.8.8.8")
+    add_items._on_load_file()
+    assert add_items._text() == "8.8.8.8\n1.1.1.1\nexample.com\n"
+
+
+def test_a_list_file_that_is_not_utf8_is_reported(add_items, mocker, tmp_path) -> None:
+    iocs = tmp_path / "iocs.txt"
+    iocs.write_text("1.1.1.1\n", encoding="utf-16")
+    mocker.patch.object(dialogs.Querybox, "get_open_filename", return_value=str(iocs))
+    add_items._on_load_file()
+    assert add_items._text() == ""
+    assert "isn't UTF-8 text" in add_items._error.get()

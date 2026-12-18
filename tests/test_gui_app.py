@@ -12,7 +12,7 @@ from common import UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
 from common.models import ScanTarget, ScanTargetKind, Stats, ThreatLevel
 from common.service_results import cancelled_result, error_result, found_result, not_found_result
 from gui import app as app_module
-from gui.app import describe_input, skipped_message, summarize
+from gui.app import summarize
 from gui.model import Settings
 from gui.state import PENDING, SCANNING, SUBMITTING
 
@@ -36,70 +36,13 @@ def _add(app, *targets: ScanTarget):
     return [app.items.add(target) for target in targets]
 
 
-# -- input box -------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("text,expected", [
-    ("", None),
-    ("   ", None),
-    ("a" * 64, "SHA-256 hash"),
-    ("d41d8cd98f00b204e9800998ecf8427e", "MD5 hash"),
-    ("hxxp://evil[.]example[.]com/x", "URL detected"),
-    ("evil.example.com", "Domain detected"),
-    ("10.0.0.1", "IP detected"),
-    ("hello there", "Not recognised"),
-    ("a.example.com\n# note\nb.example.com\n", "2 lines"),
-])
-def test_describe_input(text, expected) -> None:
-    assert describe_input(text) == expected
+# -- adding items -----------------------------------------------------------------
 
 
 def test_summarize() -> None:
     counts = {ThreatLevel.CLEAN: 3, ThreatLevel.MALICIOUS: 1, ThreatLevel.SUSPICIOUS: 0}
     assert summarize(counts) == "1 malicious, 3 clean"
     assert summarize({}) == "nothing checked"
-
-
-def test_add_text_adds_recognised_lines(app_stub) -> None:
-    rejected = app_stub.add_text("# feed\nevil[.]example[.]com\n8.8.8.8\nnonsense here\n8.8.8.8\n")
-    assert rejected == ["nonsense here"]
-    assert [row.target for row in app_stub.items] == [
-        ScanTarget(K.DOMAIN, "evil.example.com"),
-        ScanTarget(K.IP, "8.8.8.8"),
-    ]
-    [shown] = app_stub.view.show_rows.call_args.args
-    assert [row.target for row in shown] == [row.target for row in app_stub.items]
-    app_stub.view.status_var.set.assert_called_with(
-        "Added 2; skipped nonsense here: not a hash, URL, domain or IP"
-    )
-
-
-@pytest.mark.parametrize(
-    "text,left_in_box", [("a.example.com", ""), ("not valid", "not valid"), ("a.example.com\nnot valid", "")]
-)
-def test_on_add(app_stub, text, left_in_box) -> None:
-    app_stub.view.entry_var.get.return_value = text
-    app_stub.on_add()
-    app_stub.view.entry_var.set.assert_called_once_with(left_in_box)
-
-
-def test_on_add_does_nothing_while_busy(app_stub) -> None:
-    app_stub.busy = SCANNING
-    app_stub.view.entry_var.get.return_value = "a.example.com"
-    app_stub.on_add()
-    assert len(app_stub.items) == 0
-
-
-def test_multi_line_paste_adds_every_line(app_stub, mocker) -> None:
-    mocker.patch.object(app_stub, "clipboard_get", return_value="a.example.com\nb.example.com\n", create=True)
-    assert app_stub.on_paste() == "break"
-    assert len(app_stub.items) == 2
-
-
-def test_single_line_paste_goes_into_the_box(app_stub, mocker) -> None:
-    mocker.patch.object(app_stub, "clipboard_get", return_value="a.example.com\n", create=True)
-    assert app_stub.on_paste() is None
-    assert len(app_stub.items) == 0
 
 
 def test_add_paths_expands_folders(app_stub, file_factory, tmp_path) -> None:
@@ -626,53 +569,13 @@ def test_cancelling_the_files_dialog_adds_nothing(app_stub, mocker) -> None:
     assert list(app_stub.items) == []
 
 
-def test_a_list_with_a_byte_order_mark_is_imported(app_stub, mocker, tmp_path) -> None:
-    iocs = tmp_path / "iocs.txt"
-    iocs.write_text("1.1.1.1\nexample.com\n", encoding="utf-8-sig")
-    mocker.patch.object(app_module.Querybox, "get_open_filename", return_value=str(iocs))
-    app_stub.on_import_list()
+def test_add_items_adds_what_the_dialog_recognised(app_stub, mocker) -> None:
+    dialog = mocker.patch.object(app_module, "AddItemsDialog")
+    app_stub.on_add_items()
+    [add] = dialog.call_args.args[1:]
+    add([ScanTarget(K.IP, "1.1.1.1"), ScanTarget(K.DOMAIN, "example.com")])
     assert [row.target.value for row in app_stub.items] == ["1.1.1.1", "example.com"]
-
-
-def test_a_list_that_is_not_utf8_is_reported(app_stub, mocker, tmp_path) -> None:
-    iocs = tmp_path / "iocs.txt"
-    iocs.write_text("1.1.1.1\n", encoding="utf-16")
-    mocker.patch.object(app_module.Querybox, "get_open_filename", return_value=str(iocs))
-    error = mocker.patch.object(app_module.Messagebox, "show_error")
-    app_stub.on_import_list()
-    assert list(app_stub.items) == []
-    assert "isn't UTF-8 text" in error.call_args.args[0]
-
-
-def test_skipped_lines_are_named_with_a_hint_for_each_kind() -> None:
-    message = skipped_message(4, ["a@example.com", "invoice.pdf"])
-    assert message == (
-        "Added 4; skipped a@example.com, invoice.pdf: not a hash, URL, domain or IP. "
-        "VirusTotal can't check email addresses; to check the domain, use example.com. "
-        "To scan a file, use the Files button or drop it here"
-    )
-
-
-def test_many_skipped_lines_are_summarised() -> None:
-    message = skipped_message(0, ["one", "two", "three", "four", "five", "x" * 60])
-    assert message.startswith("Added 0; skipped one, two, three and 3 more: ")
-    assert message == skipped_message(0, ["one", "two", "three", "four", "five", "y"])  # the rest aren't listed
-    assert skipped_message(0, ["x" * 60]).startswith(f"Added 0; skipped {'x' * 39}…: ")
-
-
-def test_scan_adds_what_is_typed_first(app_stub, started) -> None:
-    app_stub.view.entry_var.get.return_value = "a.example.com"
-    app_stub.on_scan()
-    assert [row.target for row in app_stub.items] == [ScanTarget(K.DOMAIN, "a.example.com")]
-    assert app_stub.busy == SCANNING
-
-
-def test_scan_stops_when_typed_text_is_not_recognised(app_stub, started) -> None:
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.view.entry_var.get.return_value = "invoice.pdf"
-    app_stub.on_scan()
-    assert app_stub.busy is None  # left in the box to fix
-    app_stub.view.entry_var.set.assert_called_with("invoice.pdf")
+    app_stub.view.status_var.set.assert_called_with("2 items ready to scan")
 
 
 # -- the Mac menu bar -------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""The Settings dialog, the setup dialog shown when there's no API key, and questions with "Don't ask again"."""
+"""Settings, the setup shown when there's no API key, Add items, and questions with "Don't ask again"."""
 
 from typing import override
 lazy import tkinter as tk
@@ -6,17 +6,27 @@ lazy import webbrowser
 lazy from collections.abc import Callable
 lazy from dataclasses import replace
 lazy from functools import partial
+lazy from pathlib import Path
 lazy from tkinter import font as tkfont
 lazy from typing import Any
 
 import ttkbootstrap as ttk
 from ttkbootstrap.dialogs.base import Dialog
 from ttkbootstrap.dialogs.message import MessageDialog
+lazy from ttkbootstrap.dialogs import Querybox  # the OS file dialog; a themed one on Linux
 lazy from ttkbootstrap.utils import scale_size
-lazy from ttkbootstrap.widgets.scrolled import ScrolledFrame
+lazy from ttkbootstrap.widgets.scrolled import ScrolledFrame, ScrolledText
 
 from common import THEME_AUTO, THEME_DARK, THEME_LIGHT, UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
-lazy from common import API_KEY_RULE, TOOL_VERSION, default_workers, is_valid_api_key
+lazy from common import (
+    API_KEY_RULE,
+    TOOL_VERSION,
+    ScanTarget,
+    default_workers,
+    detect,
+    indicator_lines,
+    is_valid_api_key,
+)
 
 lazy from .model import Settings
 lazy from .style import link_button, mix, readable
@@ -205,6 +215,92 @@ class SetupDialog(Dialog):
             return
         self._result = key
         self._toplevel.destroy()
+
+
+class AddItemsDialog(Dialog):
+    """Paste, type or load hashes, URLs, domains and IPs. Unrecognised lines stay in the box to fix."""
+
+    def __init__(self, parent: tk.Misc, add: Callable[[list[ScanTarget]], object]) -> None:
+        super().__init__(parent, "Add items")
+        self._add = add
+        self._error = tk.StringVar()
+
+    @override
+    def create_body(self, master: tk.Misc) -> None:
+        px = partial(scale_size, master)
+        body = ttk.Frame(master, padding=px((20, 16, 20, 4)))
+        body.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(body, text="Paste or type hashes, URLs, domains or IP addresses, one per line.").pack(anchor=tk.W)
+        self._box = ScrolledText(body, width=64, height=12, wrap=tk.NONE, auto_hide=True)
+        self._box.pack(fill=tk.BOTH, expand=True, pady=px((8, 0)))
+        self._error_label = ttk.Label(body, textvariable=self._error, style="Error.TLabel")
+        self._initial_focus = self._box.text
+
+    @override
+    def create_buttonbox(self, master: tk.Misc) -> None:
+        px = partial(scale_size, master)
+        buttons = ttk.Frame(master, padding=px((20, 8, 20, 16)))
+        buttons.pack(fill=tk.X)
+        ttk.Button(
+            buttons, text="Load file…", icon="file-earmark-text", command=self._on_load_file,
+            bootstyle="neutral-outline",
+        ).pack(side=tk.LEFT)
+        ttk.Button(buttons, text="Add", command=self._on_add, bootstyle="primary").pack(side=tk.RIGHT)
+        ttk.Button(buttons, text="Cancel", command=self._toplevel.destroy, bootstyle="neutral-outline").pack(
+            side=tk.RIGHT, padx=px((0, 8))
+        )
+        self._toplevel.bind("<Control-Return>", lambda _e: self._on_add())  # Enter alone starts a new line
+
+    def _on_load_file(self) -> None:
+        path = Querybox.get_open_filename(
+            self._toplevel,
+            title="Load a list of hashes, URLs, domains or IPs",
+            filetypes=[("Text files", "*.txt *.csv *.ioc"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            text = Path(path).read_text(encoding="utf-8-sig")
+        except OSError as exc:
+            self._show_error(f"Couldn't read {path}: {exc.strerror or exc}")
+            return
+        except UnicodeDecodeError:
+            self._show_error(f"Couldn't read {path}: it isn't UTF-8 text. Save it as UTF-8 and try again.")
+            return
+        if (typed := self._text()) and not typed.endswith("\n"):
+            self._box.insert(tk.END, "\n")
+        self._box.insert(tk.END, text)
+        self._error_label.pack_forget()
+
+    def _on_add(self) -> None:
+        targets, rejected = [], []
+        for line in indicator_lines(self._text()):
+            if (target := detect(line)) is None:
+                rejected.append(line)
+            else:
+                targets.append(target)
+        if not targets and not rejected:
+            self._show_error("Paste or type something to add first.")
+            return
+        self._add(targets)
+        if not rejected:
+            self._toplevel.destroy()
+            return
+        self._box.delete("1.0", tk.END)
+        self._box.insert("1.0", "\n".join(rejected))
+        not_one = "a hash, URL, domain or IP"
+        self._show_error(f"Added {len(targets)}. The rest aren't {not_one}." if targets else f"These aren't {not_one}.")
+
+    def _text(self) -> str:
+        return self._box.get("1.0", "end-1c")
+
+    def _show_error(self, message: str) -> None:
+        top = self._toplevel
+        self._error.set(message)
+        self._error_label.configure(wraplength=self._box.winfo_reqwidth())
+        self._error_label.pack(anchor=tk.W, pady=scale_size(top, (8, 0)))
+        top.update_idletasks()
+        top.geometry(f"{top.winfo_reqwidth()}x{top.winfo_reqheight()}")  # Dialog fixes the size when it's built
 
 
 class SettingsDialog(Dialog):

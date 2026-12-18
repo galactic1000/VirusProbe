@@ -4,7 +4,7 @@ import pytest
 
 from common.models import ScanResult, ScanTarget, ScanTargetKind, Stats, ThreatLevel
 from common.service_results import cancelled_result, error_result, found_result, not_found_result
-from gui.state import PENDING, SCANNING, ItemList, Row, TableRows, sort_keys, virustotal_link
+from gui.state import PENDING, SCANNING, ItemList, Row, TableRows, search_text, sort_keys, virustotal_link
 
 K = ScanTargetKind
 
@@ -240,3 +240,23 @@ def test_copy_names_what_it_copies(target, file_hash, what) -> None:
     if file_hash:
         row.result = found_result(target.kind, target.value, Stats(0, 0, 1, 0), file_hash=file_hash)
     assert row.copy_what == what
+
+
+def test_search_looks_in_the_full_path_and_the_hash() -> None:
+    result = ScanResult("C:/Scans/Invoice.exe", K.FILE, file_hash="AB12CD")
+    assert search_text(Row("a", _file("C:/Scans/Invoice.exe"), result=result)) == "c:/scans/invoice.exe\nab12cd"
+
+
+def test_search_narrows_what_the_verdict_filter_shows() -> None:
+    table = TableRows()
+    table.update("a", ThreatLevel.CLEAN, text="c:/scans/report.pdf\n")
+    table.update("b", ThreatLevel.MALICIOUS, text="c:/scans/invoice.exe\nab12cd")
+    table.update("c", ThreatLevel.MALICIOUS, text="c:/old/report2.pdf\n")
+    table.query = "report"
+    assert table.shown() == ["a", "c"]
+    table.level = ThreatLevel.MALICIOUS
+    assert table.shown() == ["c"]
+    table.query = "ab12"
+    assert table.shown() == ["b"]
+    table.query = ""
+    assert table.shown() == ["b", "c"]

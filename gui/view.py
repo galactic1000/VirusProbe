@@ -19,7 +19,7 @@ lazy from common.targets import hash_type
 
 lazy from .app import VirusProbeGUI
 lazy from .popup import MenuItem, PopupMenu
-lazy from .state import Row, TableRows, sort_keys
+lazy from .state import Row, TableRows, search_text, sort_keys
 lazy from .style import READABLE, contrast, link_button, mix, readable
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -47,10 +47,11 @@ _ROW_TAG = frozendict({
     ThreatLevel.NOT_FOUND: "not-found",
     ThreatLevel.ERROR: "error",
 })
-_PLACEHOLDER = "Paste a hash, URL, domain or IP address and press Enter, or drop files"
-_EMPTY = "Drop files here, or paste hashes, URLs, domains and IPs above"
+_PLACEHOLDER = "Search by name, path or hash"
+_EMPTY = "Drop files here, or use Add items to paste hashes, URLs, domains and IPs"
 _NO_KEY = "First, add your VirusTotal API key; a free one works.\nClick here to set it up."
 _EMPTY_FILTERED = "Nothing here with this verdict. Choose All to see every item."
+_NO_MATCH = "Nothing matches the search."
 # Sizes at 100% display scaling (see _px).
 _IDENTITY_WIDTH = 260  # the drawer's left column
 _FIELD_WIDTH = 170  # the narrowest a column of fields gets
@@ -89,7 +90,7 @@ class MainWindow:
         self.underline_font = base.copy()
         self.underline_font.configure(underline=True)
 
-        self.entry_var = tk.StringVar()
+        self.search_var = tk.StringVar()
         self.status_var = tk.StringVar(value="Ready")
         self.header_var = tk.StringVar()
         self.filter_var = tk.StringVar(value=_ALL)
@@ -133,7 +134,7 @@ class MainWindow:
             widget.drop_target_register(DND_FILES)
             widget.dnd_bind("<<Drop>>", root.on_drop)
         ttk.Style().on_theme_change(lambda _style: self.refresh_theme())  # now, and after every theme switch
-        self.entry.focus_set()
+        self.search_entry.focus_set()
 
     # -- layout --------------------------------------------------------------
 
@@ -150,26 +151,30 @@ class MainWindow:
         self.settings_btn.pack(side=tk.RIGHT, padx=self._px((6, 0)))
         self.scan_btn = ttk.Button(bar, text="Scan", width=9, command=self.root.on_scan, bootstyle="primary")
         self.scan_btn.pack(side=tk.RIGHT, padx=self._px((8, 0)), fill=tk.Y)
-        self.entry = ttk.Entry(bar, textvariable=self.entry_var)
-        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=self._px(4))
-        self.entry.bind("<Return>", lambda _e: self.root.on_add())
-        self.entry.bind("<KP_Enter>", lambda _e: self.root.on_add())
-        self.entry.bind("<<Paste>>", lambda _e: self.root.on_paste())
-        self.placeholder = ttk.Label(self.entry, text=_PLACEHOLDER, style="Placeholder.TLabel", cursor="xterm")
-        self.placeholder.bind("<Button-1>", lambda _e: self.entry.focus_set())
-        self.chip = ttk.Label(self.entry, bootstyle="@info", padding=self._px((8, 1)))
-        self.entry_var.trace_add("write", lambda *_: self.root.on_entry_changed(self.entry_var.get()))
-        self.show_placeholder(True)
+        self.search_entry = ttk.Entry(bar, textvariable=self.search_var, style="Search.TEntry")
+        self.search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=self._px(4))
+        self.search_btn = ttk.Button(
+            self.search_entry, icon="search", command=self.search, style="Field.Flat.TButton", takefocus=False,
+            cursor="hand2",
+        )
+        self.search_btn.place(relx=1.0, x=-self._px(2), rely=0.5, anchor=tk.E)
+        for key in ("<Return>", "<KP_Enter>"):
+            self.search_entry.bind(key, lambda _e: self.search())
+        self.search_entry.bind("<Escape>", lambda _e: self.search_var.set(""))
+        self.placeholder = ttk.Label(self.search_entry, text=_PLACEHOLDER, style="Placeholder.TLabel", cursor="xterm")
+        self.placeholder.bind("<Button-1>", lambda _e: self.search_entry.focus_set())
+        self.search_var.trace_add("write", lambda *_: self._on_search_typed())
+        self._on_search_typed()
 
     def _build_filters(self, parent: tk.Misc) -> None:
         row = ttk.Frame(parent, padding=self._px((14, 0, 14, 10)))
         row.pack(fill=tk.X)
         # Packed first, so a narrow window squeezes the filters, not these.
         self.source_buttons = []
-        for text, icon, command in (
-            ("Import list", "list-ul", self.root.on_import_list),
+        for text, icon, command in (  # packed from the right
             ("Folder", "folder-plus", self.root.on_add_folder),
             ("Files", "file-earmark-plus", self.root.on_add_files),
+            ("Add items", "clipboard-plus", self.root.on_add_items),
         ):
             button = ttk.Button(row, text=text, icon=icon, command=command, bootstyle="neutral-outline")
             button.pack(side=tk.RIGHT, padx=self._px((6, 0)))
@@ -390,7 +395,7 @@ class MainWindow:
         style.configure(
             "Flat.TButton", foreground=colors.fg, background=colors.bg, relief=tk.FLAT, focuscolor=colors.fg
         )
-        # ttkbootstrap draws icons in these colours too.
+        # Icons take these colours too, but only from their own style, so the magnifier's repeats them.
         flat_colours = [
             ("disabled", style.lookup("TButton", "foreground", ["disabled"])),
             ("hover", "!disabled", colors.primary),
@@ -400,6 +405,10 @@ class MainWindow:
         style.map("Hyperlink.Flat.TButton", font=[("hover", "!disabled", self.underline_font)])
         style.configure("Error.TLabel", foreground=readable(colors.danger, colors.bg, colors.fg))  # dim on dark
         style.configure("Placeholder.TLabel", foreground=muted, background=colors.inputbg)
+        # The magnifier sits inside the search box: keep text clear of it.
+        style.configure("Search.TEntry", padding=self._px((6, 6, 34, 6)))
+        style.configure("Field.Flat.TButton", background=colors.inputbg, padding=self._px((6, 2)))
+        style.map("Field.Flat.TButton", foreground=flat_colours)
         style.configure("Empty.TLabel", background=field, foreground=muted)
         # A faint line between headings marks the columns; the theme draws none.
         heading = style.lookup("Treeview.Heading", "background") or colors.bg
@@ -480,20 +489,19 @@ class MainWindow:
         # The sash, a shade off the window so it can be seen.
         style.configure("Vertical.TPanedwindow", background=mix(colors.bg, colors.fg, 0.14))
 
-    # -- input bar -----------------------------------------------------------
+    # -- search --------------------------------------------------------------
 
-    def show_placeholder(self, visible: bool) -> None:
-        if visible:
-            self.placeholder.place(x=self._px(6), rely=0.5, anchor=tk.W)
-        else:
+    def _on_search_typed(self) -> None:
+        if self.search_var.get():
             self.placeholder.place_forget()
-
-    def set_detected(self, text: str | None) -> None:
-        if text:
-            self.chip.configure(text=text)
-            self.chip.place(relx=1.0, x=-self._px(6), rely=0.5, anchor=tk.E)
         else:
-            self.chip.place_forget()
+            self.placeholder.place(x=self._px(6), rely=0.5, anchor=tk.W)
+            if self._rows.query:  # cleared: show everything again without waiting for Enter
+                self.search()
+
+    def search(self) -> None:
+        self._rows.query = self.search_var.get().strip().casefold()
+        self._refilter()
 
     # -- table and filters ---------------------------------------------------
 
@@ -517,7 +525,7 @@ class MainWindow:
             self.tree.item(row.iid, values=values, tags=tags)
         else:
             self.tree.insert("", tk.END, iid=row.iid, values=values, tags=tags)
-        self._rows.update(row.iid, level, sort_keys(row))
+        self._rows.update(row.iid, level, sort_keys(row), search_text(row))
         self._sync_visibility(row.iid)
 
     def _sync_visibility(self, iid: str) -> None:
@@ -541,6 +549,10 @@ class MainWindow:
             value = _ALL
             self.filter_var.set(value)
         self._rows.level = ThreatLevel(value) if value else None
+        self._refilter()
+
+    def _refilter(self) -> None:
+        """Show the rows that the verdict filter and the search let through."""
         self._reorder()
         # Hidden rows leave selection() but Tk sends no <<TreeviewSelect>>, so update the drawer here.
         self.root.on_select()
@@ -591,7 +603,7 @@ class MainWindow:
         if len(self._rows) > len(self._hidden):
             message = None
         elif len(self._rows):
-            message = _EMPTY_FILTERED
+            message = _NO_MATCH if self._rows.query else _EMPTY_FILTERED
         elif self._has_key:
             message = _EMPTY
         else:
@@ -731,7 +743,7 @@ class MainWindow:
 
     def set_busy(self, busy: bool) -> None:
         state = tk.DISABLED if busy else tk.NORMAL
-        for widget in (self.entry, *self.source_buttons, self.clear_btn, self.report_btn, self.settings_btn):
+        for widget in (*self.source_buttons, self.clear_btn, self.report_btn, self.settings_btn):  # search still works
             widget.configure(state=state)
         self.scan_btn.configure(text="Cancel" if busy else "Scan", state=tk.NORMAL)
 

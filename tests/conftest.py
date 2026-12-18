@@ -101,7 +101,6 @@ def app_stub(mocker):
     app.items = ItemList()
     app.view = mocker.MagicMock()
     app.view.selected_iids.return_value = []
-    app.view.entry_var.get.return_value = ""
     app.scanners = mocker.MagicMock()
     app.runner = mocker.MagicMock()
     app.cancel_event = Event()
