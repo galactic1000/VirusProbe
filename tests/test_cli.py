@@ -612,10 +612,14 @@ def test_other_os_errors_are_not_taken_for_a_closed_pipe(mocker) -> None:
         cli_app.main()
 
 
-def test_a_file_name_given_as_an_item_gets_a_hint(mocker, monkeypatch, capsys) -> None:
+@pytest.mark.parametrize(("item", "hint"), [
+    ("invoice.pdf", "to scan a file, use -f"),
+    ("10.0.0.0/8", "VirusTotal can't check IP ranges; list the addresses one by one"),
+])
+def test_unrecognized_items_get_a_hint(mocker, monkeypatch, capsys, item, hint) -> None:
     _capture_targets(mocker)
-    assert _exit_code(monkeypatch, ["cli.py", "-t", "invoice.pdf"]) == 2
-    assert "Skipping unrecognized item: invoice.pdf (to scan a file, use -f)" in capsys.readouterr().out
+    assert _exit_code(monkeypatch, ["cli.py", "-t", item]) == 2
+    assert f"Skipping unrecognized item: {item} ({hint})" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("item", ["a@example.com", "mailto:a@example.com"])

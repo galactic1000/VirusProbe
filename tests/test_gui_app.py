@@ -50,8 +50,8 @@ def test_add_paths_expands_folders(app_stub, file_factory, tmp_path) -> None:
     file_factory("folder/one.bin")
     file_factory("folder/nested/two.bin")
     app_stub.add_paths([str(single), str(tmp_path / "folder"), str(tmp_path / "missing")])
-    assert sorted(row.name for row in app_stub.items) == ["one.bin", "single.bin", "two.bin"]
-    assert all(row.kind is K.FILE for row in app_stub.items)
+    assert sorted(row.name for row in app_stub.items.pending()) == ["one.bin", "single.bin", "two.bin"]
+    assert all(row.kind is K.FILE for row in app_stub.items.pending())
 
 
 def test_dropped_paths_with_spaces_are_added_unless_a_dialog_is_open(app_stub, tk_root, file_factory, mocker) -> None:
@@ -60,10 +60,10 @@ def test_dropped_paths_with_spaces_are_added_unless_a_dialog_is_open(app_stub, t
     spaced, plain = file_factory("My Files/a.exe"), file_factory("b.exe")
     drop = SimpleNamespace(data=f"{{{spaced.as_posix()}}} {plain.as_posix()}")
     app_stub.on_drop(drop)
-    assert not list(app_stub.items)
+    assert not len(app_stub.items)
     grab.return_value = None
     app_stub.on_drop(drop)
-    assert sorted(row.name for row in app_stub.items) == ["a.exe", "b.exe"]
+    assert sorted(row.name for row in app_stub.items.pending()) == ["a.exe", "b.exe"]
 
 
 def test_nothing_is_added_during_a_scan(app_stub, started, file_factory) -> None:
@@ -328,7 +328,7 @@ def test_remove_selected(app_stub) -> None:
     rows = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"), ScanTarget(K.DOMAIN, "b.example.com"))
     app_stub.view.selected_iids.return_value = [rows[0].iid]
     app_stub.on_remove_selected()
-    assert list(app_stub.items) == [rows[1]]
+    assert app_stub.items.pending() == [rows[1]]
     app_stub.view.delete_rows.assert_called_once_with([rows[0].iid])
     app_stub.view.status_var.set.assert_called_with("Removed 1 item")
 
@@ -418,7 +418,7 @@ def test_report_without_results(app_stub, mocker) -> None:
     dialog.assert_not_called()
 
 
-@pytest.mark.parametrize(("chosen", "written"), [("report.csv", "report.csv"), ("report", "report.json")])
+@pytest.mark.parametrize(("chosen", "written"), [("report.csv", "report.csv"), ("report", "report")])
 def test_report_format_follows_extension(app_stub, mocker, tmp_path, chosen, written) -> None:
     [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
     app_stub.items.apply(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 1, 0)))
@@ -426,7 +426,7 @@ def test_report_format_follows_extension(app_stub, mocker, tmp_path, chosen, wri
     _confirm(mocker, "Not now")
     app_stub.on_report()
     text = (tmp_path / written).read_text(encoding="utf-8-sig")  # a BOM for Excel
-    if written.endswith(".json"):
+    if written == "report":  # no extension: JSON
         assert json.loads(text)["summary"]["clean"] == 1
     else:
         assert text.startswith("item,type")
@@ -491,8 +491,8 @@ def test_settings_saved_and_theme_applied(app_stub, mocker) -> None:
 def test_a_system_theme_switch_is_followed_only_on_system(app_stub, mocker, mode, followed) -> None:
     app_stub.settings = Settings(theme_mode=mode)
     apply = mocker.patch.object(app_module, "apply_theme")
-    app_stub._follow_system_theme()
-    assert apply.called is followed
+    app_stub._follow_system_theme(False)
+    assert apply.call_args_list == ([mocker.call(app_module.THEME_LIGHT)] if followed else [])
 
 
 def test_a_theme_switch_restyles_every_shown_window(app_stub, mocker, tk_root) -> None:
@@ -602,7 +602,7 @@ def test_a_folder_that_cannot_be_read_is_reported(app_stub, mocker, tmp_path) ->
 def test_canceling_the_files_dialog_adds_nothing(app_stub, mocker) -> None:
     mocker.patch.object(app_module.Querybox, "get_open_filenames", return_value=None)  # what a cancel returns
     app_stub.on_add_files()
-    assert list(app_stub.items) == []
+    assert not len(app_stub.items)
 
 
 def test_add_items_adds_what_the_dialog_recognized(app_stub, mocker) -> None:
@@ -610,7 +610,7 @@ def test_add_items_adds_what_the_dialog_recognized(app_stub, mocker) -> None:
     app_stub.on_add_items()
     [add] = dialog.call_args.args[1:]
     add([ScanTarget(K.IP, "1.1.1.1"), ScanTarget(K.DOMAIN, "example.com")])
-    assert [row.target.value for row in app_stub.items] == ["1.1.1.1", "example.com"]
+    assert [row.target.value for row in app_stub.items.pending()] == ["1.1.1.1", "example.com"]
     app_stub.view.status_var.set.assert_called_with("2 items ready to scan")
 
 

@@ -1,6 +1,7 @@
 """Writing scan reports as JSON, CSV, Markdown, or plain text."""
 
 import errno
+import os
 import time
 lazy import csv
 lazy import io
@@ -48,10 +49,14 @@ def _csv_cell(value: object) -> object:
     return value
 
 
+def _one_line(value: object) -> str:
+    """Outside text can't start a new row."""
+    return " ".join(str(value).splitlines())
+
+
 def _md_cell(value: object) -> str:
-    """Escape pipes (backslashes first) and flatten line breaks, so outside text can't end a cell or row."""
-    text = str(value).replace("\\", "\\\\").replace("|", "\\|")
-    return " ".join(text.splitlines())
+    """Escape pipes (backslashes first), so outside text can't end a cell."""
+    return _one_line(str(value).replace("\\", "\\\\").replace("|", "\\|"))
 
 
 def _summary_lines(summary: dict[str, int], prefix: str) -> list[str]:
@@ -110,13 +115,13 @@ def _render_txt(results: Sequence[ScanResult], generated_at: str) -> str:
     ]
     for r in results:
         line = (
-            f"{r.item} [{r.kind}] - M:{r.malicious} S:{r.suspicious} H:{r.harmless} U:{r.undetected}"
+            f"{_one_line(r.item)} [{r.kind}] - M:{r.malicious} S:{r.suspicious} H:{r.harmless} U:{r.undetected}"
             f" => {r.threat_level} ({r.status})"
         )
         if r.reason or r.message:
-            line += f" - {r.reason or r.message}"
+            line += f" - {_one_line(r.reason or r.message)}"
         if r.details:
-            line += f" | {_details_text(r)}"
+            line += f" | {_one_line(_details_text(r))}"
         lines.append(line)
     return "\n".join(lines) + "\n"
 
@@ -164,6 +169,6 @@ def _replace(source: Path, target: Path, attempts: int = 4) -> None:
 def check_report_path(output_path: str) -> Path:
     """The report's Path; OSError if it can't be a file (e.g., a folder)."""
     output = Path(output_path)
-    if not output.name or output.is_dir():
+    if not output.name or output.is_dir() or output_path.endswith(("/", os.sep)):
         raise IsADirectoryError(errno.EISDIR, "That is a folder, not a file name", output_path)
     return output

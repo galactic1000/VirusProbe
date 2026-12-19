@@ -45,7 +45,10 @@ def test_linux_asks_the_desktop_portal(monkeypatch, mocker, reply, expected) -> 
     assert system_prefers_dark() is expected
 
 
-@pytest.mark.parametrize("error", [KeyError("DBUS_SESSION_BUS_ADDRESS"), ConnectionRefusedError(), TimeoutError()])
+@pytest.mark.parametrize(
+    "error",
+    [KeyError("DBUS_SESSION_BUS_ADDRESS"), ConnectionRefusedError(), TimeoutError(), ValueError(), RuntimeError()],
+)
 def test_linux_without_a_session_bus_or_answer(monkeypatch, mocker, error) -> None:
     monkeypatch.setattr("gui.style.sys.platform", "linux")
     _session_bus(mocker).send_and_get_reply.side_effect = error
@@ -107,11 +110,11 @@ def test_watch_reports_each_switch_once(monkeypatch, mocker, platform, follow) -
     monkeypatch.setattr("gui.style.sys.platform", platform)
     mocker.patch(f"gui.style.{follow}", return_value=iter([False, False, True, True]))
     calls = []
-    style.watch_system_theme(lambda: calls.append(1))
+    style.watch_system_theme(calls.append)
     for thread in threading.enumerate():
         if thread.name == "theme-watch":
             thread.join(2)
-    assert calls == [1]
+    assert calls == [True]
 
 
 @pytest.mark.skipif(not style.sys.platform.startswith("win"), reason="watches the Windows registry")

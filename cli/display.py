@@ -1,9 +1,4 @@
-"""Terminal output for the VirusProbe CLI: one compact block per item, verdict first.
-
-    [2/4] IP      1.1.1.1  (cached)
-          Clean   1/92  Only 1 of 92 engines flags it as malicious; ...
-                  Network owner: Cloudflare, Inc. · Network: 1.1.1.0/24
-"""
+"""Terminal output for the CLI: one block per item, verdict first."""
 
 import re
 lazy import shutil
@@ -36,7 +31,7 @@ def format_colored(text: str, color: str) -> str:
     return f"{color}{text}{Style.RESET_ALL}"
 
 
-def _safe(text: object) -> str:
+def safe_text(text: object) -> str:
     return _UNSAFE_CHARS.sub("?", str(text))
 
 
@@ -70,12 +65,9 @@ def _join_lines(parts: list[str], indent: str) -> str:
 
 
 def item_label(result: ScanResult) -> str:
-    if result.kind is ScanTargetKind.HASH:
-        value = result.file_hash or result.item
-        if normalize_hash(value) is not None:  # an invalid entry isn't a "SHA-256"
-            return f"{hash_type(value)} {value}"
-        return _safe(value)
-    return _safe(result.item)
+    if result.kind is ScanTargetKind.HASH and (value := normalize_hash(result.item)):  # not an invalid entry
+        return f"{hash_type(value)} {value}"
+    return safe_text(result.item)
 
 
 def _source(result: ScanResult) -> str:
@@ -91,7 +83,7 @@ def print_banner() -> None:
 
 def print_input_warnings(warnings: list[str]) -> None:
     for warning in warnings:
-        print(format_colored(f"! {warning}", Fore.YELLOW))
+        print(format_colored(f"! {safe_text(warning)}", Fore.YELLOW))
     if warnings:
         print()
 
@@ -112,7 +104,7 @@ def print_result(result: ScanResult, index: int | None = None, total: int | None
     if result.status is ResultStatus.OK:
         explanation = f"{result.hits}  {result.reason}" if result.reason else result.hits
     else:
-        explanation = _safe(result.message or "Unexpected error")
+        explanation = safe_text(result.message or "Unexpected error")
     line = f"{_INDENT}{level:<{_VERDICT_WIDTH}}  {explanation}"
     print(_wrap(line, _DETAIL_INDENT, highlight=str(level), color=Style.BRIGHT + _COLOR[level]))
 
@@ -120,7 +112,7 @@ def print_result(result: ScanResult, index: int | None = None, total: int | None
     if result.kind is ScanTargetKind.FILE and result.file_hash:
         details = {"sha256": result.file_hash, **details}
     if details:
-        lines = [f"{detail_label(key)}: {_safe(value)}" for key, value in details.items()]
+        lines = [f"{detail_label(key)}: {safe_text(value)}" for key, value in details.items()]
         print(_dim(_join_lines(lines, _DETAIL_INDENT)))
     print()
 
@@ -150,7 +142,7 @@ def print_scan_summary(results: list[ScanResult]) -> None:
     )
     for result in flagged:
         level = result.threat_level
-        note = result.hits if result.status is ResultStatus.OK else _safe(result.message or "Unexpected error")
+        note = result.hits if result.status is ResultStatus.OK else safe_text(result.message or "Unexpected error")
         print(
             _wrap(
                 f"  {level:<{_VERDICT_WIDTH}}  {result.kind.label} {item_label(result)}  {note}",

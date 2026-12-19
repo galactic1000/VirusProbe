@@ -1,9 +1,5 @@
-"""How VirusTotal's engine counts become a verdict, and the reason given for it.
-
-Antivirus engines rarely flag a file by mistake, but blocklists often list well-known sites, so a
-URL, domain, or IP needs two flags to be Suspicious where a file needs one. Malicious takes a share
-of the engines that answered (at least 5). Community reputation is left out: it swings with votes.
-"""
+"""How VirusTotal's engine counts become a verdict. Blocklists often list well-known sites, so a URL, domain, or IP
+needs two flags to be Suspicious where a file needs one. Community votes are left out: they swing."""
 
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -28,9 +24,7 @@ class Rule:
 
 FILE_RULE = Rule("files", suspicious_at=1, malicious_share=0.10, malicious_floor=5)
 NETWORK_RULE = Rule("URLs, domains, and IPs", suspicious_at=2, malicious_share=0.05, malicious_floor=5)
-RULES = frozendict({
-    ScanTargetKind.FILE: FILE_RULE,
-    ScanTargetKind.HASH: FILE_RULE,
+RULES = frozendict({  # others: FILE_RULE
     ScanTargetKind.URL: NETWORK_RULE,
     ScanTargetKind.DOMAIN: NETWORK_RULE,
     ScanTargetKind.IP: NETWORK_RULE,

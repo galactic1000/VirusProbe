@@ -39,6 +39,24 @@ async def test_large_file_uses_upload_url(file_factory, limiter, monkeypatch) ->
     assert limiter.acquire.await_count == 2
 
 
+async def test_a_quota_retry_opens_the_file_again(file_factory) -> None:
+    client = FakeVT()
+    upload = client.post_async
+    errors = [vt.APIError("QuotaExceededError", "quota"), None]
+
+    async def closing_upload(path, data=None):
+        await data.close()  # as aiohttp does after a response
+        return await upload(path, data)
+
+    async def quota_once(_response):
+        return errors.pop(0)
+
+    client.post_async, client.get_error_async = closing_upload, quota_once
+    sample = str(file_factory("sample.bin", b"MZ"))
+    assert await service_upload.upload_file_async(client, AsyncRateLimiter(0), sample) == "file-analysis"
+    assert len(client.uploads) == 2
+
+
 def test_quotes_and_newlines_in_file_name_are_neutralized() -> None:
     form = service_upload._file_form(b"data", 'a"b\r\n.bin')
     assert _content_disposition(form) == "form-data; name=\"file\"; filename=\"a'b.bin\""
@@ -96,13 +114,6 @@ async def test_the_file_is_closed_however_the_upload_ends(file_factory, limiter,
 
     assert len(opened_files) == 3
     assert all(file.closed for file in opened_files)
-
-
-async def test_submit_url(limiter) -> None:
-    client = FakeVT()
-    assert await service_upload.submit_url_async(client, limiter, "https://a.example.com/") == "url-analysis"
-    assert client.submitted_urls == ["https://a.example.com/"]
-    assert limiter.acquire.await_count == 1
 
 
 async def test_poll_until_completed(limiter, monkeypatch) -> None:

@@ -88,16 +88,25 @@ def email_domain(text: str) -> str | None:
     return normalize_domain(domain) if _EMAIL_LOCAL_RE.prefixmatch(local) else None
 
 
+def _is_ip_range(text: str) -> bool:
+    """10.0.0.0/8, but not 1.2.3.4/404 or [::1]/5: those are URLs."""
+    try:
+        return "/" in text and bool(ipaddress.ip_network(text, strict=False))
+    except ValueError:
+        return False
+
+
 def unrecognized_hint(text: str, file_advice: str) -> str:
     """What an unrecognized entry was probably meant as, or "". `file_advice` is for ones like invoice.pdf."""
     if domain := email_domain(text):
         return f"VirusTotal can't check email addresses; to check the domain, use {domain}"
+    if _is_ip_range(refang(text).strip()):
+        return "VirusTotal can't check IP ranges; list the addresses one by one"
     return file_advice if _FILE_NAME_RE.prefixmatch(text.strip()) else ""
 
 
 def _is_email_address(value: str) -> bool:
-    """Tell a@example.com from user:pw@example.com/x (a URL with a login), in text with no scheme.
-    A password, path, port, or an "@" after the host means a URL."""
+    """a@example.com, not a URL with a login like user:pw@example.com/x."""
     host_part = _HOST_PART_RE.prefixmatch(value)[0]
     if "@" not in host_part:
         return False
@@ -174,6 +183,8 @@ def detect(text: str) -> ScanTarget | None:
     if value := normalize_ip(text):
         return ScanTarget(ScanTargetKind.IP, value)
     candidate = refang(text)
+    if _is_ip_range(candidate):
+        return None
     if "://" not in candidate and "/" not in candidate and (value := normalize_domain(candidate)):
         return ScanTarget(ScanTargetKind.DOMAIN, value)
     if value := normalize_url(candidate):

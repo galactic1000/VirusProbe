@@ -167,9 +167,14 @@ def _frame(window: tk.Misc) -> int:
     return ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
 
 
-def watch_system_theme(on_change: Callable[[], object]) -> None:
-    """Windows and Linux: wait on a thread for the system to announce a change; call on_change there after a switch."""
-    follow = _windows_theme if sys.platform == "win32" else _linux_theme
+def watch_system_theme(on_change: Callable[[bool], object]) -> None:
+    """Windows and Linux: on a thread, call on_change(dark) each time the system switches."""
+    if sys.platform == "win32":
+        follow = _windows_theme
+    elif sys.platform.startswith("linux"):
+        follow = _linux_theme
+    else:
+        return
 
     def watch() -> None:
         answers = follow()
@@ -177,7 +182,7 @@ def watch_system_theme(on_change: Callable[[], object]) -> None:
         for now in answers:
             if now != dark:
                 dark = now
-                on_change()
+                on_change(now)
 
     threading.Thread(target=watch, name="theme-watch", daemon=True).start()
 
@@ -238,7 +243,7 @@ def _linux_theme() -> Iterator[bool]:
                 _namespace, name, value = bus.recv_until_filtered(signals).body
                 if name == _COLOR_SCHEME[1]:
                     yield _is_dark(value)
-    except (OSError, KeyError, DBusErrorResponse):  # no bus, portal, or answer
+    except (OSError, ValueError, RuntimeError, KeyError, DBusErrorResponse):  # no or odd bus, portal, or answer
         return
 
 

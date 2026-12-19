@@ -34,7 +34,7 @@ def test_remove_and_clear_allow_re_adding() -> None:
     assert len(items) == 0
     assert items.add(ScanTarget(K.IP, "8.8.8.8")) is not None
     items.clear()
-    assert list(items) == []
+    assert not len(items)
 
 
 def test_apply_records_result_and_verdict() -> None:

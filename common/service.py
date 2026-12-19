@@ -15,15 +15,15 @@ lazy import vt
 
 from .models import ScanResult, ScanTargetKind
 lazy from .api_errors import NOT_FOUND_ERROR_CODE, describe_error, is_batch_fatal_api_error
-lazy from .cache import CacheEntry, ScanCache
+lazy from .cache import ScanCache
 lazy from .defaults import default_workers
-lazy from .models import ScannerConfig, ScanTarget, Stats
+lazy from .models import ScannerConfig, ScanTarget
 lazy from .rate_limit import AsyncRateLimiter, ScanCanceledError, check_cancel, is_canceled
 lazy from .service_results import (
     canceled_result, error_result, extract_details, extract_stats, found_result, not_found_result
 )
 lazy from .service_scan import list_directory, run_bounded
-lazy from .service_upload import AnalysisTimeoutError, poll_analysis_async, submit_url_async, upload_file_async
+lazy from .service_upload import AnalysisTimeoutError, poll_analysis_async, upload_file_async
 lazy from .targets import normalize, unique
 
 ResultCallback = Callable[[ScanResult], None]
@@ -153,24 +153,12 @@ class ScannerService:
             raise RuntimeError("Use 'async with service:' before scanning")
         return self._client
 
-    async def _cache_get(self, key: str) -> CacheEntry | None:
-        if not self._cache_ready:
-            return None
-        try:
-            return await asyncio.to_thread(self._cache.get, key)
-        except sqlite3.Error:
-            return None
-
-    async def _cache_delete(self, key: str) -> None:
+    async def _cached[T](self, method: Callable[..., T], *args: object) -> T | None:
+        """None without a cache or if it fails: that only costs a repeat lookup."""
         if self._cache_ready:
             with contextlib.suppress(sqlite3.Error):
-                await asyncio.to_thread(self._cache.delete, key)
-
-    async def _cache_put(self, key: str, stats: Stats | None, details: dict[str, str] | None = None) -> None:
-        if not self._cache_ready:
-            return
-        with contextlib.suppress(sqlite3.Error):  # only costs a repeat lookup
-            await asyncio.to_thread(self._cache.put, key, stats, details)
+                return await asyncio.to_thread(method, *args)
+        return None
 
     # -- scanning ----------------------------------------------------------
 
@@ -180,8 +168,8 @@ class ScannerService:
         on_result: ResultCallback | None = None,
         cancel_event: threading.Event | None = None,
     ) -> list[ScanResult]:
-        """Results in input order. An error on one item is its result; one that would fail them all (bad key, no
-        quota) is raised."""
+        """Results in input order, folder errors first. An error on one item is its result; one that would fail them
+        all (bad key, no quota) is raised, and sets cancel_event to stop the rest."""
         self._session_client()
         jobs = await asyncio.to_thread(_expand, targets, cancel_event)
         in_flight: dict[str, asyncio.Future[ScanResult]] = {}
@@ -189,10 +177,14 @@ class ScannerService:
         async def scan(job: ScanTarget | ScanResult) -> ScanResult:
             return job if isinstance(job, ScanResult) else await self._scan_one(job, in_flight, cancel_event)
 
-        return await self._run_in_order(jobs, scan, on_result)
+        return await self._run_in_order(jobs, scan, on_result, cancel_event)
 
     async def _run_in_order[T](
-        self, items: Sequence[T], scan: Callable[[T], Awaitable[ScanResult]], on_result: ResultCallback | None
+        self,
+        items: Sequence[T],
+        scan: Callable[[T], Awaitable[ScanResult]],
+        on_result: ResultCallback | None,
+        cancel_event: threading.Event | None,
     ) -> list[ScanResult]:
         """Up to max_workers at once, reporting each as it finishes; results in input order."""
         results: list[ScanResult | None] = [None] * len(items)
@@ -203,7 +195,12 @@ class ScannerService:
             if on_result is not None:
                 on_result(result)
 
-        await run_bounded(enumerate(items), run, self.max_workers)
+        try:
+            await run_bounded(enumerate(items), run, self.max_workers)
+        except BaseException:
+            if cancel_event is not None:
+                cancel_event.set()  # stops hashing threads
+            raise
         return cast(list[ScanResult], results)  # all filled by now
 
     @staticmethod
@@ -248,16 +245,12 @@ class ScannerService:
         """Duplicates (e.g., identical files) wait for the first. An item that may be uploaded never waits on one that
         may not: that lookup ends at "not found"."""
         key = _cache_key(kind, value)
-        upload_key = f"{key} upload"
-        if self._should_submit(kind, file_path):
-            shared = (upload_key,)
-            key = upload_key
-        else:
-            shared = (upload_key, key)  # an upload answers this too
+        # Ours last; an upload answers lookups too.
+        shared = (f"{key} upload",) if self._should_submit(kind, file_path) else (f"{key} upload", key)
         for candidate in shared:
             if (pending := in_flight.get(candidate)) is not None:
                 return await pending
-        future = in_flight[key] = asyncio.get_running_loop().create_future()
+        future = in_flight[shared[-1]] = asyncio.get_running_loop().create_future()
         try:
             result = await self._lookup(kind, value, file_path, cancel_event)
         except asyncio.CancelledError:
@@ -278,7 +271,7 @@ class ScannerService:
         cancel_event: threading.Event | None,
     ) -> ScanResult:
         key = _cache_key(kind, value)
-        if cached := await self._cache_get(key):
+        if cached := await self._cached(self._cache.get, key):
             if cached.stats is not None:
                 return found_result(kind, value, cached.stats, details=cached.details, cached=True)
             if self._should_submit(kind, file_path):
@@ -297,14 +290,14 @@ class ScannerService:
                 return error_result(kind, value, describe_error(exc))
             if self._should_submit(kind, file_path):
                 return await self._submit_and_wait(kind, value, file_path, cancel_event)
-            await self._cache_put(key, None)
+            await self._cached(self._cache.put, key, None)
             return not_found_result(kind, value)
-        except Exception as exc:  # noqa: BLE001  # e.g., network failure: report it on this item and carry on
+        except Exception as exc:  # noqa: BLE001  # e.g., a network failure: reported on this item
             return error_result(kind, value, describe_error(exc))
 
         stats = extract_stats(obj.get("last_analysis_stats") or {})
         details = extract_details(kind, obj)
-        await self._cache_put(key, stats, details)
+        await self._cached(self._cache.put, key, stats, details)
         return found_result(kind, value, stats, details=details)
 
     def _should_submit(self, kind: ScanTargetKind, file_path: str | None) -> bool:
@@ -328,11 +321,14 @@ class ScannerService:
         try:
             if file_path is not None:
                 analysis_id = await upload_file_async(client, self._limiter, file_path, cancel_event)
-                # Saved under the pre-upload hash.
-                if await asyncio.to_thread(_sha256_file, file_path, cancel_event) != value:
-                    return error_result(kind, value, "The file changed while it was being uploaded; scan it again")
+                try:  # reported under the pre-upload hash
+                    if await asyncio.to_thread(_sha256_file, file_path, cancel_event) != value:
+                        return error_result(kind, value, "The file changed while it was being uploaded; scan it again")
+                except OSError:
+                    message = "Uploaded, but the file couldn't be read again to confirm it didn't change: scan it again"
+                    return error_result(kind, value, message)
             else:
-                analysis_id = await submit_url_async(client, self._limiter, value, cancel_event)
+                analysis_id = (await self._limiter.request(lambda: client.scan_url_async(value), cancel_event)).id
         except ScanCanceledError:
             return canceled_result(kind, value)
         except Exception as exc:  # noqa: BLE001  # reported on this item
@@ -355,7 +351,7 @@ class ScannerService:
         except Exception as exc:  # noqa: BLE001  # reported on this item
             return self._failed(kind, value, f"{submitted}, but getting the verdict failed", exc)
         # So the next scan gets details.
-        await self._cache_delete(_cache_key(kind, value))
+        await self._cached(self._cache.delete, _cache_key(kind, value))
         return found_result(kind, value, stats, uploaded=True)
 
     @staticmethod
@@ -374,7 +370,9 @@ class ScannerService:
     ) -> list[ScanResult]:
         """Upload files and submit URLs for a fresh analysis, then wait for the verdicts."""
         self._session_client()
-        return await self._run_in_order(targets, lambda target: self._submit_one(target, cancel_event), on_result)
+        return await self._run_in_order(
+            targets, lambda target: self._submit_one(target, cancel_event), on_result, cancel_event
+        )
 
     async def _submit_one(self, target: ScanTarget, cancel_event: threading.Event | None) -> ScanResult:
         kind = target.kind

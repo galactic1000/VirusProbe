@@ -28,7 +28,9 @@ lazy from common.defaults import or_default
 lazy from common.reporting import check_report_path
 lazy from common.targets import unrecognized_hint
 
-lazy from .display import format_colored, print_banner, print_input_warnings, print_result, print_scan_summary
+lazy from .display import (
+    format_colored, print_banner, print_input_warnings, print_result, print_scan_summary, safe_text
+)
 
 init(autoreset=True)
 
@@ -61,58 +63,20 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     targets = parser.add_argument_group("Scan Targets")
-    targets.add_argument(
-        "-f", "--file", "--files",
-        dest="files",
-        nargs="+", action="extend",
-        metavar="FILE",
-        help="One or more file paths to scan",
-    )
+
+    def listed(*flags: str, metavar: str, text: str) -> None:  # dest: the last flag, e.g., files
+        targets.add_argument(*flags, dest=flags[-1][2:], nargs="+", action="extend", metavar=metavar, help=text)
+
+    listed("-f", "--file", "--files", metavar="FILE", text="One or more file paths to scan")
     targets.add_argument("-d", "--directory", "--dir", metavar="DIR", help="Scan all files in a folder")
+    targets.add_argument("-r", "--recursive", action="store_true", help="With --directory, scan subfolders too")
+    listed("-s", "--hash", "--hashes", metavar="HASH", text="MD5, SHA-1, or SHA-256 hashes")
+    listed("--url", "--urls", metavar="URL", text="URLs (defanged hxxp://evil[.]com is fine)")
+    listed("--domain", "--domains", metavar="DOMAIN", text="Domain names")
+    listed("--ip", "--ips", metavar="IP", text="IPv4 or IPv6 addresses")
+    listed("-t", "--target", "--targets", metavar="ITEM", text="Hashes, URLs, domains, or IPs; the type is detected")
     targets.add_argument(
-        "-r", "--recursive",
-        action="store_true",
-        help="With --directory, scan subfolders too",
-    )
-    targets.add_argument(
-        "-s", "--hash", "--hashes",
-        dest="hashes",
-        nargs="+", action="extend",
-        metavar="HASH",
-        help="MD5, SHA-1, or SHA-256 hashes",
-    )
-    targets.add_argument(
-        "--url", "--urls",
-        dest="urls",
-        nargs="+", action="extend",
-        metavar="URL",
-        help="URLs (defanged hxxp://evil[.]com is fine)",
-    )
-    targets.add_argument(
-        "--domain", "--domains",
-        dest="domains",
-        nargs="+", action="extend",
-        metavar="DOMAIN",
-        help="Domain names",
-    )
-    targets.add_argument(
-        "--ip", "--ips",
-        dest="ips",
-        nargs="+", action="extend",
-        metavar="IP",
-        help="IPv4 or IPv6 addresses",
-    )
-    targets.add_argument(
-        "-t", "--target", "--targets",
-        dest="targets",
-        nargs="+", action="extend",
-        metavar="ITEM",
-        help="Hashes, URLs, domains, or IPs; the type is detected",
-    )
-    targets.add_argument(
-        "-i", "--input",
-        metavar="LIST",
-        help="Text file of hashes/URLs/domains/IPs, one per line (# for comments)",
+        "-i", "--input", metavar="LIST", help="Text file of hashes/URLs/domains/IPs, one per line (# for comments)"
     )
 
     upload = parser.add_argument_group("Upload Options")
@@ -323,12 +287,14 @@ def _run_scan(
 ) -> tuple[list[ScanResult] | None, bool, Exception | None]:
     """Returns (results in input order, or None if it stopped early; canceled; the error that stopped it)."""
     cancel_event = threading.Event()
+    interrupted = threading.Event()  # by Ctrl+C: a fatal error sets cancel_event too
     original_sigint = signal.getsignal(signal.SIGINT)
 
     def _on_sigint(*_: object) -> None:
-        if cancel_event.is_set():  # second Ctrl+C
+        if interrupted.is_set():  # second Ctrl+C
             signal.signal(signal.SIGINT, original_sigint)
             raise KeyboardInterrupt
+        interrupted.set()
         cancel_event.set()
         print(format_colored("\nCancellation requested. Finishing in-flight work...", Fore.YELLOW))
 
@@ -342,7 +308,7 @@ def _run_scan(
     except KeyboardInterrupt:
         return None, True, None
     except Exception as exc:  # noqa: BLE001  # handed back to the caller, which reports it
-        return None, cancel_event.is_set(), exc
+        return None, interrupted.is_set(), exc
     finally:
         signal.signal(signal.SIGINT, original_sigint)
     return ordered, cancel_event.is_set(), None
@@ -485,7 +451,7 @@ def _scan_and_report(args: argparse.Namespace, service: ScannerService) -> None:
     if run_error is not None and not results and not isinstance(run_error, vt.APIError):
         raise run_error  # keep the traceback
     if run_error is not None and not (isinstance(run_error, OSError) and _stdout_closed()):
-        print(format_colored(f"Scan aborted: {describe_error(run_error)}", Fore.RED), file=sys.stderr)
+        print(format_colored(f"Scan aborted: {safe_text(describe_error(run_error))}", Fore.RED), file=sys.stderr)
     # Before the summary, for Ctrl+C.
     report_saved = _save_report(results, args.output, args.format) if args.output and results else None
     print_scan_summary(results)

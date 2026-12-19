@@ -1,13 +1,12 @@
 """The list of items in the main window and what is known about each. No Tk in here."""
 
-import functools
 import os
 from dataclasses import dataclass
 lazy import bisect
 lazy import itertools
 lazy import re
 lazy from collections import Counter
-lazy from collections.abc import Iterable, Iterator, Sequence
+lazy from collections.abc import Iterable, Sequence
 lazy from pathlib import Path
 lazy from urllib.parse import quote
 
@@ -115,9 +114,6 @@ class ItemList:
     def __len__(self) -> int:
         return len(self._rows)
 
-    def __iter__(self) -> Iterator[Row]:
-        return iter(list(self._rows.values()))
-
     def __getitem__(self, iid: str) -> Row:
         return self._rows[iid]
 
@@ -213,7 +209,6 @@ def _natural(text: str) -> tuple:
     return tuple(int(part) if i % 2 else part for i, part in enumerate(parts))
 
 
-@functools.total_ordering
 @dataclass(frozen=True, slots=True)
 class _Reversed:
     key: tuple

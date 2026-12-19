@@ -145,8 +145,6 @@ class MainWindow:
             self.search_entry, icon="search", command=self.search, style="Field.Flat.TButton", takefocus=False,
             cursor="hand2",
         ).place(relx=1.0, x=-self._px(2), rely=0.5, anchor=tk.E)
-        for key in ("<Return>", "<KP_Enter>"):
-            self.search_entry.bind(key, lambda _e: self.search())
         self.search_entry.bind("<Escape>", lambda _e: self.search_var.set(""))
         self.placeholder = ttk.Label(self.search_entry, text=_PLACEHOLDER, style="Placeholder.TLabel", cursor="xterm")
         self.placeholder.bind("<Button-1>", lambda _e: self.search_entry.focus_set())
@@ -200,8 +198,7 @@ class MainWindow:
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.LEFT, fill=tk.Y)
-        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._show_selection())
-        self.tree.bind("<<TreeviewSelect>>", lambda _e: self.root.on_select(), add=True)
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
         self.tree.bind("<Delete>", lambda _e: self.root.on_remove_selected())
         self.tree.bind("<Double-1>", self._on_double_click)
         for key in ("<Menu>", "<Shift-F10>"):
@@ -293,6 +290,13 @@ class MainWindow:
         else:
             return (tag,) if tag else ()
         return (f"{tag}-{state}" if tag else state,)
+
+    def _on_select(self) -> None:
+        # Tk keeps hidden rows selected; only on a new pick, so the event this sends ends here.
+        if self._hidden and set(self.tree.selection()) != self._selected:
+            self.tree.selection_remove(*self._hidden)
+        self._show_selection()
+        self.root.on_select()
 
     def _show_selection(self) -> None:
         """Redraw the rows that were selected or unselected since last time."""
@@ -460,8 +464,8 @@ class MainWindow:
             self.placeholder.place_forget()
         else:
             self.placeholder.place(x=self._px(6), rely=0.5, anchor=tk.W)
-            if self._rows.query:  # cleared: show all without Enter
-                self.search()
+        if self.search_var.get().strip().casefold() != self._rows.query:  # not for a trailing space
+            self.search()
 
     def search(self) -> None:
         self._rows.query = self.search_var.get().strip().casefold()
@@ -524,12 +528,9 @@ class MainWindow:
 
     def _on_sort(self, column: str) -> None:
         self._rows.toggle_sort(column)
+        column, reverse = self._rows.sort or (None, False)
         for name, heading in self._headings.items():
-            arrow = ""
-            if self._rows.sort is not None and self._rows.sort[0] == name:
-                # ▼ first click, ▲ reversed.
-                arrow = "  ▲" if self._rows.sort[1] else "  ▼"
-            self.tree.heading(name, text=heading + arrow)
+            self.tree.heading(name, text=heading + (("  ▲" if reverse else "  ▼") if name == column else ""))
         self._reorder()
         if focus := self.tree.focus():
             self.tree.see(focus)
@@ -561,7 +562,7 @@ class MainWindow:
         self.delete_rows(self._rows.all())
 
     def _update_empty_state(self) -> None:
-        # Counted, not get_children(), and redrawn only on a change: this runs for every row added.
+        # Runs per row added: counts, not get_children().
         if len(self._rows) > len(self._hidden):
             message = None
         elif len(self._rows):

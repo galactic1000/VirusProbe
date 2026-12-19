@@ -32,7 +32,9 @@ def test_detect(text, kind, value) -> None:
     assert detect(text) == ScanTarget(kind, value)
 
 
-@pytest.mark.parametrize("text", ["", "   ", "hello", "not a domain", "a" * 63, "ftp://example.com", "localhost"])
+@pytest.mark.parametrize(
+    "text", ["", "   ", "hello", "not a domain", "a" * 63, "ftp://example.com", "localhost", "10.0.0.0/8"]
+)
 def test_detect_rejects(text) -> None:
     assert detect(text) is None
 

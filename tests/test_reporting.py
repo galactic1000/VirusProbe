@@ -111,7 +111,7 @@ def test_write_report_rejects_unknown_format(tmp_path) -> None:
         write_report(SAMPLE_RESULTS, str(out), "bad")
 
 
-@pytest.mark.parametrize("name", [".", ""])
+@pytest.mark.parametrize("name", [".", "", "reports/"])
 def test_a_report_path_must_name_a_file(name) -> None:
     with pytest.raises(OSError):
         check_report_path(name)

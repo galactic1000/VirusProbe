@@ -84,21 +84,16 @@ def _get_enum_env(var: str, valid: tuple[str, ...], default: str) -> str:
     return raw if raw in valid else default
 
 
-def _read_flag(var: str) -> bool | None:
+def _read_flag(var: str, default: bool | None = None) -> bool | None:
     raw = os.environ.get(var, "").strip().lower()
     if raw in ("1", "true", "yes", "on"):
         return True
     if raw in ("0", "false", "no", "off"):
         return False
-    return None
+    return default
 
 
-def _get_flag_env(var: str, default: bool) -> bool:
-    flag = _read_flag(var)
-    return default if flag is None else flag
-
-
-def _save_unless_default(var: str, value: str, default: str) -> None:
+def _save_unless_default(var: str, value: str | None, default: str | None = None) -> None:
     """At the default, remove the setting, so .env holds only what was changed."""
     if value == default:
         _remove_env(var)
@@ -107,7 +102,7 @@ def _save_unless_default(var: str, value: str, default: str) -> None:
 
 
 def _save_flag_env(var: str, value: bool, default: bool) -> None:
-    _save_unless_default(var, "1" if value else "0", "1" if default else "0")
+    _save_unless_default(var, str(int(value)), str(int(default)))
 
 
 def _save_env(var: str, value: str, *, quote_mode: str = "never") -> None:
@@ -117,8 +112,7 @@ def _save_env(var: str, value: str, *, quote_mode: str = "never") -> None:
 
 
 def get_api_key() -> str | None:
-    value = os.environ.get(API_KEY_ENV_VAR, "").strip()
-    return value or None
+    return os.environ.get(API_KEY_ENV_VAR, "").strip() or None
 
 
 def save_api_key_to_env(api_key: str) -> None:
@@ -139,10 +133,7 @@ def get_workers() -> int | None:
 
 def save_workers_to_env(workers: int | None) -> None:
     """None removes the setting, so the number follows the requests per minute again."""
-    if workers is None:
-        _remove_env(WORKERS_ENV_VAR)
-    else:
-        _save_env(WORKERS_ENV_VAR, str(workers))
+    _save_unless_default(WORKERS_ENV_VAR, None if workers is None else str(workers))
 
 
 def get_upload_timeout_minutes() -> int | None:
@@ -174,7 +165,7 @@ def save_theme_mode_to_env(mode: str) -> None:
 
 
 def get_confirm_clear() -> bool:
-    return _get_flag_env(CONFIRM_CLEAR_ENV_VAR, default=True)
+    return _read_flag(CONFIRM_CLEAR_ENV_VAR, default=True)
 
 
 def save_confirm_clear_to_env(confirm: bool) -> None:
@@ -187,14 +178,11 @@ def get_open_report() -> bool | None:
 
 
 def save_open_report_to_env(open_report: bool | None) -> None:
-    if open_report is None:
-        _remove_env(OPEN_REPORT_ENV_VAR)
-    else:
-        _save_env(OPEN_REPORT_ENV_VAR, "1" if open_report else "0")
+    _save_unless_default(OPEN_REPORT_ENV_VAR, None if open_report is None else str(int(open_report)))
 
 
 def get_setup_done() -> bool:
-    return _get_flag_env(SETUP_DONE_ENV_VAR, default=False)
+    return _read_flag(SETUP_DONE_ENV_VAR, default=False)
 
 
 def save_setup_done_to_env(done: bool) -> None:

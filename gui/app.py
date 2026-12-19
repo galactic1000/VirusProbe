@@ -21,8 +21,8 @@ lazy from ttkbootstrap.utils import scale_size, windowing_system
 
 from common import ThreatLevel
 lazy from common import (
-    CACHE_DB, THEME_AUTO, TOOL_VERSION, UPLOAD_AUTO, UPLOAD_MANUAL, ResultStatus, ScanResult, ScanTarget,
-    describe_error, format_for_path, use_env_file_only, write_report
+    CACHE_DB, THEME_AUTO, THEME_DARK, THEME_LIGHT, TOOL_VERSION, UPLOAD_AUTO, UPLOAD_MANUAL, ResultStatus, ScanResult,
+    ScanTarget, describe_error, format_for_path, use_env_file_only, write_report
 )
 lazy from common.service_scan import list_directory
 
@@ -31,7 +31,9 @@ lazy from .dialogs import AddItemsDialog, ConfirmDialog, SettingsDialog, SetupDi
 lazy from .model import Scanners, Settings
 lazy from .popup import Toast
 lazy from .state import SCANNING, SUBMITTING, ItemList, Row
-lazy from .style import THEME, apply_theme, apply_titlebar_theme, light_or_dark, watch_system_theme
+lazy from .style import (
+    THEME, apply_theme, apply_titlebar_theme, light_or_dark, system_prefers_dark, watch_system_theme
+)
 lazy from .view import ASSETS, MainWindow
 lazy from .workflows import run_batch
 
@@ -95,7 +97,8 @@ class VirusProbeGUI(ttk.Window):
         icon = ASSETS / ("icon.ico" if sys.platform == "win32" else "icon.png")
         super().__init__(title="VirusProbe", themename=theme, iconphoto=str(icon))
         self.withdraw()
-        apply_theme(self.settings.theme_mode)  # macOS needs the window first
+        if sys.platform == "darwin":  # it needs the window first
+            apply_theme(self.settings.theme_mode)
         self.geometry("{}x{}".format(*scale_size(self, self._SIZE)))
         self.minsize(*scale_size(self, self._MIN_SIZE))
         TkinterDnD.require(self)
@@ -107,7 +110,7 @@ class VirusProbeGUI(ttk.Window):
         self.busy: str | None = None  # SCANNING or SUBMITTING during a run
         self.closing = False
         self._progress = [0, 0]
-        self._stale = False  # _drain_inbox refreshes once
+        self._stale = False  # results arrived: refresh once per drain
         self._inbox: queue.SimpleQueue[tuple[Callable[..., object], tuple[object, ...]]] = queue.SimpleQueue()
         self._report_dir = str(Path.home())
 
@@ -121,14 +124,21 @@ class VirusProbeGUI(ttk.Window):
         self.place_window_center()
         self.style.on_theme_change(lambda _style: self._style_title_bars())
         if sys.platform == "darwin":  # Tk reports macOS switches itself
-            self.bind("<<AppearanceChanged>>", lambda _e: self._follow_system_theme(), add=True)
+            self.bind("<<AppearanceChanged>>", lambda _e: self._follow_system_theme(system_prefers_dark()), add=True)
         else:
-            watch_system_theme(lambda: self._inbox.put((self._follow_system_theme, ())))
+            watch_system_theme(lambda dark: self._inbox.put((self._follow_system_theme, (dark,))))
         self.deiconify()
         self.after(50, self._drain_inbox)
         if setup_at_start(self.settings, bad_saved_key):
             note = "The saved API key isn't valid, so it was ignored. Add a new one." if bad_saved_key else ""
-            self.after(200, lambda: self.on_setup(note))
+
+            def setup() -> None:
+                if self.grab_current():  # another dialog first
+                    self.after(200, setup)
+                elif not self.settings.api_key and not self.closing:  # it may have added a key
+                    self.on_setup(note)
+
+            self.after(200, setup)
 
     def _bind_shortcuts(self) -> None:
         """Ctrl (Cmd on a Mac) shortcuts for the main buttons, and Ctrl+Q on Linux; the Mac menu has the rest."""
@@ -285,16 +295,15 @@ class VirusProbeGUI(ttk.Window):
         if self.busy:
             self._cancel()
             return
-        rows = {row.iid: row for row in self.items.pending()}
+        rows = self.items.pending()
         if self.settings.upload_mode == UPLOAD_AUTO:
-            # Unknown items from before auto upload.
-            rows |= {row.iid: row for row in self.items.submittable()}
+            rows += self.items.submittable()  # unknown items from before auto upload
         if not rows:
             self._set_status(
                 "Add some items first" if not len(self.items) else "Everything in the list has been checked"
             )
             return
-        self._start(SCANNING, list(rows.values()))
+        self._start(SCANNING, rows)
 
     def on_upload(self) -> None:
         if self.busy or not self.uploads_by_hand:
@@ -311,7 +320,7 @@ class VirusProbeGUI(ttk.Window):
         self.cancel_event.clear()
         for row in rows:
             row.status = kind
-            self.view.show_row(row)
+        self.view.show_rows(rows)
         self._progress = [0, len(rows)]
         self.view.set_busy(True)
         self._show_progress()
@@ -346,9 +355,7 @@ class VirusProbeGUI(ttk.Window):
     def _finish(self, future: concurrent.futures.Future[None]) -> None:
         kind, self.busy = self.busy, None
         error = None if future.cancelled() else future.exception()
-        left_over = self.items.requeue_unfinished()
-        for row in left_over:
-            self.view.show_row(row)
+        self.view.show_rows(self.items.requeue_unfinished())
         self.view.set_busy(False)
         self.view.set_progress(0, 0)
         self._refresh()
@@ -406,8 +413,11 @@ class VirusProbeGUI(ttk.Window):
         )
         if not path:
             return
-        if (report_format := format_for_path(path)) is None:
-            report_format, path = "json", f"{path}.json"
+        report_format = format_for_path(path) or ("" if Path(path).suffix else "json")
+        if not report_format:  # e.g., notes.log
+            message = f"Can't tell the report format from {Path(path).name}: use .json, .csv, .md, or .txt"
+            Messagebox.show_error(message, title="Save report", parent=self)
+            return
         try:
             write_report(results, path, report_format)
         except OSError as exc:
@@ -519,10 +529,10 @@ class VirusProbeGUI(ttk.Window):
     def _set_status(self, text: str) -> None:
         self.view.status_var.set(text)
 
-    def _follow_system_theme(self) -> None:
+    def _follow_system_theme(self, dark: bool | None) -> None:
         """The system switched between light and dark: follow it if Settings says System."""
         if self.settings.theme_mode == THEME_AUTO:
-            apply_theme(THEME_AUTO)
+            apply_theme(THEME_LIGHT if dark is False else THEME_DARK)  # as light_or_dark
 
     def _style_title_bars(self) -> None:
         """Restyle every shown window's title bar, dialogs included."""

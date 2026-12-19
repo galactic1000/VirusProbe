@@ -259,9 +259,13 @@ async def test_invalid_network_inputs(make_scanner, fake_vt, kind, value, messag
 async def test_fatal_api_errors_stop_the_scan_unwrapped(make_scanner, fake_vt, code, workers) -> None:
     for h in ("b" * 64, "c" * 64):
         fake_vt.errors[f"/files/{h}"] = vt.APIError(code, "nope")
+    cancel = threading.Event()
     with pytest.raises(vt.APIError) as exc_info:
-        await scan(make_scanner(max_workers=workers), target("hash", "b" * 64), target("hash", "c" * 64))
+        await scan(
+            make_scanner(max_workers=workers), target("hash", "b" * 64), target("hash", "c" * 64), cancel_event=cancel
+        )
     assert exc_info.value.code == code
+    assert cancel.is_set()  # stops threads still hashing
 
 
 async def test_other_api_errors_fail_only_that_item(make_scanner, fake_vt) -> None:

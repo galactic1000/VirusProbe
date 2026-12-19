@@ -34,6 +34,8 @@ def test_input_warnings(out) -> None:
     assert out() == ""
     print_input_warnings(["Skipping missing file: a.exe", "Skipping unrecognized item: x"])
     assert out() == "! Skipping missing file: a.exe\n! Skipping unrecognized item: x\n\n"
+    print_input_warnings(["Skipping unrecognized item: \x1b[2J\u202ex"])
+    assert out() == "! Skipping unrecognized item: ?[2J?x\n\n"
 
 
 @pytest.mark.parametrize(

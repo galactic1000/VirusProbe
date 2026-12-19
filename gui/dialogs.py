@@ -69,8 +69,8 @@ class ConfirmDialog(MessageDialog):
 
 
 class SetupDialog(Dialog):
-    """Where to get a free API key, then a page to paste it; `key_page` starts on the second page.
-    After show(), `result` is the key, or None; `skipped` is set when Skip was pressed."""
+    """Where to get a free API key, then where to paste it. After show(), `result` is the key or None; `skipped` is set
+    by Skip."""
 
     def __init__(self, parent: tk.Misc, note: str = "", *, key_page: bool = False) -> None:
         super().__init__(parent, "Set up VirusProbe")
@@ -157,30 +157,25 @@ class SetupDialog(Dialog):
         self._page = page
         guide = page == "guide"
         (self._guide if guide else self._key_page).tkraise()
-        self._primary.configure(text="Next" if guide else "Save", command=self._on_next if guide else self._on_save)
-        self._other.configure(text="Skip" if guide else "Back", command=self._on_skip if guide else self._on_back)
+        if guide:
+            self._primary.configure(text="Next", command=partial(self._go, "key"))
+            self._other.configure(text="Skip", command=self._on_skip)
+        else:
+            self._primary.configure(text="Save", command=self._on_save)
+            self._other.configure(text="Back", command=partial(self._go, "guide"))
         self._initial_focus = self._primary if guide else self._key_entry
+        self._initial_focus.focus_set()
+        self._error.set("")  # from an earlier visit
+        self._error_label.pack_forget()
 
     def _on_skip(self) -> None:
         self.skipped = True
         self._toplevel.destroy()
 
-    def _on_next(self) -> None:
-        self._go("key")
-        self._initial_focus.focus_set()
-
-    def _on_back(self) -> None:
-        self._go("guide")
-        self._initial_focus.focus_set()
-
     def _on_return(self, event: tk.Event) -> None:
         """Enter moves on (Next, then Save), except on a button: there it presses only that button."""
-        if event.widget.winfo_class() == "TButton":
-            return
-        if self._page == "guide":
-            self._on_next()
-        else:
-            self._on_save()
+        if event.widget.winfo_class() != "TButton":
+            self._primary.invoke()
 
     def _on_save(self) -> None:
         try:

@@ -13,7 +13,7 @@ CANVAS = 2048
 BACKGROUND = (13, 110, 253)  # the theme's primary blue, as on the Scan button
 GLASS = (255, 255, 255)
 DOT = (220, 53, 69)  # the theme's danger red, as for Malicious
-ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)  # what Windows shows at 100% to 200% scaling, and Explorer
+ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)  # Windows' sizes at 100% to 200% scaling, and Explorer's
 SMOOTH = sentinel("SMOOTH")  # Apple's smooth corners, in place of a radius
 WINDOWS = frozendict({"margin": 0.0, "corner": 0.18})  # edge to edge, like the other taskbar icons
 APPLE = frozendict({"margin": 100 / 1024, "corner": SMOOTH})  # Apple's icon grid: an 824 px square on a 1024 px canvas
@@ -46,8 +46,7 @@ def smooth_square(left: float, top: float, side: float) -> list[tuple[float, flo
 
 
 def draw(margin: float, corner: float | SMOOTH) -> Image.Image:
-    """The icon on a CANVAS px canvas, the square `margin` in from each edge. `corner` is the
-    corners' radius as a share of the square, or SMOOTH for Apple's smooth corners."""
+    """The square `margin` in from each edge; `corner` is a radius as a share of its side, or SMOOTH."""
     image = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
     pen = ImageDraw.Draw(image)
     start, side = margin * CANVAS, (1 - 2 * margin) * CANVAS

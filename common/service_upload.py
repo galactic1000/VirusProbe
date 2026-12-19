@@ -67,7 +67,7 @@ async def _until_canceled[T](awaitable: Awaitable[T], cancel_event: threading.Ev
                 raise ScanCanceledError
         return task.result()
     finally:
-        # Even if canceled: file in use.
+        # Let it close the file.
         if not task.done():
             task.cancel()
             await asyncio.wait({task})  # doesn't re-raise its CancelledError
@@ -87,27 +87,16 @@ async def upload_file_async(
     upload_url = "/files"
     if file_size >= _DIRECT_UPLOAD_LIMIT:
         upload_url = await rate_limiter.request(lambda: client.get_data_async("/files/upload_url"), cancel_event)
-    file = await asyncio.to_thread(path.open, "rb")  # opening can block
-    with file:
-        async def post() -> Any:
-            file.seek(0)  # for a quota retry
+
+    async def post() -> Any:
+        with await asyncio.to_thread(path.open, "rb") as file:  # each try: aiohttp closes it after a response
             response = await _post_file(client, upload_url, _file_form(file, path.name), upload_timeout(file_size))
             if error := await client.get_error_async(response):
                 raise error
             return await response.json_async()
 
-        body = await rate_limiter.request(lambda: _until_canceled(post(), cancel_event), cancel_event)
+    body = await rate_limiter.request(lambda: _until_canceled(post(), cancel_event), cancel_event)
     return body["data"]["id"]
-
-
-async def submit_url_async(
-    client: Any,
-    rate_limiter: AsyncRateLimiter,
-    url: str,
-    cancel_event: threading.Event | None = None,
-) -> str:
-    analysis = await rate_limiter.request(lambda: client.scan_url_async(url), cancel_event)
-    return analysis.id
 
 
 def poll_interval_seconds(requests_per_minute: int) -> int:

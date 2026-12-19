@@ -113,9 +113,9 @@ def setup(tk_root):
 
 def test_setup_starts_on_the_guide_and_moves_to_the_key(setup) -> None:
     assert setup._page == "guide"
-    setup._on_next()
+    setup._primary.invoke()
     assert setup._page == "key"
-    setup._on_back()
+    setup._other.invoke()
     assert setup._page == "guide"
 
 
@@ -124,7 +124,7 @@ def test_setup_from_scan_starts_on_the_key(tk_root) -> None:
     box.build()
     try:
         assert box._page == "key"
-        box._on_back()  # sign-up links one click away
+        box._other.invoke()  # sign-up links one click away
         assert box._page == "guide"
     finally:
         box._toplevel.destroy()
@@ -132,7 +132,7 @@ def test_setup_from_scan_starts_on_the_key(tk_root) -> None:
 
 @pytest.mark.parametrize(("typed", "message"), [("", "Paste your API key first."), ("nope", "doesn't look right")])
 def test_setup_wants_a_real_key(setup, typed, message) -> None:
-    setup._on_next()
+    setup._primary.invoke()
     setup._key.set(typed)
     setup._on_save()
     assert message in setup._error.get()
@@ -140,7 +140,7 @@ def test_setup_wants_a_real_key(setup, typed, message) -> None:
 
 
 def test_setup_returns_the_key(setup) -> None:
-    setup._on_next()
+    setup._primary.invoke()
     setup._key.set(" " + "c" * 64)
     setup._on_save()
     assert setup.result == "c" * 64
