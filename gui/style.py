@@ -29,6 +29,7 @@ _PORTAL = "org.freedesktop.portal.Desktop"
 _PORTAL_PATH = "/org/freedesktop/portal/desktop"
 _PORTAL_SETTINGS = "org.freedesktop.portal.Settings"
 _COLOR_SCHEME = ("org.freedesktop.appearance", "color-scheme")
+_DBUS_TIMEOUT = 2.5  # seconds; startup waits on these replies
 READABLE = 4.5  # the contrast WCAG asks of text
 
 
@@ -231,8 +232,8 @@ def _linux_theme() -> Iterator[bool]:
     read = new_method_call(DBusAddress(_PORTAL_PATH, _PORTAL, _PORTAL_SETTINGS), "Read", "ss", _COLOR_SCHEME)
     try:
         with open_dbus_connection(bus="SESSION") as bus, bus.filter(rule) as signals:
-            Proxy(message_bus, bus).AddMatch(rule)  # before reading: no missed switch
-            yield _is_dark(unwrap_msg(bus.send_and_get_reply(read, timeout=2.5))[0])
+            Proxy(message_bus, bus, timeout=_DBUS_TIMEOUT).AddMatch(rule)  # before reading: no missed switch
+            yield _is_dark(unwrap_msg(bus.send_and_get_reply(read, timeout=_DBUS_TIMEOUT))[0])
             while True:
                 _namespace, name, value = bus.recv_until_filtered(signals).body
                 if name == _COLOR_SCHEME[1]:
