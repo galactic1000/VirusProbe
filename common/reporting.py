@@ -2,6 +2,7 @@
 
 import errno
 import os
+import re
 import time
 lazy import csv
 lazy import io
@@ -55,8 +56,8 @@ def _one_line(value: object) -> str:
 
 
 def _md_cell(value: object) -> str:
-    """Escape pipes (backslashes first), so outside text can't end a cell."""
-    return _one_line(str(value).replace("\\", "\\\\").replace("|", "\\|"))
+    """Outside text can't end a cell, or add a link, image, or HTML."""
+    return _one_line(re.sub(r"[\\|\[<]", r"\\\g<0>", str(value)))
 
 
 def _summary_lines(summary: dict[str, int], prefix: str) -> list[str]:

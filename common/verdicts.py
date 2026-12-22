@@ -57,5 +57,5 @@ def judge(kind: ScanTargetKind, stats: Stats) -> Verdict:
             f"No engine flags it as malicious; {suspicious} call{'s' if suspicious == 1 else ''} it suspicious",
         )
     if engines == 0:
-        return Verdict(ThreatLevel.CLEAN, "No engine has reported on it yet")
+        return Verdict(ThreatLevel.NOT_FOUND, "No engine has reported on it yet")
     return Verdict(ThreatLevel.CLEAN, f"None of {engines} engines flag it")

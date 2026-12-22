@@ -9,11 +9,17 @@ lazy import dotenv
 
 lazy from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_MINUTES
 
-if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent
-else:
-    BASE_DIR = Path(__file__).resolve().parents[1]
 
+def _find_base_dir() -> Path:
+    """Where the settings and cache go."""
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).resolve().parents[1]
+    if sys.platform == "darwin":  # updating a Mac app replaces everything in it
+        return Path.home() / "Library" / "Application Support" / "VirusProbe"
+    return Path(sys.executable).resolve().parent
+
+
+BASE_DIR = _find_base_dir()
 DOTENV_PATH: Path = BASE_DIR / ".env"
 
 API_KEY_ENV_VAR = "VT_API_KEY"
@@ -107,6 +113,7 @@ def _save_flag_env(var: str, value: bool, default: bool) -> None:
 
 def _save_env(var: str, value: str, *, quote_mode: str = "never") -> None:
     _drop_byte_order_mark()
+    DOTENV_PATH.parent.mkdir(parents=True, exist_ok=True)
     dotenv.set_key(DOTENV_PATH, var, value, quote_mode=quote_mode)
     os.environ[var] = value
 

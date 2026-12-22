@@ -98,11 +98,11 @@ def test_write_report_includes_errors_and_why(tmp_path, fmt) -> None:
     assert "File not found" in text
 
 
-def test_write_report_md_escapes_pipe_in_item(tmp_path) -> None:
-    result = ScanResult(item="path|with|pipes.exe", kind=K.FILE)
+def test_write_report_md_escapes_markup(tmp_path) -> None:
+    result = ScanResult(item="a|b ![x](http://t.example) <img>", kind=K.FILE)
     out = tmp_path / "report.md"
     write_report([result], str(out), "md")
-    assert r"path\|with\|pipes.exe" in out.read_text(encoding="utf-8")
+    assert r"a\|b !\[x](http://t.example) \<img>" in out.read_text(encoding="utf-8")
 
 
 def test_write_report_rejects_unknown_format(tmp_path) -> None:

@@ -250,11 +250,13 @@ def test_add_items_adds_every_line_and_closes(add_items) -> None:
 
 
 def test_lines_that_are_not_recognized_stay_to_fix(add_items) -> None:
-    add_items._box.insert("end", "8.8.8.8\ninvoice.pdf\nnonsense here")
+    add_items._box.insert("end", "8.8.8.8\nnonsense here\n10.0.0.0/8")
     add_items._on_add()
     add_items._add.assert_called_once_with([ScanTarget(K.IP, "8.8.8.8")])
-    assert add_items._text() == "invoice.pdf\nnonsense here"
-    assert add_items._error.get() == "Added 1. The rest aren't a hash, URL, domain, or IP."
+    assert add_items._text() == "nonsense here\n10.0.0.0/8"
+    message, hint = add_items._error.get().splitlines()
+    assert message == "Added 1. The rest aren't a hash, URL, domain, or IP."
+    assert "IP ranges" in hint
 
 
 def test_added_leaves_out_what_was_already_in_the_list(add_items) -> None:

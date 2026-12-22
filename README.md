@@ -47,8 +47,8 @@ Save your API key once:
 VirusProbe-CLI --api-key YOUR_KEY --save-api-key
 ```
 
-Or start the desktop app, which asks for it the first time. Either way it goes into a `.env` file
-next to the program, and both tools use it from then on.
+Or start the desktop app, which asks for it the first time. Either way it goes into a `.env` file,
+and both tools use it from then on (on Windows and Linux, keep them in the same folder).
 
 Then check something:
 
@@ -73,6 +73,7 @@ looked up:
 - A file name given as an item, like `invoice.pdf`: `.pdf` isn't a real top-level domain, so it
   isn't checked as one. Scan the file with `-f`.
 - An email address: VirusTotal can't check those, so you're pointed to its domain.
+- An IP range, like `10.0.0.0/8`: VirusTotal can't check those either, so list the addresses.
 
 ## Command line
 
@@ -159,8 +160,8 @@ file; `Files` and `Folder` add files, and you can also drop files and folders on
 Press `Scan` to check everything that's waiting; while it runs, the same button cancels, and
 anything unfinished stays in the list for next time.
 
-- The box at the top searches the list by name, path, or hash: press Enter or the search button.
-  Clear it, or press Esc, to see everything again.
+- The box at the top searches the list by name, path, or hash as you type. Clear it, or press Esc,
+  to see everything again.
 - The buttons above the table filter by verdict and show how many of each there are; they work
   together with the search. Click a column heading to sort, and click again to reverse.
 - Select a row to see its details underneath, with a link to its VirusTotal page. Double-click a
@@ -202,7 +203,7 @@ checked:
 | Malicious | 10% of engines flag it (at least 5) | 5% of engines flag it (at least 5) |
 | Suspicious | 1 or more flag it | 2 or more flag it |
 | Clean | none flag it | at most 1 flags it |
-| Not found | VirusTotal has no record of it, so no engine has checked it | the same |
+| Not found | VirusTotal has no record of it, or no engine has reported on it yet | the same |
 | Error | the lookup failed; the message says why | the same |
 
 Anything is also Suspicious when 3 or more engines call it suspicious.
@@ -224,7 +225,8 @@ people. Every report has the summary counts and a row per item.
 
 ## Settings and local files
 
-Both tools keep two things next to the program (or in the project folder when run from source):
+Both tools keep two things next to the program, in `~/Library/Application Support/VirusProbe` on a
+Mac, or in the project folder when run from source:
 
 - `.env`: your settings.
 - `.cache/vt_cache.db`: past results, so a rescan doesn't use your quota. Results are kept for

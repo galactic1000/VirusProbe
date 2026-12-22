@@ -297,7 +297,8 @@ class ScannerService:
 
         stats = extract_stats(obj.get("last_analysis_stats") or {})
         details = extract_details(kind, obj)
-        await self._cached(self._cache.put, key, stats, details)
+        if any(stats):  # else engines may report soon
+            await self._cached(self._cache.put, key, stats, details)
         return found_result(kind, value, stats, details=details)
 
     def _should_submit(self, kind: ScanTargetKind, file_path: str | None) -> bool:

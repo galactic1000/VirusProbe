@@ -20,6 +20,7 @@ from common import THEME_AUTO, THEME_DARK, THEME_LIGHT, UPLOAD_AUTO, UPLOAD_MANU
 lazy from common import (
     API_KEY_RULE, TOOL_VERSION, ScanTarget, default_workers, detect, indicator_lines, is_valid_api_key
 )
+lazy from common.targets import unrecognized_hint
 
 lazy from .model import Settings
 lazy from .style import default_font, link_button, mix, readable
@@ -134,7 +135,7 @@ class SetupDialog(Dialog):
         self._error_label = ttk.Label(self._key_page, textvariable=self._error, style="Error.TLabel", wraplength=wrap)
         ttk.Label(
             self._key_page,
-            text="It's saved in a .env file next to VirusProbe. You can change it any time in Settings.",
+            text="It's saved in a .env file on this computer. You can change it any time in Settings.",
             style="Muted.TLabel",
             wraplength=wrap,
         ).pack(side=tk.BOTTOM, anchor=tk.W, pady=px((10, 0)))
@@ -264,7 +265,11 @@ class AddItemsDialog(Dialog):
         self._box.delete("1.0", tk.END)
         self._box.insert("1.0", "\n".join(rejected))
         not_one = "a hash, URL, domain, or IP"
-        self._show_error(f"Added {added}. The rest aren't {not_one}." if targets else f"These aren't {not_one}.")
+        message = f"Added {added}. The rest aren't {not_one}." if targets else f"These aren't {not_one}."
+        hints = (unrecognized_hint(line, "To scan a file, use Files") for line in rejected)
+        if hint := next(filter(None, hints), ""):  # one at a time
+            message += f"\n{hint}."
+        self._show_error(message)
 
     def _text(self) -> str:
         return self._box.get("1.0", "end-1c")

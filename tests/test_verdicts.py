@@ -34,7 +34,7 @@ CLEAN, SUSPICIOUS, MALICIOUS = ThreatLevel.CLEAN, ThreatLevel.SUSPICIOUS, Threat
         (K.URL, Stats(0, 2, 60, 30), CLEAN),
         (K.URL, Stats(0, 3, 60, 30), SUSPICIOUS),
         (K.FILE, Stats(0, 3, 0, 67), SUSPICIOUS),
-        (K.URL, Stats(0, 0, 0, 0), CLEAN),
+        (K.URL, Stats(0, 0, 0, 0), ThreatLevel.NOT_FOUND),
     ],
 )
 def test_verdict_levels(kind, stats, level) -> None:

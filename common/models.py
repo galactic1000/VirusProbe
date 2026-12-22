@@ -42,7 +42,7 @@ class ThreatLevel(StrEnum):
     CLEAN = "Clean"
     MALICIOUS = "Malicious"
     SUSPICIOUS = "Suspicious"
-    NOT_FOUND = "Not found"  # no record, so no verdict; not the engines' "undetected" count
+    NOT_FOUND = "Not found"  # no record or no engine yet, so no verdict; not the engines' "undetected" count
     ERROR = "Error"
     CANCELED = "Canceled"
 

@@ -1,7 +1,10 @@
 import os
+import sys
+from pathlib import Path
 
 import pytest
 
+from common import env
 from common.env import (
     API_KEY_ENV_VAR, CONFIRM_CLEAR_ENV_VAR, OPEN_REPORT_ENV_VAR, RPM_ENV_VAR, SETUP_DONE_ENV_VAR, THEME_MODE_ENV_VAR,
     UPLOAD_MODE_ENV_VAR, UPLOAD_TIMEOUT_ENV_VAR, WORKERS_ENV_VAR, get_api_key, get_confirm_clear, get_open_report,
@@ -170,3 +173,9 @@ def test_the_app_uses_only_what_env_file_says(monkeypatch, env_file) -> None:
     assert API_KEY_ENV_VAR not in os.environ
     assert get_requests_per_minute() == 10 and get_theme_mode() == "dark"
     assert os.environ["PATH_STAYS"] == "1"
+
+
+def test_a_built_mac_program_keeps_settings_outside_the_app(monkeypatch) -> None:
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert env._find_base_dir() == Path.home() / "Library" / "Application Support" / "VirusProbe"
