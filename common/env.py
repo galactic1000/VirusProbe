@@ -11,12 +11,16 @@ lazy from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_M
 
 
 def _find_base_dir() -> Path:
-    """Where the settings and cache go."""
+    """Where the settings and cache go. Both built programs share one folder per user."""
     if not getattr(sys, "frozen", False):
         return Path(__file__).resolve().parents[1]
-    if sys.platform == "darwin":  # updating a Mac app replaces everything in it
-        return Path.home() / "Library" / "Application Support" / "VirusProbe"
-    return Path(sys.executable).resolve().parent
+    if sys.platform == "win32":
+        parent = os.environ.get("LOCALAPPDATA") or "~/AppData/Local"
+    elif sys.platform == "darwin":
+        parent = "~/Library/Application Support"
+    else:
+        parent = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
+    return Path(parent).expanduser() / "VirusProbe"
 
 
 BASE_DIR = _find_base_dir()

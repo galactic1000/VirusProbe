@@ -175,7 +175,12 @@ def test_the_app_uses_only_what_env_file_says(monkeypatch, env_file) -> None:
     assert os.environ["PATH_STAYS"] == "1"
 
 
-def test_a_built_mac_program_keeps_settings_outside_the_app(monkeypatch) -> None:
+@pytest.mark.parametrize(("platform", "parent"), [
+    ("win32", "AppData/Local"), ("darwin", "Library/Application Support"), ("linux", ".config")
+])
+def test_built_programs_share_a_settings_folder(monkeypatch, platform, parent) -> None:
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "platform", "darwin")
-    assert env._find_base_dir() == Path.home() / "Library" / "Application Support" / "VirusProbe"
+    monkeypatch.setattr(sys, "platform", platform)
+    for var in ("LOCALAPPDATA", "XDG_CONFIG_HOME"):
+        monkeypatch.delenv(var, raising=False)
+    assert env._find_base_dir() == Path.home() / parent / "VirusProbe"

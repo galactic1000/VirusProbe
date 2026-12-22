@@ -47,8 +47,8 @@ Save your API key once:
 VirusProbe-CLI --api-key YOUR_KEY --save-api-key
 ```
 
-Or start the desktop app, which asks for it the first time. Either way it goes into a `.env` file,
-and both tools use it from then on (on Windows and Linux, keep them in the same folder).
+Or start the desktop app, which asks for it the first time. Either way it's saved for both
+tools, wherever you keep them.
 
 Then check something:
 
@@ -225,8 +225,15 @@ people. Every report has the summary counts and a row per item.
 
 ## Settings and local files
 
-Both tools keep two things next to the program, in `~/Library/Application Support/VirusProbe` on a
-Mac, or in the project folder when run from source:
+Both tools share one folder, so you can move or replace the programs without losing anything:
+
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\VirusProbe` |
+| Linux | `~/.config/VirusProbe` |
+| macOS | `~/Library/Application Support/VirusProbe` |
+
+When run from source, they use the project folder instead. It holds two things:
 
 - `.env`: your settings.
 - `.cache/vt_cache.db`: past results, so a rescan doesn't use your quota. Results are kept for
