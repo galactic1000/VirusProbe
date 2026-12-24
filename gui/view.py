@@ -106,7 +106,7 @@ class ResultsView(QTreeView):
         painter.setPen(QPen(color("scroll"), 1.5, Qt.PenStyle.DashLine))
         painter.drawRoundedRect(area, 10, 10)
         middle = area.center().y()
-        icon("plus-lg", "active").paint(painter, QRect(area.center().x() - 16, middle - 72, 44, 32))
+        icon("plus", "active").paint(painter, QRect(area.center().x() - 16, middle - 72, 44, 32))
         title, hint = self.empty_text()
         font = self.font()
         painter.setPen(color("muted"))
@@ -270,11 +270,11 @@ class MainWindow:
             "Add items", root.on_add_items, "Ctrl+N", button=self.items_button, icon_name="clipboard-plus"
         )
         add_files = self._action(
-            "Files", root.on_add_files, key.Open, button=self.files_button, icon_name="file-earmark-plus"
+            "Files", root.on_add_files, key.Open, button=self.files_button, icon_name="file-plus"
         )
         add_folder = self._action("Folder", root.on_add_folder, button=self.folder_button, icon_name="folder-plus")
         settings = self._action("Settings", root.on_settings, "Ctrl+,", button=self.settings_button, icon_name="gear")
-        clear = self._action("Clear list", root.on_clear, button=self.clear_button, icon_name="trash3")
+        clear = self._action("Clear list", root.on_clear, button=self.clear_button, icon_name="trash")
         self.scan = self._action("Scan", root.on_scan, "Ctrl+Return", "Ctrl+Enter", "F5", button=self.scan_button)
         self.upload = self._action("Upload", root.on_upload, button=self.upload_button, icon_name="upload")
         self.report = self._action(
