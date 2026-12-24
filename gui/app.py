@@ -473,7 +473,7 @@ class VirusProbeGUI(ttk.Window):
         except (OSError, UnicodeDecodeError) as exc:
             reason = "the .env file isn't UTF-8 text" if isinstance(exc, UnicodeDecodeError) else exc.strerror or exc
             Messagebox.show_warning(
-                f"These settings will be used until VirusProbe closes, but couldn't be saved:\n{reason}",
+                f"Couldn't save your settings: {reason}.\nThey'll work until you close VirusProbe.",
                 title="Settings not saved",
                 parent=self,
             )
@@ -491,7 +491,7 @@ class VirusProbeGUI(ttk.Window):
         try:
             removed = self.scanners.clear_cache()
         except (sqlite3.Error, OSError) as exc:
-            return f"Couldn't clear it: {exc}"
+            return f"Couldn't clear them: {exc}"
         return f"Removed {_plural(removed, 'saved result')}"
 
     def on_window_close(self) -> None:
