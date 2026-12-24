@@ -1,7 +1,11 @@
 # Builds the desktop app in dist/: a single file on Windows and Linux, VirusProbe-GUI.app on macOS.
 # Run from the project folder: pyinstaller scripts/VirusProbe-GUI.spec
 
+import re
 import sys
+from pkgutil import iter_modules
+
+import PIL
 
 sys.path.insert(0, SPECPATH)
 from shared import DOMAINS, LINUX, MACOS, ROOT, VERSION, WINDOWS, windows_details
@@ -10,11 +14,14 @@ icon = str(ROOT / "gui" / "assets" / ("icon.ico" if WINDOWS else "icon.png"))  #
 # Imported from C on Linux, so PyInstaller misses it.
 hidden_imports = ["PIL._tkinter_finder"] if LINUX else []
 
+# Parts of Pillow the app doesn't use. Of the image formats, it needs .png and .ico, which uses .bmp.
+UNUSED = re.compile(r"PIL\.((?!Png|Ico|Bmp)\w+ImagePlugin|Image(Cms|Draw2|Path|Qt|Show|Win))")
+
 analysis = Analysis(
     [str(ROOT / "gui.py")],
     datas=[(icon, "gui/assets"), DOMAINS],
     hiddenimports=hidden_imports,
-    excludes=["PIL.AvifImagePlugin", "PIL.WebPImagePlugin", "PIL.ImageCms"],  # unused, with their compiled parts
+    excludes=[name for _, name, _ in iter_modules(PIL.__path__, "PIL.") if UNUSED.fullmatch(name)],
 )
 
 if MACOS:
