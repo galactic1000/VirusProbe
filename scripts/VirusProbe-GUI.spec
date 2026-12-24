@@ -12,8 +12,9 @@ icon = str(assets / ("icon.ico" if WINDOWS else "icon.png"))  # only the one in 
 
 # Parts of Qt the app doesn't use: about a third of the download.
 UNUSED = re.compile(
-    r"opengl32sw|QtNetwork\.|Qt6?(Network|Svg|Pdf|VirtualKeyboard|Qml\w*|Quick\w*)\b"
-    r"|translations/|plugins/(tls|networkinformation|generic|iconengines|imageformats/(?!q(ico|jpeg)))",
+    r"opengl32sw|Qt6?(Network|Svg|Pdf|VirtualKeyboard|Qml\w*|Quick\w*)\b"
+    r"|translations/|plugins/(tls|networkinformation|generic|iconengines|imageformats/(?!qico)"
+    r"|platforms/(?!(lib)?q(windows|cocoa|xcb|wayland)))",
 )
 
 
@@ -30,6 +31,7 @@ analysis = Analysis(
         (str(assets / "icons"), "gui/assets/icons"),
         DOMAINS,
     ],
+    excludes=["PySide6.QtNetwork", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets"],  # PySide6 runs without them
 )
 analysis.binaries = used(analysis.binaries)
 analysis.datas = used(analysis.datas)
