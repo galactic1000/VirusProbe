@@ -86,7 +86,7 @@ QCheckBox::indicator {
     width: 14px;
     height: 14px;
 }
-QCheckBox::indicator:checked { background: $primary; border-color: $primary; image: url(icons:check.png); }
+QCheckBox::indicator:checked { background: $primary; border-color: $primary; image: url(icons:check-lg.png); }
 QRadioButton { spacing: 8px; outline: none; }
 QRadioButton:focus { color: $active; }
 QRadioButton::indicator { background: $surface; border: 1px solid $muted; border-radius: 8px; width: 14px; height: 14px; }
