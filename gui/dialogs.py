@@ -236,6 +236,10 @@ class SettingsDialog(QDialog):
         cache.setAutoDefault(False)
         cache_status = _label("Kept up to a week", "muted")
         cache.clicked.connect(lambda: cache_status.setText(clear_cache()))
+        cache_row = QHBoxLayout()
+        cache_row.setSpacing(10)
+        cache_row.addWidget(cache)
+        cache_row.addWidget(cache_status, 1)
         self.error = _label("", "error")
         self.error.hide()
         self.rpm.valueChanged.connect(self._follow_rpm)
@@ -251,7 +255,7 @@ class SettingsDialog(QDialog):
              ("", _label("Free keys allow 4", "muted")), ("Parallel lookups", self.workers)),
             ("Files and URLs VirusTotal hasn't seen", ("What to do", self.upload_mode),
              ("Wait for results up to", self.timeout)),
-            ("App", ("Theme", self.theme), ("Cache", cache), ("", cache_status)),
+            ("App", ("Theme", self.theme), ("Cache", cache_row)),
         ):
             form.addRow(_label(section, "heading"))
             for caption, field in fields:
