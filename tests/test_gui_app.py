@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 import qasync
 import vt
-from PySide6.QtCore import QMimeData, QUrl
+from PySide6.QtCore import QMimeData, Qt, QUrl
 from PySide6.QtWidgets import QApplication
 
 from common import UPLOAD_AUTO, UPLOAD_MANUAL
@@ -211,6 +211,7 @@ def test_filters_count_and_pressing_one_again_goes_back_to_all(window) -> None:
     window.model.apply(bad.iid, found_result(K.DOMAIN, "bad.example.com", Stats(20, 0, 0, 0)))
     window._refresh()
     malicious = window.view.filters.button(1)
+    assert window.view._find("settingsButton").nextInFocusChain() is window.view.filters.button(0)
     assert malicious.text() == "Malicious  1"
     malicious.click()
     assert window.view.proxy.rowCount() == 1
@@ -218,14 +219,14 @@ def test_filters_count_and_pressing_one_again_goes_back_to_all(window) -> None:
     assert window.view.filters.checkedId() == 0 and window.view.proxy.rowCount() == 2
 
 
-def test_clicking_the_empty_list_starts_the_next_step(window, mocker) -> None:
+def test_clicking_the_empty_list_starts_the_next_step(window, qtbot, mocker) -> None:
     setup, add = mocker.patch.object(window, "on_setup"), mocker.patch.object(window, "on_add_items")
-    window.view.table.empty_clicked.emit()
+    qtbot.mouseClick(window.view.table.viewport(), Qt.MouseButton.LeftButton)
     assert add.called and not setup.called
     window.view.has_key = False
     _add(window, "a.example.com")
     window.view.search_edit.setText("nothing like it")
-    window.view.table.empty_clicked.emit()  # filtered out, not empty
+    qtbot.mouseClick(window.view.table.viewport(), Qt.MouseButton.LeftButton)  # filtered out, not empty
     assert not setup.called
 
 

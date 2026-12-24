@@ -1,7 +1,8 @@
 """The setup wizard, Settings, and Add items."""
 
 import pytest
-from PySide6.QtWidgets import QLineEdit, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLineEdit, QPushButton, QWidget
 
 from common.models import ScanTarget
 from common.models import ScanTargetKind as K
@@ -56,10 +57,10 @@ def test_a_bad_key_is_not_saved(settings_dialog) -> None:
     assert box.result() and box.settings().api_key == "A" * 64
 
 
-def test_key_shows_only_when_asked(qapp) -> None:
+def test_key_shows_only_when_asked(qtbot) -> None:
     edit = KeyEdit("a" * 64)
     assert edit.echoMode() is QLineEdit.EchoMode.Password
-    edit._show(True)
+    qtbot.mouseClick(edit.findChild(QPushButton), Qt.MouseButton.LeftButton)
     assert edit.echoMode() is QLineEdit.EchoMode.Normal
 
 

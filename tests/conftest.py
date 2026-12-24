@@ -3,7 +3,6 @@ from unittest import mock
 
 import pytest
 import vt
-from PySide6.QtWidgets import QApplication
 
 from common import rate_limit
 from common.models import ScannerConfig
@@ -91,11 +90,8 @@ def file_factory(tmp_path):
 
 
 @pytest.fixture(scope="session")
-def qapp():
-    os.environ["QT_QPA_PLATFORM"] = "offscreen"  # no windows on screen, and no display needed
-    app = QApplication([])
-    app.setStyle("Fusion")
-    return app
+def qapp_args():
+    return ["", "-platform", "offscreen", "-style", "Fusion"]  # no windows on screen, and no display needed
 
 
 @pytest.fixture
