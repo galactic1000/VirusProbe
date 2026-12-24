@@ -15,7 +15,7 @@ lazy from PySide6.QtGui import (
 lazy from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QStyledItemDelegate, QTreeView, QWidget
 lazy from PySide6.QtWidgets import (
-    QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSplitter, QStyle,
+    QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSplitter,
     QStyleOptionViewItem, QTextBrowser
 )
 
@@ -141,7 +141,9 @@ class ResultDelegate(QStyledItemDelegate):
             height = option.fontMetrics.height() + 4
             width = option.fontMetrics.horizontalAdvance(row.status) + 18
             badge = QRectF(cell.x() + 2, cell.center().y() - height / 2, width, height)
-            painter.setOpacity(0.08 if option.state & QStyle.StateFlag.State_Selected else 0.14)
+            painter.setBrush(color("surface"))  # as readable on a selected row
+            painter.drawRoundedRect(badge, height / 2, height / 2)
+            painter.setOpacity(0.14)
             painter.setBrush(tint)
             painter.drawRoundedRect(badge, height / 2, height / 2)
             painter.setOpacity(1)
@@ -152,7 +154,7 @@ class ResultDelegate(QStyledItemDelegate):
             and (total := sum(row.result.stats))
         ):
             bar = QRectF(cell.right() - 54, cell.center().y() - 2, 44, 4)
-            painter.setBrush(color("border"))
+            painter.setBrush(color("scroll"))
             painter.drawRoundedRect(bar, 2, 2)
             if row.result.malicious:
                 bar.setWidth(max(bar.width() * row.result.malicious / total, 4))

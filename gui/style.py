@@ -17,15 +17,17 @@ ICON_SIZE = (22, 16)  # drawn at the left, leaving a gap before the text
 
 _THEMES = frozendict({
     "light": {
-        "window": "#f5f6f8", "surface": "#ffffff", "border": "#d9dde2", "hover": "#eef1f5", "selected": "#e7effc",
+        "window": "#f5f6f8", "surface": "#ffffff", "border": "#d9dde2", "hover": "#eef1f5", "selected": "#d3e2fb",
         "text": "#212529", "muted": "#626b75", "disabled": "#a4abb3", "scroll": "#c3c9d0",
-        "primary": "#0a58ca", "primary_hover": "#0b4fb3", "danger": "#b42318",
+        "primary": "#0a58ca", "primary_hover": "#0b4fb3", "primary_pressed": "#0a3f8f",
+        "danger": "#b42318", "danger_pressed": "#8f1d13",
         "malicious": "#b42318", "suspicious": "#a34a08", "clean": "#146c43", "unknown": "#3a6684", "active": "#0a58ca",
     },
     "dark": {
-        "window": "#191c1f", "surface": "#212529", "border": "#373d43", "hover": "#2a2f35", "selected": "#26364d",
+        "window": "#191c1f", "surface": "#212529", "border": "#373d43", "hover": "#323941", "selected": "#2a4163",
         "text": "#f1f3f5", "muted": "#a2abb5", "disabled": "#646c75", "scroll": "#4a525a",
-        "primary": "#2b6fe3", "primary_hover": "#3b7df0", "danger": "#c13a30",
+        "primary": "#2b6fe3", "primary_hover": "#3b7df0", "primary_pressed": "#2257b5",
+        "danger": "#c13a30", "danger_pressed": "#9b2d25",
         "malicious": "#ff8a80", "suspicious": "#f59a52", "clean": "#5fc492", "unknown": "#8abbd8", "active": "#74aaff",
     },
 })

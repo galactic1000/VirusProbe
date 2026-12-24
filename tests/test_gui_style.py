@@ -1,4 +1,5 @@
 import pytest
+from PySide6.QtGui import QColor
 
 from common import THEME_AUTO, THEME_DARK, THEME_LIGHT
 from common.models import ThreatLevel
@@ -22,9 +23,12 @@ def test_each_theme_is_complete_and_readable(qapp, mocker, mode) -> None:
     mocker.patch.object(style, "_mode", return_value=mode)
     style.apply_theme(THEME_AUTO)
     assert "$" not in qapp.styleSheet()
+    surface = style.color("surface")
+    for level in ThreatLevel:
+        tint = style.status_color(str(level))
+        mixed = (0.86 * a + 0.14 * b for a, b in zip(surface.getRgbF()[:3], tint.getRgbF()[:3]))  # as badges draw it
+        assert _contrast(tint, QColor.fromRgbF(*mixed)) >= 4.5
     for background in ("surface", "selected", "hover"):
-        for level in ThreatLevel:
-            assert _contrast(style.status_color(str(level)), style.color(background)) >= 4.5
         assert _contrast(style.color("text"), style.color(background)) >= 7
 
 

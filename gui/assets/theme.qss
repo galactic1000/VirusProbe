@@ -48,7 +48,9 @@ QPushButton:disabled { color: $disabled; }
 QPushButton[kind="primary"], QPushButton[kind="danger"] { color: #ffffff; font-weight: 600; min-width: 64px; }
 QPushButton[kind="primary"] { background: $primary; border-color: $primary; }
 QPushButton[kind="primary"]:hover { background: $primary_hover; }
+QPushButton[kind="primary"]:pressed { background: $primary_pressed; }
 QPushButton[kind="danger"] { background: $danger; border-color: $danger; }
+QPushButton[kind="danger"]:pressed { background: $danger_pressed; }
 QPushButton[kind="primary"]:disabled, QPushButton[kind="danger"]:disabled {
     background: $hover;
     border-color: $border;
@@ -58,6 +60,7 @@ QPushButton[kind="flat"], QPushButton[kind="quiet"] { background: transparent; b
 QPushButton[kind="flat"] { padding: 7px 10px; }
 QPushButton[kind="quiet"] { color: $muted; padding: 2px 6px; }
 QPushButton[kind="flat"]:hover { background: $hover; }
+QPushButton[kind="flat"]:pressed { background: $selected; }
 QPushButton[kind="quiet"]:hover { color: $text; }
 QPushButton[kind="flat"]:focus, QPushButton[kind="quiet"]:focus { border-color: $primary; }
 QPushButton[kind="chip"] { border-radius: 14px; padding: 4px 10px; min-height: 18px; }
