@@ -246,12 +246,13 @@ class MainWindow:
         self._action("Find", self._focus_search, key.Find, "Ctrl+L")
         self.search_edit.addAction(self._action("Clear search", self.search_edit.clear, "Esc", on_focus=True))
         self.open_link = self._action("Open in VirusTotal", root.on_open_link)
+        self.upload_selected = self._action("Upload", root.on_upload)  # hidden when it would upload other rows
         self.copy = self._action("Copy", root.on_copy, key.Copy, on_focus=True)
         self.remove = self._action("Remove", root.on_remove_selected, key.Delete, on_focus=True)
         self._idle_only = (add_items, add_files, add_folder, settings, clear, self.key_button)
 
         self.key_button.clicked.connect(settings.trigger)
-        self.table.addActions([self.open_link, self.copy, self.upload, self.remove])
+        self.table.addActions([self.open_link, self.copy, self.upload_selected, self.remove])
         self.table.doubleClicked.connect(self.open_link.trigger)
         if sys.platform == "darwin":  # Qt moves these to the app menu
             app_menu = root.menuBar().addMenu("VirusProbe")

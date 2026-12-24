@@ -167,6 +167,17 @@ def test_upload_button_only_in_manual_mode(window) -> None:
     assert window.view.upload.isVisible() and window.view.upload.isEnabled()
 
 
+def test_the_menu_only_offers_to_upload_the_selected_rows(window) -> None:
+    window._apply_settings(replace(window.settings, upload_mode=UPLOAD_MANUAL))
+    _not_found(window, "http://a.example.com/")
+    _add(window, "http://b.example.com/", kind=K.URL)
+    offered = []
+    for row in range(2):
+        window.view.table.setCurrentIndex(window.view.proxy.index(row, 0))
+        offered.append(window.view.upload_selected.isVisible())
+    assert offered == [True, False]
+
+
 def test_upload_uses_the_selection_or_else_everything(window) -> None:
     window._apply_settings(replace(window.settings, upload_mode=UPLOAD_MANUAL))
     rows = _not_found(window, "http://a.example.com/", "http://b.example.com/")

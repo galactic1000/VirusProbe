@@ -4,7 +4,7 @@ QMainWindow, QDialog, QMessageBox { background: $window; }
 QLabel, QCheckBox { color: $text; background: transparent; }
 QLabel[kind="muted"] { color: $muted; }
 QLabel[kind="error"] { color: $malicious; }
-QLabel[kind="heading"] { font-weight: 600; padding-top: 8px; }
+QLabel[kind="heading"] { font-weight: 600; padding-top: 8px; qproperty-indent: 0; }
 
 QLineEdit, QPlainTextEdit, QTextBrowser, QSpinBox, QComboBox, QTreeView {
     background: $surface;

@@ -131,6 +131,7 @@ class VirusProbeGUI(QMainWindow):
         self.view.show_details(rows)
         self.view.open_link.setEnabled(len(rows) == 1 and rows[0].link is not None)
         self.view.copy.setEnabled(bool(rows))
+        self.view.upload_selected.setVisible(self.view.upload.isEnabled() and any(row.can_submit for row in rows))
         self.view.remove.setEnabled(bool(rows) and not self.busy)
 
     def on_remove_selected(self) -> None:
