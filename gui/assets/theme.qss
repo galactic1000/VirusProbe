@@ -31,7 +31,7 @@ QHeaderView::section {
     font-weight: 600;
 }
 QHeaderView::section:hover { color: $text; }
-QSplitter::handle { background: transparent; }
+QSplitter::handle { background: transparent; image: url(icons:grip.png); }
 
 QPushButton, QToolButton {
     background: $surface;
