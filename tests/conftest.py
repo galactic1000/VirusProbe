@@ -43,6 +43,16 @@ def no_quota_retry_wait(monkeypatch) -> None:
     monkeypatch.setattr(rate_limit, "QUOTA_RETRY_DELAY", 0.0)
 
 
+@pytest.fixture(autouse=True)
+def no_hidden_errors(monkeypatch):
+    """Fail the test if a button, key, or timer callback crashes, which Tk only prints."""
+    errors = []
+    monkeypatch.setattr(tk.Tk, "report_callback_exception", lambda _root, _type, error, _trace: errors.append(error))
+    yield
+    if errors:
+        raise errors[0]
+
+
 @pytest.fixture
 def terminal_width(monkeypatch) -> None:
     """Pin the CLI's width so output wraps the same everywhere.
