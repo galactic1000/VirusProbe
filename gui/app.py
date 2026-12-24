@@ -1,6 +1,7 @@
 """The VirusProbe desktop app: connects the window to the scanner."""
 
 from typing import override
+lazy import asyncio
 lazy import os
 import sys
 lazy import sqlite3
@@ -10,6 +11,7 @@ lazy from dataclasses import replace
 lazy from datetime import datetime
 lazy from pathlib import Path
 
+lazy import qasync
 lazy from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 lazy from PySide6.QtGui import QCloseEvent, QDesktopServices, QDragEnterEvent, QDropEvent, QIcon
 from PySide6.QtWidgets import QMainWindow
@@ -28,7 +30,7 @@ lazy from .results_model import ResultsTableModel
 lazy from .state import SCANNING, SUBMITTING, Row
 lazy from .style import ASSETS, apply_theme
 lazy from .view import MainWindow
-lazy from .workflows import BatchWorker
+lazy from .workflows import run_batch
 
 _REPORT_FILTERS = "JSON (*.json);;CSV (*.csv);;Markdown (*.md);;Text (*.txt)"
 _SUMMARY_ORDER = (
@@ -57,7 +59,7 @@ class VirusProbeGUI(QMainWindow):
 
         self.model = ResultsTableModel(self)
         self.scanners = Scanners(CACHE_DB)
-        self.worker: BatchWorker | None = None
+        self.task: asyncio.Task[None] | None = None
         self.cancel_event = threading.Event()
         self.busy: str | None = None  # SCANNING or SUBMITTING during a run
         self.closing = False
@@ -196,16 +198,15 @@ class VirusProbeGUI(QMainWindow):
         self._show_progress()
         self.view.set_busy(True)
         self._refresh()
-        self.worker = BatchWorker(
-            self,
+        batch = run_batch(
             self.scanners.get(self.settings.api_key, self.settings.scanner_config()),
             {row.iid: row.target for row in rows},
+            self._on_result,
             self.cancel_event,
             submit=kind == SUBMITTING,
         )
-        self.worker.result_ready.connect(self._on_result)
-        self.worker.finished.connect(self._on_finished)
-        self.worker.start()
+        self.task = asyncio.create_task(batch)
+        self.task.add_done_callback(self._on_finished)
 
     def _cancel(self) -> None:
         self.cancel_event.set()
@@ -220,11 +221,9 @@ class VirusProbeGUI(QMainWindow):
         if not self._refresh_timer.isActive():
             self._refresh_timer.start()
 
-    def _on_finished(self) -> None:
-        error = self.worker.error
-        self.worker.wait()
-        self.worker.deleteLater()
-        self.worker = None
+    def _on_finished(self, task: asyncio.Task[None]) -> None:
+        error = task.exception()
+        self.task = None
         action = "Scan" if self.busy == SCANNING else "Upload"
         self.busy = None
         self.model.changed(self.model.items.requeue_unfinished())
@@ -381,6 +380,7 @@ def main() -> None:
     app.setApplicationName("VirusProbe")
     # .ico on Windows: sharper when small
     app.setWindowIcon(QIcon(str(ASSETS / ("icon.ico" if sys.platform == "win32" else "icon.png"))))
-    window = VirusProbeGUI()
-    window.show()
-    sys.exit(app.exec())
+    with qasync.QEventLoop(app) as loop:
+        window = VirusProbeGUI()
+        window.show()
+        loop.run_forever()

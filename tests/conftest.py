@@ -104,7 +104,7 @@ def window(qapp, mocker):
     mocker.patch.object(Settings, "load", return_value=(Settings(api_key="a" * 64), False))
     mocker.patch.object(Settings, "save")
     mocker.patch.object(app_module, "Scanners")
-    mocker.patch.object(app_module.BatchWorker, "start")
+    mocker.patch.object(app_module.asyncio, "create_task", side_effect=lambda batch: batch.close() or mocker.Mock())
     window = app_module.VirusProbeGUI()
     yield window
     window.busy = None

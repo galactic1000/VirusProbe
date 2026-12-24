@@ -3,10 +3,12 @@
 import hashlib
 import json
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
+import qasync
 import vt
-from PySide6.QtCore import QEventLoop, QMimeData, QUrl
+from PySide6.QtCore import QMimeData, QUrl
 from PySide6.QtWidgets import QApplication
 
 from common import UPLOAD_AUTO, UPLOAD_MANUAL
@@ -30,8 +32,7 @@ def _add(window, *names: str, kind: K = K.DOMAIN) -> list:
 
 
 def _finish(window, error: Exception | None = None) -> None:
-    window.worker.error = error
-    window._on_finished()
+    window._on_finished(Mock(exception=lambda: error))
 
 
 def _status(window) -> str:
@@ -94,11 +95,13 @@ def test_a_real_worker_reports_back_to_the_window(window, mocker, make_scanner, 
     fake_vt.add(f"/files/{hashlib.sha256(b'a').hexdigest()}", Stats(0, 0, 50, 5))
     window.scanners = mocker.Mock(get=lambda *_: make_scanner())
     window.add_paths([str(sample)])
-    window.on_scan()
-    loop = QEventLoop()
-    window.worker.finished.connect(loop.quit)
-    loop.exec()
-    QApplication.processEvents()
+    with qasync.QEventLoop(QApplication.instance()) as loop:
+
+        async def scan() -> None:
+            window.on_scan()
+            await window.task
+
+        loop.run_until_complete(scan())
     assert window.busy is None and window.model.rows[0].status == "Clean"
 
 
@@ -352,8 +355,8 @@ def test_the_app_ignores_environment_variables_before_reading_its_settings(mocke
     mocker.patch.object(app_module, "use_env_file_only", calls.env)
     mocker.patch.object(app_module, "QApplication", calls.qt)
     mocker.patch.object(app_module, "QIcon")
+    mocker.patch.object(app_module.qasync, "QEventLoop", mocker.MagicMock())
     mocker.patch.object(app_module, "VirusProbeGUI", calls.window)
-    mocker.patch.object(app_module.sys, "exit")
     app_module.main()
     names = [call[0] for call in calls.mock_calls]
     assert names.index("env") < names.index("window")
