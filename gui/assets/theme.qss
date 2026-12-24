@@ -4,7 +4,7 @@ QMainWindow, QDialog, QMessageBox { background: $window; }
 QLabel, QCheckBox, QRadioButton { color: $text; background: transparent; }
 QLabel[kind="muted"] { color: $muted; }
 QLabel[kind="error"] { color: $malicious; }
-QLabel[kind="heading"] { font-weight: 600; padding-top: 8px; qproperty-indent: 0; }
+QLabel[kind="heading"] { font-weight: 700; padding-top: 8px; qproperty-indent: 0; }
 
 QLineEdit, QPlainTextEdit, QTextBrowser, QSpinBox, QComboBox, QTreeView {
     background: $surface;
@@ -71,8 +71,8 @@ QPushButton[kind="chip"]:checked { background: $selected; border-color: $primary
 QSpinBox::up-button, QSpinBox::down-button { border: none; background: transparent; width: 24px; }
 QSpinBox::up-button { subcontrol-position: top right; margin-top: 3px; }
 QSpinBox::down-button { subcontrol-position: bottom right; margin-bottom: 3px; }
-QSpinBox::up-arrow { image: url(icons:chevron-up-$mode.png); width: 11px; height: 11px; }
-QSpinBox::down-arrow { image: url(icons:chevron-down-$mode.png); width: 11px; height: 11px; }
+QSpinBox::up-arrow { image: url(icons:caret-up-$mode.png); width: 13px; height: 13px; }
+QSpinBox::down-arrow { image: url(icons:caret-down-$mode.png); width: 13px; height: 13px; }
 QSpinBox::up-arrow:disabled, QSpinBox::down-arrow:disabled { image: none; }
 QComboBox::drop-down { border: none; width: 26px; }
 QComboBox::down-arrow { image: url(icons:chevron-down-$mode.png); width: 11px; }
