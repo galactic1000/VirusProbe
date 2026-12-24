@@ -5,8 +5,8 @@ command-line tool and a desktop app, both built on the same scanning code. You n
 API key; a free one works.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/galactic1000/VirusProbe/main/.github/images/gui-dark.png">
-  <img alt="The VirusProbe desktop app showing sample scan results" src="https://raw.githubusercontent.com/galactic1000/VirusProbe/main/.github/images/gui-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/gui-dark.png">
+  <img alt="The VirusProbe desktop app showing sample scan results" src=".github/images/gui-light.png">
 </picture>
 
 ## Download
