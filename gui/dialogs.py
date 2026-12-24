@@ -163,6 +163,7 @@ class AddItemsDialog(QDialog):
         self.box.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.error = _label("", "error")
         self.error.setTextFormat(Qt.TextFormat.PlainText)
+        self.error.hide()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         load = buttons.addButton("Load from file…", QDialogButtonBox.ButtonRole.ResetRole)  # on the left
         self.add_button = buttons.addButton("Add", QDialogButtonBox.ButtonRole.AcceptRole)
@@ -178,6 +179,10 @@ class AddItemsDialog(QDialog):
                        buttons):
             layout.addWidget(widget)
 
+    def _show_error(self, text: str) -> None:
+        self.error.setText(text)
+        self.error.setVisible(bool(text))  # no gap while there's none
+
     def _on_load(self) -> None:
         path, _filter = QFileDialog.getOpenFileName(
             self, "Load a list", "", "Text files (*.txt *.csv *.ioc);;All files (*)"
@@ -187,19 +192,19 @@ class AddItemsDialog(QDialog):
         try:
             text = Path(path).read_text(encoding="utf-8-sig")
         except OSError as exc:
-            self.error.setText(f"Couldn't read {path}: {exc.strerror or exc}")
+            self._show_error(f"Couldn't read {path}: {exc.strerror or exc}")
         except UnicodeDecodeError:
-            self.error.setText(f"Couldn't read {path}: it isn't UTF-8 text. Save it as UTF-8 and try again.")
+            self._show_error(f"Couldn't read {path}: it isn't UTF-8 text. Save it as UTF-8 and try again.")
         else:
             self.box.appendPlainText(text)
-            self.error.clear()
+            self._show_error("")
 
     def _on_add(self) -> None:
         found = {line: detect(line) for line in indicator_lines(self.box.toPlainText())}
         targets = [target for target in found.values() if target]
         rejected = [line for line, target in found.items() if not target]
         if not found:
-            self.error.setText("Paste or type something to add first.")
+            self._show_error("Paste or type something to add first.")
             return
         added = self._add(targets)  # skips what's already listed
         if not rejected:
@@ -211,7 +216,7 @@ class AddItemsDialog(QDialog):
         hints = (unrecognized_hint(line, "To scan a file, use Files") for line in rejected)
         if hint := next(filter(None, hints), ""):  # one at a time
             message += f"\n{hint}."
-        self.error.setText(message)
+        self._show_error(message)
 
 
 class SettingsDialog(QDialog):
