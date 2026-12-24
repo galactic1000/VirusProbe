@@ -69,6 +69,7 @@ QPushButton[kind="quiet"]:hover { color: $text; }
 QPushButton[kind="flat"]:focus, QPushButton[kind="quiet"]:focus { border-color: $primary; }
 QPushButton[kind="chip"] { border-radius: 14px; padding: 4px 10px; min-height: 18px; }
 QPushButton[kind="chip"]:checked { background: $selected; border-color: $primary; }
+QFrame#filterDivider { background: $scroll; min-width: 1px; max-width: 1px; margin: 4px 3px; }
 
 QSpinBox::up-button, QSpinBox::down-button { border: none; background: transparent; width: 24px; }
 QSpinBox::up-button { subcontrol-position: top right; margin-top: 3px; }

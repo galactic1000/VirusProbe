@@ -222,7 +222,7 @@ class MainWindow:
             chip = QPushButton(checkable=True, checked=index == 0)
             chip.setProperty("kind", "chip")
             self.filters.addButton(chip, index)
-            layout.insertWidget(index, chip)
+            layout.insertWidget(index + (index > 0), chip)  # the divider comes after All
         self._chosen_filter = 0
         self.filters.idClicked.connect(self._on_filter)
         self.search_edit.textChanged.connect(self._filter)
