@@ -2,7 +2,7 @@
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QWidget
 
 from common.models import ScanTarget
 from common.models import ScanTargetKind as K
@@ -86,6 +86,17 @@ def test_setup_from_scan_starts_on_the_key_and_remembers_skip(parent) -> None:
     assert wizard.currentPage() is wizard.key
     wizard.button(SetupWizard.WizardButton.CustomButton1).click()
     assert wizard.skipped and not wizard.result()
+
+
+def test_tab_goes_through_setup_in_order(parent, qtbot) -> None:
+    wizard = SetupWizard(parent, key_page=True)
+    with qtbot.waitActive(wizard):
+        wizard.show()
+    assert wizard.key.edit.hasFocus()
+    skip, save = map(wizard.button, (SetupWizard.WizardButton.CustomButton1, SetupWizard.WizardButton.FinishButton))
+    for expected in (wizard.key.edit.findChild(QPushButton), skip, save, wizard.key.findChild(QLabel), wizard.key.edit):
+        qtbot.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+        assert QApplication.focusWidget() is expected
 
 
 # -- Add items ----------------------------------------------------------------------------

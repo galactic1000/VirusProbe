@@ -6,9 +6,10 @@ lazy from dataclasses import replace
 lazy from pathlib import Path
 
 lazy from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QDialog, QLineEdit, QWidget, QWizard, QWizardPage
+lazy from PySide6.QtGui import QFocusEvent
+from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QWidget, QWizard, QWizardPage
 lazy from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
+    QCheckBox, QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout,
     QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QSizePolicy, QSpinBox, QVBoxLayout
 )
 
@@ -66,7 +67,7 @@ class KeyEdit(QLineEdit):
 
     def __init__(self, key: str = "") -> None:
         super().__init__(key, echoMode=QLineEdit.EchoMode.Password, minimumWidth=320)
-        show = QPushButton("Show", checkable=True, autoDefault=False, focusPolicy=Qt.FocusPolicy.NoFocus)
+        show = QPushButton("Show", checkable=True, autoDefault=False, focusPolicy=Qt.FocusPolicy.TabFocus)
         show.setProperty("kind", "quiet")
         show.toggled.connect(self._show)
         layout = QHBoxLayout(self)
@@ -81,9 +82,25 @@ class KeyEdit(QLineEdit):
         return self.text().strip()
 
 
+class _LinkLabel(QLabel):
+    """A label with one link, which Tab goes to and leaves like a button; Qt's needs two presses."""
+
+    @override
+    def focusInEvent(self, event: QFocusEvent) -> None:
+        super().focusInEvent(event)
+        if event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason):
+            super().focusNextPrevChild(True)  # selects the link
+
+    @override
+    def focusNextPrevChild(self, forward: bool) -> bool:
+        return QWidget.focusNextPrevChild(self, forward)
+
+
 def _label(text: str, kind: str = "") -> QLabel:
-    label = QLabel(text, wordWrap=True, openExternalLinks=True)
+    label = (_LinkLabel if "<a " in text else QLabel)(text, wordWrap=True, openExternalLinks=True)
     label.setProperty("kind", kind)
+    if "<a " in text:
+        label.setTextInteractionFlags(label.textInteractionFlags() | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
     return label
 
 
@@ -132,9 +149,16 @@ class SetupWizard(QWizard):
         self.addPage(guide)
         self.key = _KeyPage()
         self.addPage(self.key)
+        for button in (QWizard.WizardButton.FinishButton, QWizard.WizardButton.NextButton,
+                       QWizard.WizardButton.BackButton):
+            self.setTabOrder(self.button(QWizard.WizardButton.CustomButton1), self.button(button))  # Skip comes first
+        self.currentIdChanged.connect(self._focus_page)
         if key_page:
             self.setStartId(1)
         self.resize(540, 400 if note else 350)
+
+    def _focus_page(self) -> None:
+        (self.key.edit if self.currentPage() is self.key else self.button(QWizard.WizardButton.NextButton)).setFocus()
 
     def _skip(self) -> None:
         self.skipped = True
@@ -156,10 +180,6 @@ class _KeyPage(QWizardPage):
         )
 
     @override
-    def initializePage(self) -> None:
-        self.edit.setFocus()
-
-    @override
     def validatePage(self) -> bool:
         valid = is_valid_api_key(self.edit.key())
         self.error.setText("" if valid else _BAD_KEY if self.edit.key() else "Paste your API key first.")
@@ -174,7 +194,7 @@ class AddItemsDialog(QDialog):
         self._add = add
         self.resize(600, 400)
         self.box = QPlainTextEdit(
-            placeholderText="Example: 8.8.8.8", lineWrapMode=QPlainTextEdit.LineWrapMode.NoWrap
+            placeholderText="Example: 8.8.8.8", lineWrapMode=QPlainTextEdit.LineWrapMode.NoWrap, tabChangesFocus=True
         )
         self.error = _label("", "error")
         self.error.setTextFormat(Qt.TextFormat.PlainText)
