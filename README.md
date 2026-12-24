@@ -5,8 +5,8 @@ command-line tool and a desktop app, both built on the same scanning code. You n
 API key; a free one works.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/galactic1000/VirusProbe/main/.github/images/gui-dark.png">
-  <img alt="The VirusProbe desktop app showing sample scan results" src="https://raw.githubusercontent.com/galactic1000/VirusProbe/main/.github/images/gui-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/gui-dark.png">
+  <img alt="The VirusProbe desktop app showing sample scan results" src=".github/images/gui-light.png">
 </picture>
 
 ## Download
@@ -27,8 +27,8 @@ Macs; run from source there.
 
 ## Running from source
 
-You need Python 3.15 or newer. On Linux you may also need your distribution's Tk package
-(e.g., `python3-tk`) for the desktop app.
+You need Python 3.15 or newer. On Linux with X11 you may also need your distribution's `libxcb-cursor0`
+package for the desktop app.
 
 ```bash
 pip install -r requirements-cli.txt    # command-line tool
@@ -163,14 +163,15 @@ anything unfinished stays in the list for next time.
 - The box at the top searches the list by name, path, or hash as you type. Clear it, or press Esc,
   to see everything again.
 - The buttons above the table filter by verdict and show how many of each there are; they work
-  together with the search. Click a column heading to sort, and click again to reverse.
+  together with the search. Click a column heading to sort, again to reverse, and a third time to go
+  back to the order added.
 - Select a row to see its details beside the table, with a link to its VirusTotal page. Drag the
   divider to give either one more room. Double-click a row to open that page.
 - Right-click a row (or press the Menu key) to open it, copy it, upload it, or remove it.
 - `Save report` writes JSON, CSV, Markdown, or text, chosen by the file extension.
 - The text at the bottom right shows whether a key is set and the rate limit; click it to open
   Settings. On a Mac, Settings and About are also in the app menu.
-- If a scan finishes while the app is in the background, a toast shows the totals; click it to
+- If a scan finishes while the app is in the background, a notification shows the totals; click it to
   bring the app back.
 
 Keyboard shortcuts (Cmd instead of Ctrl on a Mac):
@@ -178,6 +179,7 @@ Keyboard shortcuts (Cmd instead of Ctrl on a Mac):
 | Keys | What it does |
 |---|---|
 | Ctrl+Enter or F5 | Scan, or cancel a running scan |
+| Ctrl+N | Add hashes, URLs, domains, or IPs |
 | Ctrl+O | Add files |
 | Ctrl+S | Save report |
 | Ctrl+F or Ctrl+L | Go to the search box |
@@ -284,3 +286,5 @@ The programs land in `dist/`.
 ## License
 
 MIT; see [LICENSE](LICENSE).
+
+The desktop app uses Qt and PySide6 under the LGPL. [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) has their licenses, where to get their source code, and the other libraries' notices.

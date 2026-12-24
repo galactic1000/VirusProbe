@@ -3,26 +3,38 @@
 
 import re
 import sys
-from pkgutil import iter_modules
-
-import PIL
 
 sys.path.insert(0, SPECPATH)
-from shared import DOMAINS, LINUX, MACOS, ROOT, VERSION, WINDOWS, windows_details
+from shared import DOMAINS, MACOS, ROOT, VERSION, WINDOWS, windows_details
 
-icon = str(ROOT / "gui" / "assets" / ("icon.ico" if WINDOWS else "icon.png"))  # only the one in use is shipped
-# Imported from C on Linux, so PyInstaller misses it.
-hidden_imports = ["PIL._tkinter_finder"] if LINUX else []
+assets = ROOT / "gui" / "assets"
+icon = str(assets / ("icon.ico" if WINDOWS else "icon.png"))  # only the one in use is shipped
 
-# Parts of Pillow the app doesn't use. Of the image formats, it needs .png and .ico, which uses .bmp.
-UNUSED = re.compile(r"PIL\.((?!Png|Ico|Bmp)\w+ImagePlugin|Image(Cms|Draw2|Path|Qt|Show|Win))")
+# Parts of Qt the app doesn't use: about a third of the download.
+UNUSED = re.compile(
+    r"opengl32sw|Qt6?(Network|Svg|Pdf|VirtualKeyboard|Qml\w*|Quick\w*)\b"
+    r"|translations/|plugins/(tls|networkinformation|generic|iconengines|imageformats/(?!qico)"
+    r"|platforms/(?!(lib)?q(windows|cocoa|xcb|wayland)))",
+)
+
+
+def used(entries):
+    return [entry for entry in entries if not UNUSED.search(entry[0].replace("\\", "/"))]
+
 
 analysis = Analysis(
     [str(ROOT / "gui.py")],
-    datas=[(icon, "gui/assets"), DOMAINS],
-    hiddenimports=hidden_imports,
-    excludes=[name for _, name, _ in iter_modules(PIL.__path__, "PIL.") if UNUSED.fullmatch(name)],
+    datas=[
+        (icon, "gui/assets"),
+        (str(assets / "theme.qss"), "gui/assets"),
+        (str(assets / "icons"), "gui/assets/icons"),
+        (str(ROOT / "THIRD-PARTY-NOTICES.txt"), "."),
+        DOMAINS,
+    ],
+    excludes=["PySide6.QtNetwork", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets"],  # PySide6 runs without them
 )
+analysis.binaries = used(analysis.binaries)
+analysis.datas = used(analysis.datas)
 
 if MACOS:
     # A Mac app is a folder, wrapped as an .app.

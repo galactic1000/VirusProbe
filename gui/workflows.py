@@ -1,4 +1,4 @@
-"""Running a scan or submission for a set of table rows."""
+"""Running a scan or upload for a set of table rows."""
 
 lazy from collections.abc import Callable, Mapping
 lazy from threading import Event

@@ -1,0 +1,113 @@
+/* style.py fills in the names after a dollar sign. "kind" is set on widgets in the layout and dialogs. */
+* { font-size: 10pt; }
+QMainWindow, QDialog, QMessageBox { background: $window; }
+QMessageBox { icon-size: 36px; }
+QMessageBox[kind="warning"] { icon-size: 44px; }  /* a triangle looks smaller */
+QLabel, QCheckBox, QRadioButton { color: $text; background: transparent; }
+QLabel[kind="muted"] { color: $muted; }
+QLabel[kind="error"] { color: $malicious; }
+QLabel[kind="heading"] { font-weight: 700; padding-top: 8px; qproperty-indent: 0; }
+
+QLineEdit, QPlainTextEdit, QTextBrowser, QSpinBox, QComboBox, QTreeView {
+    background: $surface;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 8px;
+    padding: 6px 8px;
+    selection-background-color: $primary;
+    selection-color: #ffffff;
+}
+QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QComboBox:focus { border-color: $primary; }
+QSpinBox:disabled, QComboBox:disabled, QLabel:disabled, QLabel[kind="muted"]:disabled { color: $disabled; }
+QTextBrowser { padding: 10px 12px; }
+QTreeView { padding: 4px; outline: none; }
+QTreeView::item { border: none; padding: 0 6px; }
+QTreeView::item:hover { background: $hover; }
+QTreeView::item:selected { background: $selected; color: $text; }
+QHeaderView, QHeaderView::section { background: $surface; }
+QHeaderView::section {
+    color: $muted;
+    border: none;
+    border-bottom: 1px solid $border;
+    padding: 6px 8px;
+    font-weight: 600;
+}
+QHeaderView::section:hover { color: $text; }
+QHeaderView::section:!last { border-right: 1px solid $border; }
+QSplitter::handle { background: transparent; image: url(icons:grip.png); }
+
+QPushButton {
+    background: $surface;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 8px;
+    padding: 7px 14px;
+}
+QPushButton:hover { background: $hover; }
+QPushButton:pressed { background: $selected; }
+QPushButton:focus { border-color: $primary; }
+QPushButton:disabled { color: $disabled; }
+QPushButton[kind="primary"], QPushButton[kind="danger"] { color: #ffffff; font-weight: 600; min-width: 64px; }
+QPushButton[kind="primary"] { background: $primary; border-color: $primary; }
+QPushButton[kind="primary"]:hover { background: $primary_hover; }
+QPushButton[kind="primary"]:pressed { background: $primary_pressed; }
+QPushButton[kind="danger"] { background: $danger; border-color: $danger; }
+QPushButton[kind="danger"]:pressed { background: $danger_pressed; }
+QPushButton[kind="warning"] { color: $warning; border-color: $warning; }
+QPushButton[kind="warning"]:focus { border-color: $primary; }
+QPushButton[kind="primary"]:disabled, QPushButton[kind="danger"]:disabled {
+    background: $hover;
+    border-color: $border;
+    color: $disabled;
+}
+QPushButton[kind="flat"], QPushButton[kind="quiet"] { background: transparent; border-color: transparent; }
+QPushButton[kind="flat"] { padding: 7px 10px; }
+QPushButton[kind="quiet"] { color: $muted; padding: 2px 6px; }
+QPushButton[kind="flat"]:hover { background: $hover; }
+QPushButton[kind="flat"]:pressed { background: $selected; }
+QPushButton[kind="quiet"]:hover { color: $text; }
+QPushButton[kind="flat"]:focus, QPushButton[kind="quiet"]:focus { border-color: $primary; }
+QPushButton[kind="chip"] { border-radius: 14px; padding: 4px 10px; min-height: 18px; }
+QPushButton[kind="chip"]:checked { background: $selected; border-color: $primary; }
+QFrame#filterDivider { background: $scroll; min-width: 1px; max-width: 1px; margin: 4px 3px; }
+
+QSpinBox::up-button, QSpinBox::down-button { border: none; background: transparent; width: 24px; }
+QSpinBox::up-button { subcontrol-position: top right; margin-top: 3px; }
+QSpinBox::down-button { subcontrol-position: bottom right; margin-bottom: 3px; }
+QSpinBox::up-arrow { image: url(icons:caret-up-$mode.png); width: 13px; height: 13px; }
+QSpinBox::down-arrow { image: url(icons:caret-down-$mode.png); width: 13px; height: 13px; }
+QSpinBox::up-arrow:disabled, QSpinBox::down-arrow:disabled { image: none; }
+QComboBox::drop-down { border: none; width: 26px; }
+QComboBox::down-arrow { image: url(icons:chevron-down-$mode.png); width: 11px; }
+QCheckBox::indicator {
+    background: $surface;
+    border: 1px solid $muted;
+    border-radius: 4px;
+    width: 14px;
+    height: 14px;
+}
+QCheckBox::indicator:checked { background: $primary; border-color: $primary; image: url(icons:check-lg.png); }
+QRadioButton { spacing: 8px; outline: none; }
+QRadioButton:focus { color: $active; }
+QRadioButton::indicator { background: $surface; border: 1px solid $muted; border-radius: 8px; width: 14px; height: 14px; }
+QRadioButton::indicator:checked { background: #ffffff; border: 5px solid $primary; width: 6px; height: 6px; }
+
+QMenu, QComboBox QAbstractItemView { background: $menu; color: $text; border: 1px solid $scroll; padding: 5px; }
+QMenu#rowMenu { border-radius: 8px; }
+QMenu::item { padding: 6px 24px 6px 12px; border-radius: 5px; min-width: 110px; }
+QMenu::separator { height: 1px; margin: 5px 4px; background: $scroll; }
+QMenu::item:selected { background: $selected; }
+QMenu::item:disabled { color: $disabled; }
+QProgressBar { background: $border; border: none; border-radius: 3px; }
+QProgressBar::chunk { background: $primary; border-radius: 3px; }
+QScrollBar { background: transparent; border: none; margin: 0; }
+QScrollBar:vertical { width: 10px; }
+QScrollBar:horizontal { height: 10px; }
+QScrollBar::handle { background: $scroll; border-radius: 4px; min-height: 28px; min-width: 28px; margin: 1px; }
+QScrollBar::handle:hover { background: $muted; }
+QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {
+    background: none;
+    border: none;
+    width: 0;
+    height: 0;
+}

@@ -1,7 +1,4 @@
 import os
-import queue
-import tkinter as tk
-from threading import Event
 from unittest import mock
 
 import pytest
@@ -10,9 +7,8 @@ import vt
 from common import rate_limit
 from common.models import ScannerConfig
 from common.service import ScannerService
-from gui.app import VirusProbeGUI
+from gui import app as app_module
 from gui.model import Settings
-from gui.state import ItemList
 from tests.helpers import FakeRateLimiter, FakeVT
 
 
@@ -41,16 +37,6 @@ def no_real_virustotal(monkeypatch) -> None:
 def no_quota_retry_wait(monkeypatch) -> None:
     """Retry a QuotaExceededError at once instead of after a minute."""
     monkeypatch.setattr(rate_limit, "QUOTA_RETRY_DELAY", 0.0)
-
-
-@pytest.fixture(autouse=True)
-def no_hidden_errors(monkeypatch):
-    """Fail the test if a button, key, or timer callback crashes, which Tk only prints."""
-    errors = []
-    monkeypatch.setattr(tk.Tk, "report_callback_exception", lambda _root, _type, error, _trace: errors.append(error))
-    yield
-    if errors:
-        raise errors[0]
 
 
 @pytest.fixture
@@ -103,33 +89,20 @@ def file_factory(tmp_path):
     return _make
 
 
-@pytest.fixture
-def app_stub(mocker):
-    """A VirusProbeGUI with no window: a mock view and runner, real item list and settings."""
-    app = object.__new__(VirusProbeGUI)
-    app.settings = Settings(api_key="a" * 64)
-    app.items = ItemList()
-    app.view = mocker.MagicMock()
-    app.view.selected_iids.return_value = []
-    app.scanners = mocker.MagicMock()
-    app.runner = mocker.MagicMock()
-    app.cancel_event = Event()
-    app.busy = None
-    app.closing = False
-    app._progress = [0, 0]
-    app._stale = False
-    app._inbox = queue.SimpleQueue()
-    app._report_dir = "."
-    return app
-
-
 @pytest.fixture(scope="session")
-def tk_root():
-    """One Tk for the whole run, as in the app: on Windows a second one sometimes fails to start."""
-    try:
-        root = tk.Tk()
-    except tk.TclError as exc:
-        pytest.skip(f"needs a display: {exc}")
-    root.withdraw()
-    yield root
-    root.destroy()
+def qapp_args():
+    return ["", "-platform", "offscreen", "-style", "Fusion"]  # no windows on screen, and no display needed
+
+
+@pytest.fixture
+def window(qapp, mocker):
+    """The real window, with settings that save nowhere and scans that never start by themselves."""
+    mocker.patch.object(Settings, "load", return_value=(Settings(api_key="a" * 64), False))
+    mocker.patch.object(Settings, "save")
+    mocker.patch.object(app_module, "Scanners")
+    mocker.patch.object(app_module.asyncio, "create_task", side_effect=lambda batch: batch.close() or mocker.Mock())
+    window = app_module.VirusProbeGUI()
+    yield window
+    window.busy = None
+    window.close()
+    window.deleteLater()

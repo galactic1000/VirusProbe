@@ -1,253 +1,115 @@
-"""Light and dark themes, including following the system setting, color helpers, and links."""
+"""Light and dark themes: Fusion plus assets/theme.qss, and icons tinted to match."""
 
-import sys
-from functools import cache
-lazy import ctypes  # Windows only, like winreg
-lazy import threading
-lazy import tkinter as tk
-lazy import winreg
-lazy from collections.abc import Callable, Iterator
-lazy from tkinter import font as tkfont
+from pathlib import Path
+lazy from collections.abc import Callable
+lazy from string import Template
 
-lazy import ttkbootstrap as ttk
-lazy from jeepney import DBusAddress, MatchRule, message_bus, new_method_call  # Linux only
-lazy from jeepney.io.blocking import Proxy, open_dbus_connection
-lazy from jeepney.wrappers import DBusErrorResponse, unwrap_msg
-lazy from ttkbootstrap import Style
+lazy from PySide6.QtCore import QDir, Qt
+lazy from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPalette, QPixmap
+lazy from PySide6.QtWidgets import QApplication, QWidget
 
-lazy from common import THEME_DARK, THEME_LIGHT
+from common import THEME_DARK, THEME_LIGHT, ThreatLevel
 
-THEME = "bootstrap"  # ttkbootstrap's bootstrap-light and bootstrap-dark
-_DWMWA_USE_IMMERSIVE_DARK_MODE = 20
-_DWMWA_WINDOW_CORNER_PREFERENCE = 33
-_DWMWCP_ROUND = 2  # the radius Windows 11 gives windows and notifications
-_DWMWCP_ROUNDSMALL = 3  # the smaller one it gives its own menus
-_WM_NCACTIVATE = 0x86
-_PERSONALIZE = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-_REG_NOTIFY_CHANGE_LAST_SET = 4
-_PORTAL = "org.freedesktop.portal.Desktop"
-_PORTAL_PATH = "/org/freedesktop/portal/desktop"
-_PORTAL_SETTINGS = "org.freedesktop.portal.Settings"
-_COLOR_SCHEME = ("org.freedesktop.appearance", "color-scheme")
-_DBUS_TIMEOUT = 2.5  # seconds; startup waits on these replies
-READABLE = 4.5  # the contrast WCAG asks of text
+from .state import PENDING, SCANNING, SUBMITTING
 
+ASSETS = Path(__file__).resolve().parent / "assets"
+ICON_SIZE = (22, 16)  # drawn at the left, leaving a gap before the text
 
-def _rgb(color: str) -> list[int]:
-    return [int(color[i : i + 2], 16) for i in (1, 3, 5)]
-
-
-def mix(color: str, other: str, amount: float) -> str:
-    """Blend two #rrggbb colors: amount=0 gives `color`, 1 gives `other`."""
-    pairs = zip(_rgb(color), _rgb(other), strict=True)
-    return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in pairs)
-
-
-def contrast(color: str, other: str) -> float:
-    """WCAG contrast ratio of two #rrggbb colors, from 1 (none) to 21 (black on white)."""
-
-    def linear(x: float) -> float:
-        return x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4
-
-    def luminance(c: str) -> float:
-        r, g, b = (linear(x / 255) for x in _rgb(c))
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-    light, dark = sorted((luminance(color), luminance(other)), reverse=True)
-    return (light + 0.05) / (dark + 0.05)
+_THEMES = frozendict({
+    "light": {
+        "window": "#f5f6f8", "surface": "#ffffff", "menu": "#ffffff", "border": "#d9dde2",
+        "hover": "#eef1f5", "selected": "#d3e2fb",
+        "text": "#212529", "muted": "#626b75", "disabled": "#a4abb3", "scroll": "#c3c9d0",
+        "primary": "#0a58ca", "primary_hover": "#0b4fb3", "primary_pressed": "#0a3f8f",
+        "danger": "#b42318", "danger_pressed": "#8f1d13", "warning": "#c89a10",
+        "malicious": "#c0141f", "suspicious": "#9c5200", "clean": "#146c43", "unknown": "#3a6684", "active": "#0a58ca",
+        "malicious_mark": "#d3212c", "suspicious_mark": "#e56f00",
+    },
+    "dark": {
+        "window": "#191c1f", "surface": "#212529", "menu": "#2b3036", "border": "#373d43",
+        "hover": "#323941", "selected": "#2a4163",
+        "text": "#f1f3f5", "muted": "#a2abb5", "disabled": "#646c75", "scroll": "#4a525a",
+        "primary": "#2b6fe3", "primary_hover": "#3b7df0", "primary_pressed": "#2257b5",
+        "danger": "#c13a30", "danger_pressed": "#9b2d25", "warning": "#ffc93c",
+        "malicious": "#ff7070", "suspicious": "#ffa640", "clean": "#5fc492", "unknown": "#8abbd8", "active": "#74aaff",
+    },
+})
+_STATUS_COLORS = frozendict({
+    str(ThreatLevel.MALICIOUS): "malicious",
+    str(ThreatLevel.SUSPICIOUS): "suspicious",
+    str(ThreatLevel.CLEAN): "clean",
+    str(ThreatLevel.NOT_FOUND): "unknown",
+    str(ThreatLevel.ERROR): "muted",
+    PENDING: "muted",
+    SCANNING: "active",
+    SUBMITTING: "active",
+})
 
 
-def readable(color: str, background: str, text: str) -> str:
-    """`color`, moved toward `text` just enough to be readable on `background`."""
-    for step in range(21):
-        candidate = mix(color, text, step / 20)
-        if contrast(candidate, background) >= READABLE:
-            return candidate
-    return text
+def _mode() -> str:
+    return "dark" if QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark else "light"
 
 
-def light_or_dark(theme_mode: str) -> str:
-    """The setting itself, or for auto whichever the system uses; dark if it can't be read."""
-    if theme_mode in (THEME_LIGHT, THEME_DARK):
-        return theme_mode
-    return THEME_LIGHT if system_prefers_dark() is False else THEME_DARK
+def color(name: str) -> QColor:
+    return QColor(_THEMES[_mode()][name])
+
+
+def status_color(status: str) -> QColor:
+    return color(_STATUS_COLORS.get(status, "muted"))
+
+
+def mark_color(status: str) -> QColor:
+    """For dots and bars, which can be brighter than text."""
+    name, theme = _STATUS_COLORS.get(status, "muted"), _THEMES[_mode()]
+    return QColor(theme.get(f"{name}_mark", theme[name]))
 
 
 def apply_theme(theme_mode: str) -> None:
-    """on_theme_change hooks recolor the rest."""
-    Style.get_instance().theme_mode = light_or_dark(theme_mode)
+    """Title bars follow too."""
+    schemes = {THEME_DARK: Qt.ColorScheme.Dark, THEME_LIGHT: Qt.ColorScheme.Light}
+    QGuiApplication.styleHints().setColorScheme(schemes.get(theme_mode, Qt.ColorScheme.Unknown))  # as the system
+    palette = QPalette()  # what style sheets can't color
+    palette.setColor(QPalette.ColorRole.Link, color("active"))
+    palette.setColor(QPalette.ColorRole.Accent, color("primary"))
+    palette.setColor(QPalette.ColorRole.PlaceholderText, color("muted"))
+    QApplication.setPalette(palette)
+    QDir.setSearchPaths("icons", [str(ASSETS / "icons")])
+    sheet = Template((ASSETS / "theme.qss").read_text(encoding="utf-8"))
+    QApplication.instance().setStyleSheet(sheet.substitute(_THEMES[_mode()], mode=_mode()))
 
 
-def muted(colors: ttk.Colors) -> str:
-    return readable(mix(colors.fg, colors.bg, 0.4), colors.bg, colors.fg)
+def icon(name: str, color_name: str = "text") -> QIcon:
+    """An icon from assets/icons, which are white, in one of the theme's colors."""
+    glyph = QPixmap(f"icons:{name}.png")
+    return _button_icon(
+        lambda painter: painter.drawPixmap(0, 0, glyph),
+        {QIcon.Mode.Normal: color(color_name), QIcon.Mode.Disabled: color("disabled")},
+    )
 
 
-def selection_color(style: Style) -> str:
-    """A subtle gray: the theme's drowns colored text, and blue reads as Not found."""
-    field = style.lookup("Treeview", "background") or style.colors.inputbg
-    return mix(field, style.colors.fg, 0.16)
+def dot(status: str) -> QIcon:
+    return _button_icon(lambda painter: painter.drawEllipse(12, 14, 40, 40), {QIcon.Mode.Normal: mark_color(status)})
 
 
-def flat_colors(style: Style) -> list[tuple[str, ...]]:
-    disabled = style.lookup("TButton", "foreground", ["disabled"])
-    return [("disabled", disabled), ("hover", "!disabled", style.colors.primary)]
+def _button_icon(draw: Callable[[QPainter], None], tints: dict[QIcon.Mode, QColor]) -> QIcon:
+    result = QIcon()
+    for mode, tint in tints.items():
+        pixmap = QPixmap(ICON_SIZE[0] * 4, ICON_SIZE[1] * 4)  # sharp at any display scaling
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(tint)
+        draw(painter)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        painter.fillRect(pixmap.rect(), tint)
+        painter.end()
+        result.addPixmap(pixmap, mode)
+    return result
 
 
-@cache
-def default_font(**options: object) -> tkfont.Font:
-    """Cached: Tk deletes a font once Python drops it."""
-    font = tkfont.nametofont("TkDefaultFont").copy()
-    font.configure(**options)
-    return font
-
-
-def app_styles(style: Style) -> None:
-    """Styles the main window, dialogs, and menu share. Pass it to on_theme_change."""
-    colors, gray = style.colors, muted(style.colors)
-    style.configure("Muted.TLabel", foreground=gray)
-    style.configure("Error.TLabel", foreground=readable(colors.danger, colors.bg, colors.fg))  # dim on dark
-    # ttkbootstrap's links turn cyan on hover.
-    style.configure("Flat.TButton", foreground=colors.fg, background=colors.bg, relief=tk.FLAT, focuscolor=colors.fg)
-    style.map("Flat.TButton", foreground=flat_colors(style), background=[])
-    # Links underline on hover.
-    hover = [("hover", "!disabled", default_font(underline=True))]
-    style.configure("Hyperlink.Flat.TButton", foreground=colors.primary, focuscolor=colors.primary, padding=0)
-    style.map("Hyperlink.Flat.TButton", font=hover)
-    style.configure("Quiet.Flat.TButton", foreground=gray, focuscolor=gray, padding=0)
-    style.map("Quiet.Flat.TButton", font=hover, foreground=[("hover", "!disabled", colors.fg)])
-    # Like a selected table row.
-    style.configure("PopupActive.TLabel", background=selection_color(style), foreground=colors.fg)
-
-
-def link_button(parent: tk.Misc, text: str, command: Callable[[], object]) -> ttk.Button:
-    return ttk.Button(parent, text=text, command=command, style="Hyperlink.Flat.TButton", cursor="hand2")
-
-
-def quiet_link(parent: tk.Misc, command: Callable[[], object], **options: object) -> ttk.Button:
-    return ttk.Button(parent, command=command, style="Quiet.Flat.TButton", cursor="hand2", **options)
-
-
-def apply_titlebar_theme(window: tk.Wm, theme_mode: str) -> None:
-    """Windows and macOS draw title bars themselves; tell them to match the app's theme."""
-    if sys.platform not in ("win32", "darwin") or window.wm_overrideredirect():  # untitled: menu and notice
-        return
-    if sys.platform == "darwin":  # else macOS follows the system
-        try:
-            window.wm_attributes("-appearance", theme_mode)  # Tk 9.1 takes auto, light, dark
-        except tk.TclError:  # Tk 9.0: aqua and darkaqua
-            window.wm_attributes("-appearance", {"light": "aqua", "dark": "darkaqua"}.get(theme_mode, theme_mode))
-        return
-    style = Style.get_instance()
-    dark = style is not None and style.theme.mode == "dark"
-    _set_window_attribute(window, _DWMWA_USE_IMMERSIVE_DARK_MODE, int(dark))
-    # Windows 10 redraws on focus: fake one.
-    frame = _frame(window)
-    focused = ctypes.windll.user32.GetForegroundWindow() == frame
-    for active in (not focused, focused):
-        ctypes.windll.user32.SendMessageW(ctypes.c_void_p(frame), _WM_NCACTIVATE, active, 0)
-
-
-def round_corners(window: tk.Misc, *, small: bool = True) -> None:
-    """Windows 11's rounded corners: small for menus, else as for notifications."""
-    _set_window_attribute(window, _DWMWA_WINDOW_CORNER_PREFERENCE, _DWMWCP_ROUNDSMALL if small else _DWMWCP_ROUND)
-
-
-def _set_window_attribute(window: tk.Misc, attribute: int, value: int) -> None:
-    """Does nothing off Windows."""
-    if sys.platform != "win32":
-        return
-    number = ctypes.c_int(value)
-    size = ctypes.sizeof(number)
-    ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(_frame(window)), attribute, ctypes.byref(number), size)
-
-
-def _frame(window: tk.Misc) -> int:
-    """The window Windows draws the title bar and border of; Tk's own sits inside it."""
-    window.update_idletasks()
-    return ctypes.windll.user32.GetParent(window.winfo_id()) or window.winfo_id()
-
-
-def watch_system_theme(on_change: Callable[[bool], object]) -> None:
-    """Windows and Linux: on a thread, call on_change(dark) each time the system switches."""
-    if sys.platform == "win32":
-        follow = _windows_theme
-    elif sys.platform.startswith("linux"):
-        follow = _linux_theme
-    else:
-        return
-
-    def watch() -> None:
-        answers = follow()
-        dark = next(answers, None)
-        for now in answers:
-            if now != dark:
-                dark = now
-                on_change(now)
-
-    threading.Thread(target=watch, name="theme-watch", daemon=True).start()
-
-
-def system_prefers_dark() -> bool | None:
-    """None if it can't be read."""
-    if sys.platform == "win32":
-        return next(_windows_theme())
-    if sys.platform == "darwin":
-        return _mac_prefers_dark()
-    if sys.platform.startswith("linux"):
-        return next(_linux_theme(), None)
-    return None
-
-
-def _windows_theme() -> Iterator[bool]:
-    """Whether Windows is dark now, then again after each change to its theme settings."""
-    try:
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, _PERSONALIZE)
-    except OSError:  # pre-2018 Windows: no dark mode
-        yield False
-        return
-    with key:
-        notify = ctypes.windll.advapi32.RegNotifyChangeKeyValue
-        while True:
-            try:
-                yield winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
-            except OSError:
-                yield False
-            if notify(ctypes.c_void_p(key.handle), False, _REG_NOTIFY_CHANGE_LAST_SET, None, False) != 0:  # waits
-                return
-
-
-def _mac_prefers_dark() -> bool | None:
-    """Ask Tk, which needs the app's window: None until it exists, or if this Tk can't tell."""
-    style = Style.get_instance()
-    if style is None:
-        return None
-    root = style.master
-    for command in (("winfo", "isdark", root), ("wm", "attributes", root, "-isdark")):  # Tk 9.1, then 9.0
-        try:
-            return bool(root.tk.call(*command))
-        except tk.TclError:
-            pass
-    return None
-
-
-def _linux_theme() -> Iterator[bool]:
-    """Whether the desktop is dark now, then again each time its portal announces a new color scheme."""
-    rule = MatchRule(type="signal", interface=_PORTAL_SETTINGS, member="SettingChanged", path=_PORTAL_PATH)
-    rule.add_arg_condition(0, _COLOR_SCHEME[0])  # only appearance settings
-    read = new_method_call(DBusAddress(_PORTAL_PATH, _PORTAL, _PORTAL_SETTINGS), "Read", "ss", _COLOR_SCHEME)
-    try:
-        with open_dbus_connection(bus="SESSION") as bus, bus.filter(rule) as signals:
-            Proxy(message_bus, bus, timeout=_DBUS_TIMEOUT).AddMatch(rule)  # before reading: no missed switch
-            yield _is_dark(unwrap_msg(bus.send_and_get_reply(read, timeout=_DBUS_TIMEOUT))[0])
-            while True:
-                _namespace, name, value = bus.recv_until_filtered(signals).body
-                if name == _COLOR_SCHEME[1]:
-                    yield _is_dark(value)
-    except (OSError, ValueError, RuntimeError, KeyError, DBusErrorResponse):  # no or odd bus, portal, or answer
-        return
-
-
-def _is_dark(color_scheme: tuple) -> bool:
-    while isinstance(color_scheme, tuple):  # variants: ("v", ("u", 1))
-        color_scheme = color_scheme[1]
-    return color_scheme == 1  # 0: no preference (GNOME Light)
+def set_kind(widget: QWidget, kind: str) -> None:
+    """Which look theme.qss gives it: primary, danger, flat, chip, muted..."""
+    widget.setProperty("kind", kind)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
