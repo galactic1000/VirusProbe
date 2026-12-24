@@ -1,0 +1,100 @@
+/* style.py fills in the names after a dollar sign. "kind" is set on widgets in the layout and dialogs. */
+* { font-size: 10pt; }
+QMainWindow, QDialog, QMessageBox { background: $window; }
+QLabel, QCheckBox { color: $text; background: transparent; }
+QLabel[kind="muted"] { color: $muted; }
+QLabel[kind="error"] { color: $malicious; }
+QLabel[kind="heading"] { font-weight: 600; padding-top: 8px; }
+
+QLineEdit, QPlainTextEdit, QTextBrowser, QSpinBox, QComboBox, QTreeView {
+    background: $surface;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 8px;
+    padding: 6px 8px;
+    selection-background-color: $primary;
+    selection-color: #ffffff;
+}
+QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QComboBox:focus { border-color: $primary; }
+QSpinBox:disabled, QComboBox:disabled, QLabel:disabled { color: $disabled; }
+QTextBrowser { padding: 10px 12px; }
+QTreeView { padding: 4px; outline: none; }
+QTreeView::item { border: none; padding: 0 6px; }
+QTreeView::item:hover { background: $hover; }
+QTreeView::item:selected { background: $selected; color: $text; }
+QHeaderView, QHeaderView::section { background: $surface; }
+QHeaderView::section {
+    color: $muted;
+    border: none;
+    border-bottom: 1px solid $border;
+    padding: 6px 8px;
+    font-weight: 600;
+}
+QHeaderView::section:hover { color: $text; }
+QSplitter::handle { background: transparent; }
+
+QPushButton, QToolButton {
+    background: $surface;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 8px;
+    padding: 7px 14px;
+}
+QPushButton:hover, QToolButton:hover { background: $hover; }
+QPushButton:pressed, QToolButton:pressed { background: $selected; }
+QPushButton:focus, QToolButton:focus { border-color: $primary; }
+QPushButton:disabled, QToolButton:disabled { color: $disabled; }
+QToolButton { padding-right: 28px; }
+QToolButton::menu-indicator {
+    image: url(icons:chevron-down-$mode.png);
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: 11px;
+    right: 10px;
+}
+QPushButton[kind="primary"], QPushButton[kind="danger"] { color: #ffffff; font-weight: 600; min-width: 64px; }
+QPushButton[kind="primary"] { background: $primary; border-color: $primary; }
+QPushButton[kind="primary"]:hover { background: $primary_hover; }
+QPushButton[kind="danger"] { background: $danger; border-color: $danger; }
+QPushButton[kind="primary"]:disabled, QPushButton[kind="danger"]:disabled {
+    background: $hover;
+    border-color: $border;
+    color: $disabled;
+}
+QPushButton[kind="flat"], QPushButton[kind="quiet"] { background: transparent; border-color: transparent; }
+QPushButton[kind="flat"] { padding: 7px 10px; }
+QPushButton[kind="quiet"] { color: $muted; padding: 2px 6px; }
+QPushButton[kind="flat"]:hover { background: $hover; }
+QPushButton[kind="quiet"]:hover { color: $text; }
+QPushButton[kind="flat"]:focus, QPushButton[kind="quiet"]:focus { border-color: $primary; }
+QPushButton[kind="chip"] { border-radius: 14px; padding: 4px 12px; min-height: 18px; }
+QPushButton[kind="chip"]:checked { background: $selected; border-color: $primary; }
+
+QComboBox::drop-down { border: none; width: 26px; }
+QComboBox::down-arrow { image: url(icons:chevron-down-$mode.png); width: 11px; }
+QCheckBox::indicator {
+    background: $surface;
+    border: 1px solid $muted;
+    border-radius: 4px;
+    width: 14px;
+    height: 14px;
+}
+QCheckBox::indicator:checked { background: $primary; border-color: $primary; image: url(icons:check-lg.png); }
+
+QMenu, QComboBox QAbstractItemView { background: $surface; color: $text; border: 1px solid $border; padding: 4px; }
+QMenu::item { padding: 6px 24px 6px 12px; border-radius: 4px; }
+QMenu::item:selected { background: $selected; }
+QMenu::item:disabled { color: $disabled; }
+QProgressBar { background: $border; border: none; border-radius: 3px; }
+QProgressBar::chunk { background: $primary; border-radius: 3px; }
+QScrollBar { background: transparent; border: none; margin: 0; }
+QScrollBar:vertical { width: 10px; }
+QScrollBar:horizontal { height: 10px; }
+QScrollBar::handle { background: $scroll; border-radius: 4px; min-height: 28px; min-width: 28px; margin: 1px; }
+QScrollBar::handle:hover { background: $muted; }
+QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {
+    background: none;
+    border: none;
+    width: 0;
+    height: 0;
+}

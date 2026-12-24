@@ -1,13 +1,10 @@
-"""The list of items in the main window and what is known about each. No Tk in here."""
+"""The list of items in the main window and what is known about each. No Qt in here."""
 
 import os
 from dataclasses import dataclass
-lazy import bisect
 lazy import itertools
-lazy import re
 lazy from collections import Counter
-lazy from collections.abc import Iterable, Sequence
-lazy from pathlib import Path
+lazy from collections.abc import Iterable
 lazy from urllib.parse import quote
 
 from common import ScanTargetKind, ThreatLevel
@@ -54,7 +51,7 @@ class Row:
     @property
     def name(self) -> str:
         """Short text for the table: a file's name, or the indicator itself."""
-        return Path(self.target.value).name if self.kind is ScanTargetKind.FILE else self.target.value
+        return os.path.basename(self.target.value) if self.kind is ScanTargetKind.FILE else self.target.value
 
     @property
     def file_hash(self) -> str:
@@ -174,107 +171,6 @@ class ItemList:
         return [row for row in rows if row.can_submit]
 
 
-# The first click's order (A to Z, most hits, worst verdict first); a second click reverses it.
-_SEVERITY = frozendict({
-    level: rank
-    for rank, level in enumerate((
-        ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.NOT_FOUND,
-        ThreatLevel.CLEAN, ThreatLevel.ERROR, ThreatLevel.CANCELED,
-    ))
-})
-SortKeys = dict[str, tuple]
-
-
-def sort_keys(row: Row) -> SortKeys:
-    """What each column sorts by. Rows not checked yet go last in the first direction."""
-    result = row.result
-    checked = result is not None and result.status is ResultStatus.OK
-    hits = (0, -result.malicious, -sum(result.stats)) if checked else (1, 0, 0)
-    return {
-        "item": _natural(row.name),
-        "type": (row.kind.label.casefold(),),
-        "hits": hits,
-        "verdict": (_SEVERITY.get(row.threat_level, len(_SEVERITY)),),
-    }
-
-
 def search_text(row: Row) -> str:
     """What search looks in: the item (a file's full path) and its hash once known."""
     return f"{row.target.value}\n{row.file_hash}".casefold()
-
-
-def _natural(text: str) -> tuple:
-    """Case-insensitive, with numbers inside compared as numbers: report2 before report10."""
-    parts = re.split(r"(\d+)", text.casefold())  # text and numbers alternate
-    return tuple(int(part) if i % 2 else part for i, part in enumerate(parts))
-
-
-@dataclass(frozen=True, slots=True)
-class _Reversed:
-    key: tuple
-
-    def __lt__(self, other: _Reversed) -> bool:
-        return other.key < self.key
-
-
-class TableRows:
-    """Which rows the table shows (by verdict and search), in the order added or sorted by a column."""
-
-    def __init__(self) -> None:
-        self.level: ThreatLevel | None = None  # None shows everything
-        self.query = ""  # casefolded; empty matches everything
-        self.sort: tuple[str, bool] | None = None  # (column, reversed); None: as added
-        self._levels: dict[str, ThreatLevel | None] = {}  # in the order added
-        self._keys: dict[str, SortKeys] = {}
-        self._texts: dict[str, str] = {}  # what search looks in
-        self._positions: dict[str, int] = {}
-        self._next_position = itertools.count()
-
-    def __len__(self) -> int:
-        return len(self._levels)
-
-    def update(self, iid: str, level: ThreatLevel | None, keys: SortKeys | None = None, text: str = "") -> None:
-        """Track a new row, or a row whose verdict changed (None: no verdict yet)."""
-        if iid not in self._positions:
-            self._positions[iid] = next(self._next_position)
-        self._levels[iid] = level
-        self._keys[iid] = keys or {}
-        self._texts[iid] = text
-
-    def remove(self, iids: Iterable[str]) -> None:
-        for iid in iids:
-            self._levels.pop(iid, None)
-            self._keys.pop(iid, None)
-            self._texts.pop(iid, None)
-            self._positions.pop(iid, None)
-
-    def toggle_sort(self, column: str) -> None:
-        """A click on a column's heading: sort by it, then the other way, then back to the order added."""
-        if self.sort is None or self.sort[0] != column:
-            self.sort = (column, False)
-        elif not self.sort[1]:
-            self.sort = (column, True)
-        else:
-            self.sort = None
-
-    def shows(self, iid: str) -> bool:
-        level = self.level is None or self._levels.get(iid) is self.level
-        return level and self.query in self._texts.get(iid, "")
-
-    def all(self) -> list[str]:
-        return list(self._levels)
-
-    def shown(self) -> list[str]:
-        shown = [iid for iid in self._levels if self.shows(iid)]
-        return shown if self.sort is None else sorted(shown, key=self._order)
-
-    def index_among(self, iid: str, shown: Sequence[str]) -> int:
-        return bisect.bisect(shown, self._order(iid), key=self._order)
-
-    def _order(self, iid: str) -> tuple:
-        position = self._positions[iid]
-        if self.sort is None:
-            return (position,)
-        column, reverse = self.sort
-        key = self._keys[iid].get(column, ())
-        return (_Reversed(key) if reverse else key, position)

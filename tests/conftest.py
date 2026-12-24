@@ -1,18 +1,15 @@
 import os
-import queue
-import tkinter as tk
-from threading import Event
 from unittest import mock
 
 import pytest
 import vt
+from PySide6.QtWidgets import QApplication
 
 from common import rate_limit
 from common.models import ScannerConfig
 from common.service import ScannerService
-from gui.app import VirusProbeGUI
+from gui import app as app_module
 from gui.model import Settings
-from gui.state import ItemList
 from tests.helpers import FakeRateLimiter, FakeVT
 
 
@@ -93,33 +90,23 @@ def file_factory(tmp_path):
     return _make
 
 
-@pytest.fixture
-def app_stub(mocker):
-    """A VirusProbeGUI with no window: a mock view and runner, real item list and settings."""
-    app = object.__new__(VirusProbeGUI)
-    app.settings = Settings(api_key="a" * 64)
-    app.items = ItemList()
-    app.view = mocker.MagicMock()
-    app.view.selected_iids.return_value = []
-    app.scanners = mocker.MagicMock()
-    app.runner = mocker.MagicMock()
-    app.cancel_event = Event()
-    app.busy = None
-    app.closing = False
-    app._progress = [0, 0]
-    app._stale = False
-    app._inbox = queue.SimpleQueue()
-    app._report_dir = "."
+@pytest.fixture(scope="session")
+def qapp():
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"  # no windows on screen, and no display needed
+    app = QApplication([])
+    app.setStyle("Fusion")
     return app
 
 
-@pytest.fixture(scope="session")
-def tk_root():
-    """One Tk for the whole run, as in the app: on Windows a second one sometimes fails to start."""
-    try:
-        root = tk.Tk()
-    except tk.TclError as exc:
-        pytest.skip(f"needs a display: {exc}")
-    root.withdraw()
-    yield root
-    root.destroy()
+@pytest.fixture
+def window(qapp, mocker):
+    """The real window, with settings that save nowhere and scans that never start by themselves."""
+    mocker.patch.object(Settings, "load", return_value=(Settings(api_key="a" * 64), False))
+    mocker.patch.object(Settings, "save")
+    mocker.patch.object(app_module, "Scanners")
+    mocker.patch.object(app_module.BatchWorker, "start")
+    window = app_module.VirusProbeGUI()
+    yield window
+    window.busy = None
+    window.close()
+    window.deleteLater()

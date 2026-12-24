@@ -5,7 +5,7 @@ import pytest
 from common.models import ScanResult, ScanTarget, Stats, ThreatLevel
 from common.models import ScanTargetKind as K
 from common.service_results import canceled_result, error_result, found_result, not_found_result
-from gui.state import PENDING, SCANNING, ItemList, Row, TableRows, search_text, sort_keys, virustotal_link
+from gui.state import PENDING, SCANNING, ItemList, Row, search_text, virustotal_link
 
 
 def _file(path: str = "C:/samples/a.exe") -> ScanTarget:
@@ -110,117 +110,6 @@ def test_virustotal_link(kind, value, file_hash, expected) -> None:
     assert virustotal_link(kind, value, file_hash) == expected
 
 
-def _table(**levels: ThreatLevel | None) -> TableRows:
-    table = TableRows()
-    for iid, level in levels.items():
-        table.update(iid, level)
-    return table
-
-
-def test_filter_shows_everything_by_default() -> None:
-    table = _table(a=ThreatLevel.MALICIOUS, b=None, c=ThreatLevel.CLEAN)
-    assert table.shown() == table.all() == ["a", "b", "c"]
-
-
-def test_filter_shows_one_verdict_in_the_order_added() -> None:
-    table = _table(a=ThreatLevel.MALICIOUS, b=ThreatLevel.CLEAN, c=ThreatLevel.MALICIOUS, d=None)
-    table.level = ThreatLevel.MALICIOUS
-    assert table.shown() == ["a", "c"]
-    assert not table.shows("d")  # not checked yet: only under All
-
-
-def test_a_row_shown_again_goes_back_to_its_place() -> None:
-    table = _table(a=ThreatLevel.MALICIOUS, b=None, c=ThreatLevel.MALICIOUS, d=None)
-    table.level = ThreatLevel.MALICIOUS
-    on_show = table.shown()
-    table.update("b", ThreatLevel.MALICIOUS)  # result arrives while filtered
-    assert table.index_among("b", on_show) == 1  # between a and c
-    table.update("d", ThreatLevel.MALICIOUS)
-    assert table.index_among("d", on_show) == 2  # after both
-
-
-def test_a_changed_verdict_keeps_the_original_place() -> None:
-    table = _table(a=ThreatLevel.ERROR, b=ThreatLevel.CLEAN)
-    table.update("a", ThreatLevel.CLEAN)  # retried
-    assert table.all() == ["a", "b"]
-    table.level = ThreatLevel.CLEAN
-    assert table.shown() == ["a", "b"]
-
-
-def test_removed_rows_are_forgotten() -> None:
-    table = _table(a=None, b=None, c=None)
-    table.remove(["b", "missing"])
-    assert table.all() == ["a", "c"]
-    assert len(table) == 2
-
-
-def _checked(iid: str, value: str, malicious: int = 0, total: int = 90, level=ThreatLevel.CLEAN, kind=K.DOMAIN) -> Row:
-    result = ScanResult(value, kind, malicious=malicious, undetected=total - malicious, threat_level=level)
-    return Row(iid, ScanTarget(kind, value), result=result)
-
-
-def _sorted_table(*rows: Row) -> TableRows:
-    table = TableRows()
-    for row in rows:
-        table.update(row.iid, row.threat_level, sort_keys(row))
-    return table
-
-
-def test_sorting_cycles_through_both_ways_and_back_to_the_order_added() -> None:
-    table = _sorted_table(_checked("b", "b.example"), _checked("c", "C.example"), _checked("a", "a.example"))
-    table.toggle_sort("item")
-    assert table.shown() == ["a", "b", "c"]  # A to Z, ignoring case
-    table.toggle_sort("item")
-    assert table.shown() == ["c", "b", "a"]
-    table.toggle_sort("item")
-    assert table.sort is None
-    assert table.shown() == ["b", "c", "a"]
-    table.toggle_sort("item")
-    table.toggle_sort("type")  # a new column restarts its order
-    assert table.sort == ("type", False)
-
-
-def test_numbers_in_names_sort_as_numbers() -> None:
-    names = {"a": "report10.pdf", "b": "Report2.pdf", "c": "10.0.0.1", "d": "9.1.1.1", "e": "report2b.pdf"}
-    table = _sorted_table(*(_checked(iid, name) for iid, name in names.items()))
-    table.toggle_sort("item")
-    assert table.shown() == ["d", "c", "b", "e", "a"]
-
-
-def test_hits_and_verdict_put_the_worst_first_and_unchecked_rows_last() -> None:
-    table = _sorted_table(
-        Row("pending", ScanTarget(K.DOMAIN, "new.example")),
-        _checked("few", "few.example", malicious=2, level=ThreatLevel.SUSPICIOUS),
-        _checked("none", "none.example"),
-        _checked("many", "many.example", malicious=40, level=ThreatLevel.MALICIOUS),
-    )
-    table.toggle_sort("hits")
-    assert table.shown() == ["many", "few", "none", "pending"]
-    table.toggle_sort("hits")
-    assert table.shown() == ["pending", "none", "few", "many"]
-    table.toggle_sort("hits")
-    table.toggle_sort("verdict")
-    assert table.shown() == ["many", "few", "none", "pending"]
-
-
-def test_rows_that_sort_alike_keep_the_order_added_both_ways() -> None:
-    table = _sorted_table(*(_checked(iid, f"{iid}.example") for iid in "xyz"))
-    table.toggle_sort("type")
-    assert table.shown() == ["x", "y", "z"]
-    table.toggle_sort("type")
-    assert table.shown() == ["x", "y", "z"]
-
-
-def test_a_new_or_changed_row_goes_to_its_sorted_place() -> None:
-    table = _sorted_table(_checked("a", "a.example", malicious=1), _checked("c", "c.example", malicious=9))
-    table.toggle_sort("hits")
-    on_show = table.shown()
-    assert on_show == ["c", "a"]
-    row = _checked("b", "b.example", malicious=5)
-    table.update(row.iid, row.threat_level, sort_keys(row))
-    assert table.index_among("b", on_show) == 1  # between 9 and 1 hits
-
-
 @pytest.mark.parametrize(
     ("target", "file_hash", "what"),
     [
@@ -242,18 +131,3 @@ def test_copy_names_what_it_copies(target, file_hash, what) -> None:
 def test_search_looks_in_the_full_path_and_the_hash() -> None:
     result = ScanResult("C:/Scans/Invoice.exe", K.FILE, file_hash="AB12CD")
     assert search_text(Row("a", _file("C:/Scans/Invoice.exe"), result=result)) == "c:/scans/invoice.exe\nab12cd"
-
-
-def test_search_narrows_what_the_verdict_filter_shows() -> None:
-    table = TableRows()
-    table.update("a", ThreatLevel.CLEAN, text="c:/scans/report.pdf\n")
-    table.update("b", ThreatLevel.MALICIOUS, text="c:/scans/invoice.exe\nab12cd")
-    table.update("c", ThreatLevel.MALICIOUS, text="c:/old/report2.pdf\n")
-    table.query = "report"
-    assert table.shown() == ["a", "c"]
-    table.level = ThreatLevel.MALICIOUS
-    assert table.shown() == ["c"]
-    table.query = "ab12"
-    assert table.shown() == ["b"]
-    table.query = ""
-    assert table.shown() == ["b", "c"]

@@ -1,21 +1,39 @@
 # Builds the desktop app in dist/: a single file on Windows and Linux, VirusProbe-GUI.app on macOS.
 # Run from the project folder: pyinstaller scripts/VirusProbe-GUI.spec
 
+import re
 import sys
 
 sys.path.insert(0, SPECPATH)
-from shared import DOMAINS, LINUX, MACOS, ROOT, VERSION, WINDOWS, windows_details
+from shared import DOMAINS, MACOS, ROOT, VERSION, WINDOWS, windows_details
 
-icon = str(ROOT / "gui" / "assets" / ("icon.ico" if WINDOWS else "icon.png"))  # only the one in use is shipped
-# Imported from C on Linux, so PyInstaller misses it.
-hidden_imports = ["PIL._tkinter_finder"] if LINUX else []
+assets = ROOT / "gui" / "assets"
+icon = str(assets / ("icon.ico" if WINDOWS else "icon.png"))  # only the one in use is shipped
+
+# Parts of Qt the app doesn't use: about a third of the download.
+UNUSED = re.compile(
+    r"opengl32sw|QtNetwork\.|Qt6?(Network|Svg|Pdf|VirtualKeyboard|Qml\w*|Quick\w*)\b"
+    r"|translations/|plugins/(tls|networkinformation|generic|iconengines|imageformats/(?!q(ico|jpeg)))",
+)
+
+
+def used(entries):
+    return [entry for entry in entries if not UNUSED.search(entry[0].replace("\\", "/"))]
+
 
 analysis = Analysis(
     [str(ROOT / "gui.py")],
-    datas=[(icon, "gui/assets"), DOMAINS],
-    hiddenimports=hidden_imports,
-    excludes=["PIL.AvifImagePlugin", "PIL.WebPImagePlugin", "PIL.ImageCms"],  # unused, with their compiled parts
+    datas=[
+        (icon, "gui/assets"),
+        (str(assets / "main_window.ui"), "gui/assets"),
+        (str(assets / "theme.qss"), "gui/assets"),
+        (str(assets / "icons"), "gui/assets/icons"),
+        DOMAINS,
+    ],
+    excludes=["tkinter"],
 )
+analysis.binaries = used(analysis.binaries)
+analysis.datas = used(analysis.datas)
 
 if MACOS:
     # A Mac app is a folder, wrapped as an .app.

@@ -1,712 +1,337 @@
-"""Controller behavior of VirusProbeGUI, with a mock view and no window."""
+"""The window as a whole: what its buttons do, and what a scan does to it. Nothing is sent."""
 
-import concurrent.futures
+import hashlib
 import json
-import tkinter as tk
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
 import vt
+from PySide6.QtCore import QEventLoop, QMimeData, QUrl
+from PySide6.QtWidgets import QApplication
 
-from common import UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
-from common.models import ScanTarget, Stats, ThreatLevel
+from common import UPLOAD_AUTO, UPLOAD_MANUAL
+from common.models import ScanTarget, Stats
 from common.models import ScanTargetKind as K
 from common.service_results import canceled_result, error_result, found_result, not_found_result
 from gui import app as app_module
-from gui.app import summarize
 from gui.model import Settings
 from gui.state import PENDING, SCANNING, SUBMITTING
+from gui.view import details_html
+
+CLEAN = Stats(0, 0, 9, 0)
 
 
-@pytest.fixture
-def started(app_stub, mocker):
-    """runner.submit closes the coroutine and returns a future the test controls."""
-    future = concurrent.futures.Future()
-
-    def submit(coro):
-        coro.close()
-        return future
-
-    app_stub.runner.submit.side_effect = submit
-    return future
+def _add(window, *names: str, kind: K = K.DOMAIN) -> list:
+    """Domains, unless `kind` says otherwise."""
+    first = len(window.model.rows)
+    window.model.add([ScanTarget(kind, name) for name in names])
+    window._refresh()
+    return window.model.rows[first:]
 
 
-def _add(app, *targets: ScanTarget):
-    return [app.items.add(target) for target in targets]
+def _finish(window, error: Exception | None = None) -> None:
+    window.worker.error = error
+    window._on_finished()
+
+
+def _status(window) -> str:
+    return window.view.status_label.text()
 
 
 # -- adding items -----------------------------------------------------------------
 
 
-def test_summarize() -> None:
-    counts = {ThreatLevel.CLEAN: 3, ThreatLevel.MALICIOUS: 1, ThreatLevel.SUSPICIOUS: 0}
-    assert summarize(counts) == "1 malicious, 3 clean"
-    assert summarize({}) == "nothing checked"
-
-
-def test_add_paths_expands_folders(app_stub, file_factory, tmp_path) -> None:
+def test_add_paths_expands_folders(window, file_factory, tmp_path) -> None:
     single = file_factory("single.bin")
-    file_factory("folder/one.bin")
     file_factory("folder/nested/two.bin")
-    app_stub.add_paths([str(single), str(tmp_path / "folder"), str(tmp_path / "missing")])
-    assert sorted(row.name for row in app_stub.items.pending()) == ["one.bin", "single.bin", "two.bin"]
-    assert all(row.kind is K.FILE for row in app_stub.items.pending())
+    window.add_paths([str(single), str(tmp_path / "folder")])
+    assert sorted(row.name for row in window.model.rows) == ["single.bin", "two.bin"]
+    assert _status(window) == "2 items ready to scan"
 
 
-def test_dropped_paths_with_spaces_are_added_unless_a_dialog_is_open(app_stub, tk_root, file_factory, mocker) -> None:
-    app_stub.tk = tk_root.tk  # splits Tk's braced paths
-    grab = mocker.patch.object(app_stub, "grab_current", return_value="dialog", create=True)
-    spaced, plain = file_factory("My Files/a.exe"), file_factory("b.exe")
-    drop = SimpleNamespace(data=f"{{{spaced.as_posix()}}} {plain.as_posix()}")
-    app_stub.on_drop(drop)
-    assert not len(app_stub.items)
-    grab.return_value = None
-    app_stub.on_drop(drop)
-    assert sorted(row.name for row in app_stub.items.pending()) == ["a.exe", "b.exe"]
+def test_a_folder_that_cannot_be_read_is_reported(window, mocker, tmp_path) -> None:
+    mocker.patch.object(app_module, "list_directory", side_effect=PermissionError(13, "Access is denied"))
+    window.add_paths([str(tmp_path), str(tmp_path / "gone.txt")])
+    assert _status(window) == f"Couldn't read {tmp_path}: Access is denied (and 1 other problem)"
 
 
-def test_nothing_is_added_during_a_scan(app_stub, started, file_factory) -> None:
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_scan()
-    app_stub.add_paths([str(file_factory("late.bin"))])
-    assert len(app_stub.items) == 1
+def test_dropped_files_are_added_but_not_mid_scan(window, mocker, file_factory) -> None:
+    data = QMimeData()
+    data.setUrls([QUrl.fromLocalFile(str(file_factory("My Files/a.exe"))), QUrl("https://example.com/")])
+    event = mocker.Mock(mimeData=lambda: data)
+    window.busy = SCANNING
+    window.dragEnterEvent(event)
+    event.acceptProposedAction.assert_not_called()
+    window.busy = None
+    window.dragEnterEvent(event)
+    event.acceptProposedAction.assert_called_once()
+    window.dropEvent(event)
+    assert [row.name for row in window.model.rows] == ["a.exe"]
 
 
 # -- scanning --------------------------------------------------------------------
 
 
-def test_scan_starts_pending_rows(app_stub, started) -> None:
-    rows = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"), ScanTarget(K.IP, "8.8.8.8"))
-    app_stub.on_scan()
-    assert app_stub.busy == SCANNING
-    assert [row.status for row in rows] == [SCANNING, SCANNING]
-    app_stub.view.set_busy.assert_called_once_with(True)
-    app_stub.scanners.get.assert_called_once_with("a" * 64, app_stub.settings.scanner_config())
+def test_scan_and_its_results(window) -> None:
+    rows = _add(window, "a.example.com", "b.example.com")
+    window.view.scan.trigger()
+    assert window.busy == SCANNING and {row.status for row in rows} == {SCANNING}
+    assert window.view.scan_button.text() == "Cancel" and not window.view.add_button.isEnabled()
+    window._on_result(rows[0].iid, found_result(K.DOMAIN, "a.example.com", Stats(20, 0, 0, 0)))
+    assert _status(window) == "Scanning 1 of 2…"
+    window._on_result(rows[1].iid, error_result(K.DOMAIN, "b.example.com", "Cannot connect"))
+    _finish(window)
+    assert _status(window) == "Scan complete: 1 malicious, 1 error · press Scan to retry the errors"
+    assert window.view.scan_button.text() == "Scan" and window.view.report.isEnabled()
+    window.view.scan.trigger()
+    assert [row.status for row in rows] == ["Malicious", SCANNING]  # only the error again
 
 
-def test_scan_with_nothing_queued_only_sets_status(app_stub) -> None:
-    app_stub.on_scan()
-    app_stub.runner.submit.assert_not_called()
-    app_stub.view.status_var.set.assert_called_with("Add some items first")
-
-
-def test_scan_without_key_opens_setup(app_stub, mocker) -> None:
-    app_stub.settings = Settings()
-    setup = mocker.patch.object(app_module, "SetupDialog")
-    setup.return_value.result = None
-    setup.return_value.skipped = False
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_scan()
-    assert setup.call_args.kwargs["key_page"] is True  # welcome page seen at startup
-    setup.return_value.show.assert_called_once()
-    assert app_stub.busy is None
-    app_stub.view.status_var.set.assert_called_with("Add an API key to scan")
-
-
-def test_a_key_from_setup_is_saved_and_the_scan_starts(app_stub, mocker, started) -> None:
-    app_stub.settings = Settings()
-    setup = mocker.patch.object(app_module, "SetupDialog")
-    setup.return_value.result = "b" * 64
-    save = mocker.patch.object(Settings, "save")
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_scan()
-    save.assert_called_once()
-    assert app_stub.settings.api_key == "b" * 64
-    assert app_stub.busy == SCANNING
-
-
-@pytest.mark.parametrize("skipped", [True, False])  # False: the window was closed
-def test_skipping_the_setup_marks_it_done_but_closing_it_does_not(app_stub, mocker, skipped) -> None:
-    app_stub.settings = Settings()
-    setup = mocker.patch.object(app_module, "SetupDialog")
-    setup.return_value.result = None
-    setup.return_value.skipped = skipped
-    save = mocker.patch.object(Settings, "save")
-    assert app_stub.on_setup() is False
-    assert app_stub.settings.setup_done is skipped
-    assert save.call_count == skipped
-
-
-@pytest.mark.parametrize(("settings", "bad_saved_key", "opens"), [
-    (Settings(), False, True),
-    (Settings(setup_done=True), False, False),  # skipped, or a key was saved and later removed
-    (Settings(setup_done=True), True, True),  # the saved key was invalid
-    (Settings(api_key="a" * 64), False, False),
-])
-def test_setup_at_start(settings, bad_saved_key, opens) -> None:
-    assert app_module.setup_at_start(settings, bad_saved_key) is opens
-
-
-def test_a_key_from_setup_keeps_the_other_settings_and_marks_the_setup_done(app_stub, mocker) -> None:
-    app_stub.settings = Settings(requests_per_minute=500, theme_mode="dark")
-    setup = mocker.patch.object(app_module, "SetupDialog")
-    setup.return_value.result = "b" * 64
+def test_a_real_worker_reports_back_to_the_window(window, mocker, make_scanner, fake_vt, file_factory) -> None:
+    mocker.stopall()  # let the worker start
     mocker.patch.object(Settings, "save")
-    assert app_stub.on_setup() is True
-    assert app_stub.settings == Settings(api_key="b" * 64, requests_per_minute=500, theme_mode="dark", setup_done=True)
+    sample = file_factory("a.bin", b"a")
+    fake_vt.add(f"/files/{hashlib.sha256(b'a').hexdigest()}", Stats(0, 0, 50, 5))
+    window.scanners = mocker.Mock(get=lambda *_: make_scanner())
+    window.add_paths([str(sample)])
+    window.on_scan()
+    loop = QEventLoop()
+    window.worker.finished.connect(loop.quit)
+    loop.exec()
+    QApplication.processEvents()
+    assert window.busy is None and window.model.rows[0].status == "Clean"
 
 
-def test_scan_button_cancels_a_running_scan(app_stub, started) -> None:
-    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_scan()
-    app_stub.on_scan()
-    assert app_stub.cancel_event.is_set()
-    app_stub.view.set_canceling.assert_called_once()
-    app_stub._apply_result(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 9, 0)))  # sent before Cancel
-    app_stub.view.status_var.set.assert_called_with("Stopping…")
+def test_scan_with_nothing_to_do_only_sets_the_status(window) -> None:
+    window.on_scan()
+    assert window.busy is None and _status(window) == "Add some items first"
 
 
-def test_results_update_rows_and_progress(app_stub, started) -> None:
-    [row, _] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"), ScanTarget(K.DOMAIN, "b.example.com"))
-    app_stub.on_scan()
-    app_stub._apply_result(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 9, 0)))
-    assert row.status == "Clean"
-    assert app_stub._progress == [1, 2]
-    app_stub.view.set_progress.assert_called_with(1, 2)
-    app_stub.view.status_var.set.assert_called_with("Scanning 1 of 2…")
-
-
-@pytest.mark.parametrize(("result", "status"), [
-    (found_result(K.DOMAIN, "a.example.com", Stats(20, 0, 0, 0)), "Scan complete: 1 malicious"),
-    (error_result(K.DOMAIN, "a.example.com", "Cannot connect"),
-     "Scan complete: 1 error · press Scan to retry the errors"),
-])
-def test_finish_reports_summary(app_stub, started, mocker, result, status) -> None:
-    mocker.patch.object(app_stub, "focus_displayof", return_value=object(), create=True)
-    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_scan()
-    app_stub._apply_result(row.iid, result)
-    started.set_result(None)
-    app_stub._finish(started)
-    assert app_stub.busy is None
-    app_stub.view.set_busy.assert_called_with(False)
-    app_stub.view.status_var.set.assert_called_with(status)
-
-
-@pytest.mark.parametrize(("focused", "shown"), [(None, True), ("entry", False)])
-def test_toast_only_when_window_is_in_background(app_stub, started, mocker, focused, shown) -> None:
-    mocker.patch.object(app_stub, "focus_displayof", return_value=focused, create=True)
-    app_stub.toast = mocker.MagicMock()
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_scan()
-    started.set_result(None)
-    app_stub._finish(started)
-    assert app_stub.toast.show.called is shown
-    if shown:
-        assert app_stub.toast.show.call_args.args[0] == "Scan complete"
-
-
-def test_finish_after_fatal_error(app_stub, started, mocker) -> None:
-    error = mocker.patch.object(app_module.Messagebox, "show_error")
-    rows = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"), ScanTarget(K.DOMAIN, "b.example.com"))
-    app_stub.on_scan()
-    started.set_exception(vt.APIError("QuotaExceededError", "Quota exceeded"))
-    app_stub._finish(started)
-    assert [row.status for row in rows] == [PENDING, PENDING]
-    error.assert_called_once()
-    assert error.call_args.args[0] == "Quota exceeded (QuotaExceededError)"
-
-
-def test_canceled_scan_requeues_items(app_stub, started) -> None:
-    [done, canceled, never_started] = _add(
-        app_stub, *(ScanTarget(K.DOMAIN, f"{name}.example.com") for name in ("done", "canceled", "never"))
-    )
-    app_stub.on_scan()
-    app_stub._apply_result(done.iid, found_result(K.DOMAIN, "done.example.com", Stats(0, 0, 1, 0)))
-    app_stub.on_scan()  # cancel
-    app_stub._apply_result(canceled.iid, canceled_result(K.DOMAIN, "canceled.example.com"))
-    assert app_stub._progress == [1, 3]  # a canceled item isn't "done"
-    started.set_result(None)
-    app_stub._finish(started)
+def test_canceled_scan_requeues_items(window) -> None:
+    done, canceled, never_started = _add(window, "done.example.com", "canceled.example.com", "never.example.com")
+    window.on_scan()
+    window._on_result(done.iid, found_result(K.DOMAIN, "done.example.com", CLEAN))
+    window.view.scan_button.click()
+    assert window.cancel_event.is_set() and not window.view.scan_button.isEnabled()
+    window._on_result(canceled.iid, canceled_result(K.DOMAIN, "canceled.example.com"))
+    assert _status(window) == "Stopping…"
+    _finish(window)
     assert [row.status for row in (done, canceled, never_started)] == ["Clean", PENDING, PENDING]
-    app_stub.view.status_var.set.assert_called_with("Scan canceled; 2 items not scanned")
+    assert _status(window) == "Scan canceled; 2 items not scanned"
 
 
-def test_closing_during_scan_waits_for_it(app_stub, started, mocker) -> None:
-    destroy = mocker.patch.object(app_stub, "destroy", create=True)
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_scan()
-    app_stub.on_window_close()
-    assert app_stub.cancel_event.is_set()
-    destroy.assert_not_called()
-    started.set_result(None)
-    app_stub._finish(started)
-    app_stub.runner.close.assert_called_once()
-    app_stub.scanners.close.assert_called_once()
-    destroy.assert_called_once()
+def test_a_fatal_error_is_shown_and_items_requeued(window, mocker) -> None:
+    show = mocker.patch.object(app_module, "show_message")
+    [row] = _add(window, "a.example.com")
+    window.on_scan()
+    _finish(window, vt.APIError("QuotaExceededError", "Quota exceeded"))
+    assert row.status == PENDING
+    assert show.call_args.args[1:] == ("Scan stopped", "Quota exceeded (QuotaExceededError)")
 
 
-def test_a_failing_callback_does_not_stop_the_inbox(app_stub, mocker) -> None:
-    after = mocker.patch.object(app_stub, "after", create=True)
-    reported = mocker.patch.object(app_stub, "report_callback_exception", create=True)
-    calls = []
-    app_stub._inbox.put((lambda: 1 / 0, ()))
-    app_stub._inbox.put((calls.append, ("after the failure",)))
-    app_stub._drain_inbox()
-    assert calls == ["after the failure"]
-    assert reported.call_args.args[0] is ZeroDivisionError
-    after.assert_called_once_with(50, app_stub._drain_inbox)
+def test_closing_during_a_scan_waits_for_it(window) -> None:
+    _add(window, "a.example.com")
+    window.show()
+    window.on_scan()
+    assert not window.close() and window.cancel_event.is_set()
+    _finish(window)
+    assert not window.isVisible()
+    window.scanners.close.assert_called_once()
 
 
-def test_a_batch_of_results_refreshes_once(app_stub, started, mocker) -> None:
-    mocker.patch.object(app_stub, "after", create=True)
-    rows = _add(app_stub, *(ScanTarget(K.DOMAIN, f"{n}.example.com") for n in range(3)))
-    app_stub.on_scan()
-    refresh = mocker.patch.object(app_stub, "_refresh")
-    for row in rows:
-        result = found_result(K.DOMAIN, row.target.value, Stats(0, 0, 1, 0))
-        app_stub._inbox.put((app_stub._apply_result, (row.iid, result)))
-    app_stub._drain_inbox()
-    refresh.assert_called_once_with()
+@pytest.mark.parametrize("in_front", [True, False])
+def test_notice_only_when_the_app_is_in_the_background(window, mocker, in_front) -> None:
+    mocker.patch.object(app_module.QApplication, "activeWindow", return_value=window if in_front else None)
+    notify = mocker.patch.object(window, "_notify")
+    _add(window, "a.example.com")
+    window.on_scan()
+    _finish(window)
+    assert notify.called is not in_front
 
 
 # -- uploading -------------------------------------------------------------------
 
 
-def _not_found_urls(app_stub, *urls: str) -> list:
-    rows = _add(app_stub, *(ScanTarget(K.URL, url) for url in urls))
+def _not_found(window, *urls: str) -> list:
+    rows = _add(window, *urls, kind=K.URL)
     for row in rows:
-        app_stub.items.apply(row.iid, not_found_result(K.URL, row.target.value))
+        window.model.apply(row.iid, not_found_result(K.URL, row.target.value))
+    window._refresh()
     return rows
 
 
-@pytest.fixture
-def manual_uploads(app_stub) -> None:
-    app_stub.settings = replace(app_stub.settings, upload_mode=UPLOAD_MANUAL)
+def test_upload_button_only_in_manual_mode(window) -> None:
+    _not_found(window, "http://a.example.com/")
+    assert not window.view.upload.isVisible()  # by default nothing is ever sent
+    window._apply_settings(replace(window.settings, upload_mode=UPLOAD_MANUAL))
+    assert window.view.upload.isVisible() and window.view.upload.isEnabled()
 
 
-@pytest.mark.usefixtures("manual_uploads")
-def test_upload_uses_selection_when_it_has_uploadable_rows(app_stub, started) -> None:
-    rows = _not_found_urls(app_stub, "http://a.example.com/", "http://b.example.com/")
-    app_stub.view.selected_iids.return_value = [rows[1].iid]
-    app_stub.on_upload()
+def test_upload_uses_the_selection_or_else_everything(window) -> None:
+    window._apply_settings(replace(window.settings, upload_mode=UPLOAD_MANUAL))
+    rows = _not_found(window, "http://a.example.com/", "http://b.example.com/")
+    window.view.table.setCurrentIndex(window.view.proxy.index(1, 0))
+    window.view.upload.trigger()
     assert [row.status for row in rows] == ["Not found", SUBMITTING]
+    window.view.scan.trigger()  # cancel
+    _finish(window)
+    assert _status(window) == "Upload canceled; 1 item not uploaded"
+    window.view.table.clearSelection()
+    window.view.upload.trigger()
+    assert [row.status for row in rows] == [SUBMITTING, SUBMITTING]
 
 
-@pytest.mark.usefixtures("manual_uploads")
-def test_upload_falls_back_to_all_uploadable_rows(app_stub, started) -> None:
-    rows = _add(app_stub, ScanTarget(K.URL, "http://a.example.com/"), ScanTarget(K.DOMAIN, "b.example.com"))
-    for row in rows:
-        app_stub.items.apply(row.iid, not_found_result(row.kind, row.target.value))
-    app_stub.view.selected_iids.return_value = [rows[1].iid]
-    app_stub.on_upload()
-    assert [row.status for row in rows] == [SUBMITTING, "Not found"]
+@pytest.mark.parametrize("mode", [UPLOAD_AUTO, UPLOAD_MANUAL])
+def test_scan_picks_up_unknown_items_only_in_auto_mode(window, mode) -> None:
+    [unknown] = _not_found(window, "http://a.example.com/")
+    window._apply_settings(replace(window.settings, upload_mode=mode))
+    window.on_scan()
+    assert (unknown.status == SCANNING) is (mode == UPLOAD_AUTO)
 
 
-@pytest.mark.parametrize(("mode", "allowed"), [(UPLOAD_NEVER, False), (UPLOAD_MANUAL, True), (UPLOAD_AUTO, False)])
-def test_right_click_upload_only_in_manual_mode(app_stub, mode, allowed) -> None:
-    [row] = _not_found_urls(app_stub, "http://a.example.com/")
-    app_stub.view.selected_iids.return_value = [row.iid]
-    app_stub.settings = replace(app_stub.settings, upload_mode=mode)
-    assert app_stub.can_upload_selection() is allowed
+# -- the table -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("mode", "rescanned"), [(UPLOAD_AUTO, True), (UPLOAD_MANUAL, False), (UPLOAD_NEVER, False)])
-def test_scan_picks_up_leftover_unknown_items_in_auto_mode(app_stub, started, mode, rescanned) -> None:
-    [unknown_url] = _not_found_urls(app_stub, "http://a.example.com/")
-    [unknown_domain, new] = _add(app_stub, ScanTarget(K.DOMAIN, "b.example.com"), ScanTarget(K.DOMAIN, "c.example.com"))
-    app_stub.items.apply(unknown_domain.iid, not_found_result(K.DOMAIN, "b.example.com"))  # can't be uploaded
-    app_stub.settings = replace(app_stub.settings, upload_mode=mode)
-    app_stub.on_scan()
-    assert new.status == SCANNING and unknown_domain.status == "Not found"
-    assert (unknown_url.status == SCANNING) is rescanned
+def test_filters_count_and_pressing_one_again_goes_back_to_all(window) -> None:
+    bad, _new = _add(window, "bad.example.com", "new.example.com")
+    window.model.apply(bad.iid, found_result(K.DOMAIN, "bad.example.com", Stats(20, 0, 0, 0)))
+    window._refresh()
+    malicious = window.view.filters.button(1)
+    assert malicious.text() == "Malicious  1"
+    malicious.click()
+    assert window.view.proxy.rowCount() == 1
+    malicious.click()
+    assert window.view.filters.checkedId() == 0 and window.view.proxy.rowCount() == 2
 
 
-def test_report_only_mode_never_uploads(app_stub, started) -> None:
-    [row] = _not_found_urls(app_stub, "http://a.example.com/")
-    app_stub.view.selected_iids.return_value = [row.iid]
-    app_stub.on_upload()  # e.g., a stale menu
-    assert row.status == "Not found"
-    app_stub.runner.submit.assert_not_called()
+def test_clicking_the_empty_list_starts_the_next_step(window, mocker) -> None:
+    setup, add = mocker.patch.object(window, "on_setup"), mocker.patch.object(window, "on_add_items")
+    window.view.table.empty_clicked.emit()
+    assert add.called and not setup.called
+    window.view.has_key = False
+    _add(window, "a.example.com")
+    window.view.search_edit.setText("nothing like it")
+    window.view.table.empty_clicked.emit()  # filtered out, not empty
+    assert not setup.called
 
 
-# -- table actions -------------------------------------------------------------------
+def test_selection_drives_the_details_and_actions(window, mocker) -> None:
+    opened = mocker.patch.object(app_module.QDesktopServices, "openUrl")
+    [file_row] = _add(window, "C:/a.exe", kind=K.FILE)
+    _add(window, "a.example.com")
+    view = window.view
+    assert not view.open_link.isEnabled() and not view.remove.isEnabled()
+    view.table.setCurrentIndex(view.proxy.index(0, 0))
+    assert not view.open_link.isEnabled()  # no hash yet: its path mustn't go in a link
+    window.model.apply(file_row.iid, found_result(K.FILE, "C:/a.exe", CLEAN, file_hash="f" * 64))
+    window._refresh()
+    view.open_link.trigger()
+    assert opened.call_args.args[0].toString() == f"https://www.virustotal.com/gui/file/{'f' * 64}"
+    view.table.selectAll()
+    view.copy.trigger()
+    assert QApplication.clipboard().text() == "f" * 64 + "\na.example.com"
+    view.table.setCurrentIndex(view.proxy.index(0, 0))
+    view.remove.trigger()
+    assert [row.name for row in window.model.rows] == ["a.example.com"]
+    assert _status(window) == "Removed 1 item"
 
 
-def test_remove_selected(app_stub) -> None:
-    rows = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"), ScanTarget(K.DOMAIN, "b.example.com"))
-    app_stub.view.selected_iids.return_value = [rows[0].iid]
-    app_stub.on_remove_selected()
-    assert app_stub.items.pending() == [rows[1]]
-    app_stub.view.delete_rows.assert_called_once_with([rows[0].iid])
-    app_stub.view.status_var.set.assert_called_with("Removed 1 item")
+def test_details_escape_what_comes_from_outside(window) -> None:
+    [row] = _add(window, "http://x.example.com/<img src=y>", kind=K.URL)
+    window.model.apply(row.iid, error_result(K.URL, row.target.value, "<b>boom</b>"))
+    html = details_html(row)
+    assert "<img" not in html and "<b>" not in html and "&lt;b&gt;boom" in html
 
 
-
-def _confirm(mocker, answer: str | None, dont_ask: bool = False):
-    """Answer the next ConfirmDialog with `answer` (None: closed with X)."""
-    ask = mocker.patch.object(app_module, "ConfirmDialog")
-    ask.return_value.result = answer
-    ask.return_value.dont_ask.get.return_value = dont_ask
-    return ask
-
-
-def test_clear(app_stub, mocker) -> None:
-    ask = _confirm(mocker, "Clear list")
-    save = mocker.patch.object(Settings, "save")
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_clear()
-    assert "Remove all 1 item" in ask.call_args.args[0]
-    assert len(app_stub.items) == 0
-    app_stub.view.delete_all.assert_called_once()
-    save.assert_not_called()
-
-
-def test_clear_keeps_the_list_unless_confirmed(app_stub, mocker) -> None:
-    _confirm(mocker, "Cancel", dont_ask=True)
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_clear()
-    assert len(app_stub.items) == 1
-    app_stub.view.delete_all.assert_not_called()
-    assert app_stub.settings.confirm_clear
-
-
-def test_clear_asks_nothing_when_the_list_is_empty(app_stub, mocker) -> None:
-    ask = _confirm(mocker, "Clear list")
-    app_stub.on_clear()
-    ask.assert_not_called()
-
-
-def test_dont_ask_again_is_saved_and_then_clear_just_clears(app_stub, mocker) -> None:
-    ask = _confirm(mocker, "Clear list", dont_ask=True)
-    save = mocker.patch.object(Settings, "save")
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_clear()
-    assert app_stub.settings.confirm_clear is False
-    save.assert_called_once()
-    _add(app_stub, ScanTarget(K.DOMAIN, "b.example.com"))
-    app_stub.on_clear()
-    ask.assert_called_once()
-    assert len(app_stub.items) == 0
-
-
-def test_copy_prefers_hashes(app_stub, mocker) -> None:
-    mocker.patch.object(app_stub, "clipboard_clear", create=True)
-    append = mocker.patch.object(app_stub, "clipboard_append", create=True)
-    file_row, domain_row = _add(app_stub, ScanTarget(K.FILE, "C:/a.exe"), ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.items.apply(file_row.iid, found_result(K.FILE, "C:/a.exe", Stats(0, 0, 1, 0), file_hash="f" * 64))
-    app_stub.view.selected_iids.return_value = [file_row.iid, domain_row.iid]
-    app_stub.on_copy()
-    append.assert_called_once_with("f" * 64 + "\na.example.com")
-
-
-def test_a_file_not_yet_hashed_does_not_open_a_link_with_its_path(app_stub, mocker, tmp_path) -> None:
-    opened = mocker.patch.object(app_module.webbrowser, "open")
-    [row] = _add(app_stub, ScanTarget.from_file_path(str(tmp_path / "tax return.pdf")))
-    app_stub.view.selected_iids.return_value = [row.iid]
-    assert not app_stub.can_open_selection()
-    app_stub.on_open_link()
-    opened.assert_not_called()
-    app_stub.view.status_var.set.assert_called_with("This file has no VirusTotal page yet: scan it first")
-
-
-def test_open_link_for_single_selection(app_stub, mocker) -> None:
-    opened = mocker.patch.object(app_module.webbrowser, "open")
-    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.view.selected_iids.return_value = [row.iid]
-    app_stub.on_open_link()
-    opened.assert_called_once_with("https://www.virustotal.com/gui/domain/a.example.com")
+@pytest.mark.parametrize(("answer", "left"), [((True, True), 0), ((False, True), 1)])
+def test_clear_asks_first(window, mocker, answer, left) -> None:
+    ask = mocker.patch.object(app_module, "ask", return_value=answer)
+    window.on_clear()
+    ask.assert_not_called()  # nothing to clear
+    _add(window, "a.example.com")
+    window.on_clear()
+    assert "Remove all 1 item" in ask.call_args.args[2]
+    assert len(window.model.rows) == left
+    assert window.settings.confirm_clear is bool(left)  # "Don't ask again" only counts with a yes
 
 
 # -- reports and settings --------------------------------------------------------
 
 
-def test_report_without_results(app_stub, mocker) -> None:
-    dialog = mocker.patch.object(app_module.Querybox, "get_save_filename")
-    app_stub.on_report()
-    dialog.assert_not_called()
+@pytest.mark.parametrize(("name", "saved"), [("report.csv", True), ("report", True), ("notes.log", False)])
+def test_report_format_follows_the_extension(window, mocker, tmp_path, name, saved) -> None:
+    mocker.patch.object(app_module, "ask", return_value=(False, False))
+    show = mocker.patch.object(app_module, "show_message")
+    mocker.patch.object(app_module.QFileDialog, "getSaveFileName", return_value=(str(tmp_path / name), ""))
+    [row] = _add(window, "a.example.com")
+    window.model.apply(row.iid, found_result(K.DOMAIN, "a.example.com", CLEAN))
+    window.on_report()
+    assert (tmp_path / name).exists() is saved and show.called is not saved
+    if name == "report":  # no extension: JSON
+        assert json.loads((tmp_path / name).read_text(encoding="utf-8"))["summary"]["clean"] == 1
 
 
-@pytest.mark.parametrize(("chosen", "written"), [("report.csv", "report.csv"), ("report", "report")])
-def test_report_format_follows_extension(app_stub, mocker, tmp_path, chosen, written) -> None:
-    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.items.apply(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 1, 0)))
-    mocker.patch.object(app_module.Querybox, "get_save_filename", return_value=str(tmp_path / chosen))
-    _confirm(mocker, "Not now")
-    app_stub.on_report()
-    text = (tmp_path / written).read_text(encoding="utf-8-sig")  # a BOM for Excel
-    if written == "report":  # no extension: JSON
-        assert json.loads(text)["summary"]["clean"] == 1
-    else:
-        assert text.startswith("item,type")
-    assert app_stub._report_dir == str(tmp_path)
+@pytest.mark.parametrize("answer", [(True, True), (False, True), (True, False)])
+def test_report_opens_if_asked_and_remembers(window, mocker, tmp_path, answer) -> None:
+    open_it, remember = answer
+    ask = mocker.patch.object(app_module, "ask", return_value=answer)
+    opened = mocker.patch.object(app_module.QDesktopServices, "openUrl", return_value=False)
+    mocker.patch.object(app_module.QFileDialog, "getSaveFileName", return_value=(str(tmp_path / "r.json"), ""))
+    [row] = _add(window, "a.example.com")
+    window.model.apply(row.iid, found_result(K.DOMAIN, "a.example.com", CLEAN))
+    window.on_report()
+    assert opened.called is open_it
+    assert _status(window) == ("Report saved, but no app could open it" if open_it else "Saved r.json")
+    assert window.settings.open_report is (open_it if remember else None)
+    window.on_report()
+    assert ask.call_count == (1 if remember else 2)
 
 
-def _save_a_report(app_stub, mocker, tmp_path) -> None:
-    if not app_stub.items.results():
-        [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-        app_stub.items.apply(row.iid, found_result(K.DOMAIN, "a.example.com", Stats(0, 0, 1, 0)))
-    mocker.patch.object(app_module.Querybox, "get_save_filename", return_value=str(tmp_path / "report.json"))
-    app_stub.on_report()
-
-
-@pytest.mark.parametrize(("answer", "opened"), [("Open", True), (None, False)])  # None: closed with X
-def test_report_asks_whether_to_open_it(app_stub, mocker, tmp_path, answer, opened) -> None:
-    ask = _confirm(mocker, answer)
-    open_path = mocker.patch.object(app_module, "open_path")
-    save = mocker.patch.object(Settings, "save")
-    _save_a_report(app_stub, mocker, tmp_path)
-    assert "Open it now?" in ask.call_args.args[0]
-    assert open_path.called is opened
-    save.assert_not_called()
-    assert app_stub.settings.open_report is None
-
-
-@pytest.mark.parametrize(("answer", "opened"), [("Open", True), ("Not now", False)])
-def test_report_answer_remembered(app_stub, mocker, tmp_path, answer, opened) -> None:
-    ask = _confirm(mocker, answer, dont_ask=True)
-    open_path = mocker.patch.object(app_module, "open_path")
-    save = mocker.patch.object(Settings, "save")
-    _save_a_report(app_stub, mocker, tmp_path)
-    assert app_stub.settings.open_report is opened
-    save.assert_called_once()
-    _save_a_report(app_stub, mocker, tmp_path)  # the next save doesn't ask
-    ask.assert_called_once()
-    assert open_path.call_count == (2 if opened else 0)
-
-
-def test_a_report_that_cannot_be_opened_says_so(app_stub, mocker, tmp_path) -> None:
-    _confirm(mocker, "Open")
-    mocker.patch.object(app_module, "open_path", side_effect=FileNotFoundError(2, "No such file or directory"))
-    _save_a_report(app_stub, mocker, tmp_path)
-    app_stub.view.status_var.set.assert_called_with("Report saved, but couldn't open it: No such file or directory")
-
-
-def test_settings_saved_and_theme_applied(app_stub, mocker) -> None:
-    new = Settings(api_key="b" * 64, theme_mode="dark")
-    dialog = mocker.patch.object(app_module, "SettingsDialog")
-    dialog.return_value.result = new
-    save = mocker.patch.object(Settings, "save")
-    calls = mocker.Mock()
-    mocker.patch.object(app_stub, "_style_title_bars", calls.title_bars)
-    mocker.patch.object(app_module, "apply_theme", calls.apply_theme)
-    app_stub.on_settings()
-    assert app_stub.settings is new
-    save.assert_called_once()
-    assert calls.mock_calls == [mocker.call.title_bars(), mocker.call.apply_theme("dark")]
-
-
-@pytest.mark.parametrize(("mode", "followed"), [("auto", True), ("light", False), ("dark", False)])
-def test_a_system_theme_switch_is_followed_only_on_system(app_stub, mocker, mode, followed) -> None:
-    app_stub.settings = Settings(theme_mode=mode)
-    apply = mocker.patch.object(app_module, "apply_theme")
-    app_stub._follow_system_theme(False)
-    assert apply.call_args_list == ([mocker.call(app_module.THEME_LIGHT)] if followed else [])
-
-
-def test_a_theme_switch_restyles_every_shown_window(app_stub, mocker, tk_root) -> None:
-    settings = tk.Toplevel(tk_root)
-    message = tk.Toplevel(settings)  # e.g., a message box from Settings
-    tk_root.update()
-    app_stub.tk, app_stub._w = tk_root.tk, "."  # the hidden main window
-    mocker.patch.object(app_stub, "nametowidget", tk_root.nametowidget)
-    apply = mocker.patch.object(app_module, "apply_titlebar_theme")
-    try:
-        app_stub._style_title_bars()
-    finally:
-        settings.destroy()
-    assert {call.args for call in apply.call_args_list} == {(w, "auto") for w in (app_stub, settings, message)}
-
-
-def test_settings_canceled(app_stub, mocker) -> None:
-    dialog = mocker.patch.object(app_module, "SettingsDialog")
-    dialog.return_value.result = None
-    before = app_stub.settings
-    app_stub.on_settings()
-    assert app_stub.settings is before
-
-
-def test_settings_do_not_open_mid_scan(app_stub, mocker) -> None:
-    dialog = mocker.patch.object(app_module, "SettingsDialog")
-    app_stub.busy = SCANNING
-    app_stub.on_settings()  # e.g., from the key/rate line
-    dialog.assert_not_called()
-
-
-def test_clear_cache_message(app_stub) -> None:
-    app_stub.scanners.clear_cache.return_value = 1
-    assert app_stub._clear_cache() == "Removed 1 saved result"
-
-
-# -- edge cases ----------------------------------------------------------------
-
-
-def test_settings_that_cannot_be_saved_still_apply_and_the_scan_starts(app_stub, mocker, started) -> None:
-    app_stub.settings = Settings()
-    warning = mocker.patch.object(app_module.Messagebox, "show_warning")
-    setup = mocker.patch.object(app_module, "SetupDialog")
-    setup.return_value.result = "b" * 64
-    mocker.patch.object(Settings, "save", side_effect=PermissionError(13, "Permission denied"))
-    _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.on_scan()
-    warning.assert_called_once()
-    assert app_stub.settings.api_key == "b" * 64
-    assert app_stub.busy == SCANNING
-
-
-def test_quitting_during_the_settings_not_saved_warning_stops_there(app_stub, mocker) -> None:
-    def quit_from_the_mac_menu(*_args, **_kwargs) -> None:
-        app_stub.closing = True
-
-    mocker.patch.object(app_module.Messagebox, "show_warning", side_effect=quit_from_the_mac_menu)
-    dialog = mocker.patch.object(app_module, "SettingsDialog")
-    dialog.return_value.result = Settings(api_key="b" * 64, theme_mode="dark")
-    mocker.patch.object(Settings, "save", side_effect=PermissionError(13, "Permission denied"))
-    apply = mocker.patch.object(app_module, "apply_theme")
-    refresh = mocker.patch.object(app_stub, "_refresh")
-    app_stub.on_settings()
-    apply.assert_not_called()
-    refresh.assert_not_called()
-
-
-def test_a_failed_check_can_be_scanned_again(app_stub, started) -> None:
-    [row] = _add(app_stub, ScanTarget(K.DOMAIN, "a.example.com"))
-    app_stub.items.apply(row.iid, error_result(K.DOMAIN, "a.example.com", "network blip"))
-    app_stub.on_scan()
-    assert app_stub.busy == SCANNING and row.status == SCANNING
-
-
-@pytest.mark.usefixtures("manual_uploads")
-def test_a_failed_upload_can_be_retried(app_stub, started, mocker) -> None:
-    mocker.patch.object(app_stub, "focus_displayof", create=True, return_value=object())  # window in front: no toast
-    [row] = _not_found_urls(app_stub, "http://new.example.com/")
-    app_stub.on_upload()
-    app_stub._apply_result(row.iid, error_result(K.URL, "http://new.example.com/", "Submission failed: network blip"))
-    started.set_result(None)
-    app_stub._finish(started)
-    app_stub.on_scan()  # looks it up again
-    assert app_stub.busy == SCANNING
-
-
-@pytest.mark.usefixtures("manual_uploads")
-def test_a_canceled_upload_leaves_rows_not_found(app_stub, started) -> None:
-    rows = _not_found_urls(app_stub, "http://a.example.com/", "http://b.example.com/")
-    app_stub.on_upload()
-    app_stub.on_scan()  # cancel
-    for row in rows:
-        app_stub._apply_result(row.iid, canceled_result(K.URL, row.target.value))
-    started.set_result(None)
-    app_stub._finish(started)
-    assert [row.status for row in rows] == ["Not found", "Not found"]
-    assert app_stub.items.pending() == []
-    app_stub.view.status_var.set.assert_called_with("Upload canceled; 2 items not uploaded")
-
-
-def test_a_folder_that_cannot_be_read_is_reported(app_stub, mocker, tmp_path) -> None:
-    mocker.patch.object(app_module, "list_directory", side_effect=PermissionError(13, "Access is denied"))
-    app_stub.add_paths([str(tmp_path), str(tmp_path / "gone.txt")])
-    app_stub.view.status_var.set.assert_called_with(f"Couldn't read {tmp_path}: Access is denied (and 1 other problem)")
-
-
-def test_canceling_the_files_dialog_adds_nothing(app_stub, mocker) -> None:
-    mocker.patch.object(app_module.Querybox, "get_open_filenames", return_value=None)  # what a cancel returns
-    app_stub.on_add_files()
-    assert not len(app_stub.items)
-
-
-def test_add_items_adds_what_the_dialog_recognized(app_stub, mocker) -> None:
-    dialog = mocker.patch.object(app_module, "AddItemsDialog")
-    app_stub.on_add_items()
-    [add] = dialog.call_args.args[1:]
-    add([ScanTarget(K.IP, "1.1.1.1"), ScanTarget(K.DOMAIN, "example.com")])
-    assert [row.target.value for row in app_stub.items.pending()] == ["1.1.1.1", "example.com"]
-    app_stub.view.status_var.set.assert_called_with("2 items ready to scan")
-
-
-# -- the Mac menu bar -------------------------------------------------------------
-
-
-@pytest.fixture
-def mac_window(tk_root, mocker):
-    """A window that add_mac_menu and ttkbootstrap's menu helpers treat as a Mac one."""
-    mocker.patch("gui.app.windowing_system", return_value="aqua")
-    mocker.patch("ttkbootstrap.menu.windowing_system", return_value="aqua")
-    window = tk.Toplevel(tk_root)
-    yield window
-    window.destroy()
-    for command in ("::tk::mac::ShowPreferences", "::tk::mac::Quit"):
-        if tk_root.tk.call("info", "commands", command):
-            tk_root.tk.call("rename", command, "")
-
-
-def test_mac_menu_has_about_settings_and_quit(mac_window, mocker) -> None:
-    about, settings, quit_ = mocker.Mock(), mocker.Mock(), mocker.Mock()
-    app_module.add_mac_menu(mac_window, on_about=about, on_settings=settings, on_quit=quit_)
-    menubar = mac_window.nametowidget(mac_window.cget("menu"))
-    app_menu, window_menu = menubar.children["apple"], menubar.children["window"]
-    assert app_menu.entrycget("About*", "label") == "About VirusProbe"
-    assert window_menu.winfo_class() == "Menu"
-
-    app_menu.invoke("About*")  # Tk adds a tear-off line off a Mac
-    mac_window.tk.call("::tk::mac::ShowPreferences")  # what Settings… and Cmd+, run
-    mac_window.tk.call("::tk::mac::Quit")  # what Quit and Cmd+Q run
-    about.assert_called_once()
-    settings.assert_called_once()
-    quit_.assert_called_once()
-
-
-def test_mac_menu_opens_nothing_over_a_dialog(mac_window, mocker) -> None:
-    about, settings = mocker.Mock(), mocker.Mock()
-    app_module.add_mac_menu(mac_window, on_about=about, on_settings=settings, on_quit=mocker.Mock())
-    mocker.patch.object(mac_window, "grab_current", return_value=mac_window)  # a dialog is open
-    mac_window.nametowidget(mac_window.cget("menu")).children["apple"].invoke("About*")
-    mac_window.tk.call("::tk::mac::ShowPreferences")
-    about.assert_not_called()
-    settings.assert_not_called()
-
-
-def test_no_menu_bar_off_a_mac(tk_root, mocker) -> None:
-    mocker.patch("gui.app.windowing_system", return_value="win32")
-    window = tk.Toplevel(tk_root)
-    try:
-        app_module.add_mac_menu(window, on_about=mocker.Mock(), on_settings=mocker.Mock(), on_quit=mocker.Mock())
-        assert window.cget("menu") == ""
-    finally:
-        window.destroy()
-
-
-# -- keyboard shortcuts ----------------------------------------------------------
-
-
-@pytest.mark.parametrize(("system", "present", "absent"), [
-    ("win32", ["<Control-o>", "<Control-O>", "<Control-s>", "<Control-l>", "<Control-Return>", "<Control-comma>",
-               "<F5>"], ["<Control-q>"]),
-    ("x11", ["<Control-comma>", "<Control-q>", "<Control-Q>"], []),
-    ("aqua", ["<Command-o>", "<Command-s>", "<Command-Return>", "<F5>"],
-     ["<Command-comma>", "<Command-q>", "<Control-o>"]),  # the Mac app menu already has Cmd+, and Cmd+Q
+@pytest.mark.parametrize(("done", "skipped", "saved"), [
+    (True, False, True), (False, True, True), (False, False, False),  # the last: closed with X
 ])
-def test_shortcuts_per_system(app_stub, mocker, system, present, absent) -> None:
-    mocker.patch.object(app_module, "windowing_system", return_value=system)
-    bind = mocker.patch.object(app_stub, "bind", create=True)
-    app_stub._bind_shortcuts()
-    bound = {call.args[0] for call in bind.call_args_list}
-    assert set(present) <= bound
-    assert not set(absent) & bound
+def test_scan_without_a_key_opens_the_setup(window, mocker, done, skipped, saved) -> None:
+    window.settings = Settings(requests_per_minute=500)
+    setup = mocker.patch.object(app_module, "SetupWizard")
+    setup.return_value.exec.return_value = done
+    setup.return_value.skipped = skipped
+    setup.return_value.key.edit.key.return_value = "b" * 64
+    _add(window, "a.example.com")
+    window.on_scan()
+    assert setup.call_args.kwargs["key_page"] is True
+    assert window.settings == Settings(
+        api_key="b" * 64 if done else None, requests_per_minute=500, setup_done=saved
+    )
+    assert window.busy == (SCANNING if done else None)
 
 
-@pytest.mark.parametrize(("dialog", "busy", "mid_scan", "runs"), [
-    (None, None, False, True),  # does what its button does
-    (".settings", None, True, False),  # nothing while a dialog is open
-    (None, SCANNING, False, False),  # mid-scan, like its grayed-out button
-    (None, SCANNING, True, True),  # Scan (to cancel) and Quit still work mid-scan
-])
-def test_shortcuts_act_like_their_buttons(app_stub, mocker, dialog, busy, mid_scan, runs) -> None:
-    mocker.patch.object(app_stub, "grab_current", return_value=dialog, create=True)
-    app_stub.busy = busy
-    command = mocker.Mock()
-    assert app_stub._shortcut(command, mid_scan)(None) == "break"
-    assert command.called is runs
+def test_settings_that_cannot_be_saved_still_apply(window, mocker) -> None:
+    show = mocker.patch.object(app_module, "show_message")
+    mocker.patch.object(Settings, "save", side_effect=PermissionError(13, "Permission denied"))
+    dialog = mocker.patch.object(app_module, "SettingsDialog")
+    dialog.return_value.settings.return_value = Settings(api_key="b" * 64, theme_mode="dark")
+    theme = mocker.patch.object(app_module, "apply_theme")
+    window.on_settings()
+    assert "Permission denied" in show.call_args.args[2]
+    assert window.settings.api_key == "b" * 64
+    theme.assert_called_once_with("dark")
+
+
+@pytest.mark.parametrize(("mode", "followed"), [("auto", True), ("light", False)])
+def test_a_system_theme_switch_is_followed_only_on_system(window, mocker, mode, followed) -> None:
+    window.settings = Settings(theme_mode=mode)
+    theme = mocker.patch.object(app_module, "apply_theme")
+    window._follow_system_theme()
+    assert theme.called is followed
 
 
 def test_the_app_ignores_environment_variables_before_reading_its_settings(mocker) -> None:
-    calls = []
-
-    def make_app():
-        calls.append("app")
-        return mocker.Mock()
-
-    mocker.patch.object(app_module, "use_env_file_only", side_effect=lambda: calls.append("env"))
-    mocker.patch.object(app_module, "VirusProbeGUI", side_effect=make_app)
+    calls = mocker.Mock()
+    mocker.patch.object(app_module, "use_env_file_only", calls.env)
+    mocker.patch.object(app_module, "QApplication", calls.qt)
+    mocker.patch.object(app_module, "QIcon")
+    mocker.patch.object(app_module, "VirusProbeGUI", calls.window)
+    mocker.patch.object(app_module.sys, "exit")
     app_module.main()
-    assert calls == ["env", "app"]
+    names = [call[0] for call in calls.mock_calls]
+    assert names.index("env") < names.index("window")

@@ -27,8 +27,8 @@ Macs; run from source there.
 
 ## Running from source
 
-You need Python 3.15 or newer. On Linux you may also need your distribution's Tk package
-(e.g., `python3-tk`) for the desktop app.
+You need Python 3.15 or newer. On Linux with X11 you may also need your distribution's `libxcb-cursor0`
+package for the desktop app.
 
 ```bash
 pip install -r requirements-cli.txt    # command-line tool
@@ -155,22 +155,23 @@ A match for `--fail-on` gives 3 even if some items failed, but 1 if the report c
 
 ## Desktop app
 
-`Add items` takes hashes, URLs, domains, and IPs, pasted or typed one per line, or loaded from a
-file; `Files` and `Folder` add files, and you can also drop files and folders onto the window.
+`Add` takes hashes, URLs, domains, and IPs, pasted or typed one per line, or loaded from a file. It
+also adds files and folders, which you can drop onto the window too.
 Press `Scan` to check everything that's waiting; while it runs, the same button cancels, and
 anything unfinished stays in the list for next time.
 
 - The box at the top searches the list by name, path, or hash as you type. Clear it, or press Esc,
   to see everything again.
 - The buttons above the table filter by verdict and show how many of each there are; they work
-  together with the search. Click a column heading to sort, and click again to reverse.
-- Select a row to see its details underneath, with a link to its VirusTotal page. Double-click a
+  together with the search. Click a column heading to sort, again to reverse, and a third time to go
+  back to the order added.
+- Select a row to see its details beside the table, with a link to its VirusTotal page. Double-click a
   row to open that page.
 - Right-click a row (or press the Menu key) to open it, copy it, upload it, or remove it.
 - `Save report` writes JSON, CSV, Markdown, or text, chosen by the file extension.
 - The text at the bottom right shows whether a key is set and the rate limit; click it to open
   Settings. On a Mac, Settings and About are also in the app menu.
-- If a scan finishes while the app is in the background, a toast shows the totals; click it to
+- If a scan finishes while the app is in the background, a notification shows the totals; click it to
   bring the app back.
 
 Keyboard shortcuts (Cmd instead of Ctrl on a Mac):
@@ -178,6 +179,7 @@ Keyboard shortcuts (Cmd instead of Ctrl on a Mac):
 | Keys | What it does |
 |---|---|
 | Ctrl+Enter or F5 | Scan, or cancel a running scan |
+| Ctrl+N | Add hashes, URLs, domains, or IPs |
 | Ctrl+O | Add files |
 | Ctrl+S | Save report |
 | Ctrl+F or Ctrl+L | Go to the search box |
