@@ -76,7 +76,7 @@ def test_scan_and_its_results(window) -> None:
     rows = _add(window, "a.example.com", "b.example.com")
     window.view.scan.trigger()
     assert window.busy == SCANNING and {row.status for row in rows} == {SCANNING}
-    assert window.view.scan_button.text() == "Cancel" and not window.view.add_button.isEnabled()
+    assert window.view.scan_button.text() == "Cancel" and not window.view._find("filesButton").isEnabled()
     window._on_result(rows[0].iid, found_result(K.DOMAIN, "a.example.com", Stats(20, 0, 0, 0)))
     assert _status(window) == "Scanning 1 of 2…"
     window._on_result(rows[1].iid, error_result(K.DOMAIN, "b.example.com", "Cannot connect"))

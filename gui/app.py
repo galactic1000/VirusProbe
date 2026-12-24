@@ -52,7 +52,7 @@ class VirusProbeGUI(QMainWindow):
         apply_theme(self.settings.theme_mode)
         self.setWindowTitle("VirusProbe")
         self.resize(1080, 680)
-        self.setMinimumSize(860, 520)
+        self.setMinimumHeight(520)  # the buttons decide the width
         self.setAcceptDrops(True)
 
         self.model = ResultsTableModel(self)

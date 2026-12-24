@@ -15,8 +15,8 @@ lazy from PySide6.QtGui import (
 lazy from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QStyledItemDelegate, QTreeView, QWidget
 lazy from PySide6.QtWidgets import (
-    QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QProgressBar, QPushButton, QSplitter, QStyle,
-    QStyleOptionViewItem, QTextBrowser, QToolButton
+    QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSplitter, QStyle,
+    QStyleOptionViewItem, QTextBrowser
 )
 
 from common import ScanTargetKind, ThreatLevel
@@ -139,13 +139,12 @@ class MainWindow:
         root.setCentralWidget(self._ui)
 
         self.search_edit: QLineEdit = self._find("searchEdit")
-        self.add_button: QToolButton = self._find("addButton")
         self.scan_button: QPushButton = self._find("scanButton")
         self.key_button: QPushButton = self._find("keyButton")
         self.status_label: QLabel = self._find("statusLabel")
         self.progress_bar: QProgressBar = self._find("progressBar")
         self.details: QTextBrowser = self._find("detailsView")
-        self._icons: list[tuple[QWidget, str]] = [(self.add_button, "plus-lg")]
+        self._icons: list[tuple[QWidget, str]] = []
         self.progress_bar.hide()
         self._build_table()
         self._build_filters()
@@ -195,9 +194,13 @@ class MainWindow:
         """Each button, menu item, and shortcut runs one of these actions, and is grayed out with it."""
         root = self.root
         key = QKeySequence.StandardKey
-        add_files = self._action("Files…", root.on_add_files, key.Open)
-        add_folder = self._action("Folder…", root.on_add_folder)
-        add_items = self._action("Hashes, URLs, domains, or IPs…", root.on_add_items, "Ctrl+N")
+        add_items = self._action(
+            "Add items", root.on_add_items, "Ctrl+N", button="itemsButton", icon_name="clipboard-plus"
+        )
+        add_files = self._action(
+            "Files", root.on_add_files, key.Open, button="filesButton", icon_name="file-earmark-plus"
+        )
+        add_folder = self._action("Folder", root.on_add_folder, button="folderButton", icon_name="folder-plus")
         settings = self._action("Settings", root.on_settings, "Ctrl+,", button="settingsButton", icon_name="gear")
         clear = self._action("Clear list", root.on_clear, button="clearButton", icon_name="trash3")
         self.scan = self._action("Scan", root.on_scan, "Ctrl+Return", "Ctrl+Enter", "F5", button="scanButton")
@@ -208,11 +211,8 @@ class MainWindow:
         self.open_link = self._action("Open in VirusTotal", root.on_open_link)
         self.copy = self._action("Copy", root.on_copy, key.Copy, on_focus=True)
         self.remove = self._action("Remove", root.on_remove_selected, key.Delete, on_focus=True)
-        self._idle_only = (add_files, add_folder, add_items, settings, clear, self.add_button, self.key_button)
+        self._idle_only = (add_items, add_files, add_folder, settings, clear, self.key_button)
 
-        menu = QMenu(self.add_button)
-        menu.addActions([add_items, add_files, add_folder])
-        self.add_button.setMenu(menu)
         self.key_button.clicked.connect(settings.trigger)
         self.table.addActions([self.open_link, self.copy, self.upload, self.remove])
         self.table.doubleClicked.connect(self.open_link.trigger)

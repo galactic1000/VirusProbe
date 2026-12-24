@@ -155,8 +155,8 @@ A match for `--fail-on` gives 3 even if some items failed, but 1 if the report c
 
 ## Desktop app
 
-`Add` takes hashes, URLs, domains, and IPs, pasted or typed one per line, or loaded from a file. It
-also adds files and folders, which you can drop onto the window too.
+`Add items` takes hashes, URLs, domains, and IPs, pasted or typed one per line, or loaded from a
+file; `Files` and `Folder` add files, and you can also drop files and folders onto the window.
 Press `Scan` to check everything that's waiting; while it runs, the same button cancels, and
 anything unfinished stays in the list for next time.
 
