@@ -13,7 +13,7 @@ SUSPICIOUS_FLAGS_NEEDED = 3
 
 @dataclass(frozen=True, slots=True)
 class Rule:
-    noun: str  # used in reasons: "the bar for <noun> is ..."
+    noun: str  # used in reasons: "for <noun>, 8 is enough"
     suspicious_at: int  # malicious flags that make an item Suspicious
     malicious_share: float  # share of engines that makes it Malicious...
     malicious_floor: int  # ...but never fewer than this many
@@ -44,7 +44,7 @@ def judge(kind: ScanTargetKind, stats: Stats) -> Verdict:
     out_of = f"{flagged} of {engines} engines flag{'s' if flagged == 1 else ''} it as malicious"
 
     if flagged >= malicious_at:
-        return Verdict(ThreatLevel.MALICIOUS, f"{out_of}; the bar for {rule.noun} is {malicious_at}")
+        return Verdict(ThreatLevel.MALICIOUS, f"{out_of}; for {rule.noun}, {malicious_at} is enough")
     if flagged >= rule.suspicious_at:
         return Verdict(ThreatLevel.SUSPICIOUS, f"{out_of}; {malicious_at} would make it Malicious")
     if suspicious >= SUSPICIOUS_FLAGS_NEEDED:

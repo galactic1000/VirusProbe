@@ -83,7 +83,7 @@ async def upload_file_async(
     path = Path(file_path)
     file_size = (await asyncio.to_thread(path.stat)).st_size
     if file_size > _UPLOAD_MAX_SIZE:
-        raise ValueError("File exceeds VirusTotal upload limit (max 650 MB)")
+        raise ValueError("the file is over VirusTotal's 650 MB limit")
     upload_url = "/files"
     if file_size >= _DIRECT_UPLOAD_LIMIT:
         upload_url = await rate_limiter.request(lambda: client.get_data_async("/files/upload_url"), cancel_event)
@@ -119,7 +119,7 @@ async def poll_analysis_async(
     while True:
         check_cancel(cancel_event)
         if deadline is not None and monotonic() > deadline:
-            raise AnalysisTimeoutError(f"VirusTotal analysis timed out after {timeout_minutes} minute(s)")
+            raise AnalysisTimeoutError(f"VirusTotal analysis timed out after {timeout_minutes} min")
         analysis = await rate_limiter.request(lambda: client.get_object_async(f"/analyses/{analysis_id}"), cancel_event)
         if analysis.status == "completed":
             return extract_stats(analysis.stats)

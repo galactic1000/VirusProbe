@@ -118,7 +118,7 @@ class SetupDialog(Dialog):
                 link_button(cell, link, partial(webbrowser.open, url)).pack(anchor=tk.W)
         ttk.Label(
             self._guide,
-            text="Not now? Skip, and it won't open by itself again: Scan brings it back, or add the key in Settings.",
+            text="Not now? Press Skip. You can add a key later in Settings, or when you press Scan.",
             style="Muted.TLabel",
             wraplength=wrap,
         ).pack(anchor=tk.W, pady=px((12, 0)))
@@ -265,7 +265,10 @@ class AddItemsDialog(Dialog):
         self._box.delete("1.0", tk.END)
         self._box.insert("1.0", "\n".join(rejected))
         not_one = "a hash, URL, domain, or IP"
-        message = f"Added {added}. The rest aren't {not_one}." if targets else f"These aren't {not_one}."
+        if targets:
+            message = f"Added {added}. What's left isn't {not_one}."
+        else:
+            message = f"{"That isn't" if len(rejected) == 1 else "These aren't"} {not_one}."
         hints = (unrecognized_hint(line, "To scan a file, use Files") for line in rejected)
         if hint := next(filter(None, hints), ""):  # one at a time
             message += f"\n{hint}."

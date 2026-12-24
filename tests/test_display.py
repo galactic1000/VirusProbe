@@ -58,7 +58,7 @@ def test_result_block_puts_verdict_first(out) -> None:
     print_result(result, index=2, total=4)
     assert out().splitlines() == [
         f"[2/4] Hash    SHA-256 {EICAR}  (cached)",
-        "      Malicious   66/68  66 of 68 engines flag it as malicious; the bar for files is 7",
+        "      Malicious   66/68  66 of 68 engines flag it as malicious; for files, 7 is enough",
         "                  Threat label: virus.eicar/test",
         "",
     ]

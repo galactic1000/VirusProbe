@@ -388,7 +388,7 @@ async def test_upload_timeout(make_scanner, fake_vt, file_factory, monkeypatch) 
     service = make_scanner(upload_not_found=True, upload_timeout_minutes=2)
     [result] = await scan(service, ScanTarget.from_file_path(str(file_factory("n", b"n"))))
     assert result.status is ResultStatus.ERROR
-    assert result.message == "Uploaded, but VirusTotal had no verdict after 2 minute(s): scan it again later"
+    assert result.message == "Uploaded, but VirusTotal had no verdict after 2 minutes: scan it again later"
 
 
 async def test_network_timeout_while_waiting_is_not_the_upload_timeout(make_scanner, file_factory, monkeypatch) -> None:

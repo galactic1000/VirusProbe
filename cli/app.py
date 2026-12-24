@@ -296,7 +296,7 @@ def _run_scan(
             raise KeyboardInterrupt
         interrupted.set()
         cancel_event.set()
-        print(format_colored("\nCancellation requested. Finishing in-flight work...", Fore.YELLOW))
+        print(format_colored("\nStopping after the current lookups. Press Ctrl+C again to quit now.", Fore.YELLOW))
 
     async def _scan() -> list[ScanResult]:
         async with service:

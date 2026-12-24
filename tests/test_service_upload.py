@@ -66,7 +66,7 @@ async def test_rejects_over_650mb_without_opening_file(file_factory, monkeypatch
     sample = file_factory("too_big.bin")
     monkeypatch.setattr(service_upload, "_UPLOAD_MAX_SIZE", 0)
     open_spy = mocker.patch("pathlib.Path.open")
-    with pytest.raises(ValueError, match="max 650 MB"):
+    with pytest.raises(ValueError, match="650 MB limit"):
         await service_upload.upload_file_async(FakeVT(), limiter, str(sample))
     open_spy.assert_not_called()
 
@@ -128,7 +128,7 @@ async def test_poll_times_out(limiter, monkeypatch) -> None:
     clock = itertools.count(0, 31)  # each reading is 31 s later
     monkeypatch.setattr(service_upload, "monotonic", lambda: next(clock))
     monkeypatch.setattr(service_upload, "poll_interval_seconds", lambda _rpm: 0)
-    with pytest.raises(service_upload.AnalysisTimeoutError, match="1 minute"):
+    with pytest.raises(service_upload.AnalysisTimeoutError, match="1 min"):
         await service_upload.poll_analysis_async(
             FakeVT(pending_polls=5), limiter, "id", requests_per_minute=4, timeout_minutes=1
         )

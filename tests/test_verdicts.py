@@ -44,7 +44,7 @@ def test_verdict_levels(kind, stats, level) -> None:
 @pytest.mark.parametrize(
     ("kind", "stats", "reason"),
     [
-        (K.HASH, Stats(7, 0, 0, 63), "7 of 70 engines flag it as malicious; the bar for files is 7"),
+        (K.HASH, Stats(7, 0, 0, 63), "7 of 70 engines flag it as malicious; for files, 7 is enough"),
         (K.DOMAIN, Stats(2, 0, 60, 30), "2 of 92 engines flag it as malicious; 5 would make it Malicious"),
         (
             K.IP,

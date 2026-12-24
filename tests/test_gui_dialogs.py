@@ -255,8 +255,12 @@ def test_lines_that_are_not_recognized_stay_to_fix(add_items) -> None:
     add_items._add.assert_called_once_with([ScanTarget(K.IP, "8.8.8.8")])
     assert add_items._text() == "nonsense here\n10.0.0.0/8"
     message, hint = add_items._error.get().splitlines()
-    assert message == "Added 1. The rest aren't a hash, URL, domain, or IP."
+    assert message == "Added 1. What's left isn't a hash, URL, domain, or IP."
     assert "IP ranges" in hint
+    add_items._box.delete("1.0", "end")
+    add_items._box.insert("end", "nonsense")
+    add_items._on_add()
+    assert add_items._error.get() == "That isn't a hash, URL, domain, or IP."
 
 
 def test_added_leaves_out_what_was_already_in_the_list(add_items) -> None:

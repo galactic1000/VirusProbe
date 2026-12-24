@@ -550,7 +550,7 @@ def test_ctrl_c_cancels_and_a_second_one_stops_at_once(mocker, monkeypatch, caps
 
     _service_reporting(mocker, make)
     assert _exit_code(monkeypatch, ["cli.py", "-t", "1.1.1.1"]) == 130
-    assert "Cancellation requested" in capsys.readouterr().out
+    assert "Press Ctrl+C again" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("valid_key")
