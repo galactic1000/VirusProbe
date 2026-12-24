@@ -164,8 +164,8 @@ anything unfinished stays in the list for next time.
   to see everything again.
 - The buttons above the table filter by verdict and show how many of each there are; they work
   together with the search. Click a column heading to sort, and click again to reverse.
-- Select a row to see its details underneath, with a link to its VirusTotal page. Double-click a
-  row to open that page.
+- Select a row to see its details beside the table, with a link to its VirusTotal page. Drag the
+  divider to give either one more room. Double-click a row to open that page.
 - Right-click a row (or press the Menu key) to open it, copy it, upload it, or remove it.
 - `Save report` writes JSON, CSV, Markdown, or text, chosen by the file extension.
 - The text at the bottom right shows whether a key is set and the rate limit; click it to open

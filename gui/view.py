@@ -1,7 +1,6 @@
 """Widgets for the main window. Event handling lives in app.py."""
 
 from pathlib import Path
-lazy import math
 lazy import tkinter as tk
 lazy from collections import Counter
 lazy from collections.abc import Iterable
@@ -55,8 +54,7 @@ _NO_KEY = "First, add your VirusTotal API key; a free one works.\nClick here to 
 _EMPTY_FILTERED = "Nothing here with this verdict. Choose All to see every item."
 _NO_MATCH = "Nothing matches the search."
 # Sizes at 100% display scaling (see _px).
-_IDENTITY_WIDTH = 260  # the drawer's left column
-_FIELD_WIDTH = 170  # the narrowest a column of fields gets
+_DETAILS_WIDTH = 300
 
 
 def _row_height(line: int) -> int:
@@ -90,11 +88,8 @@ class MainWindow:
         self._chips: dict[str, tuple[ttk.Radiobutton, str]] = {}
         self._shown_details: tuple[Row | None, int] = (None, 0)
         self._details_content: tuple | None = None  # to skip identical rebuilds
-        self._field_columns = 3
-        self._identity_width = self._px(_IDENTITY_WIDTH)
-        self._field_width = self._px(_FIELD_WIDTH)
-        self._field_wrap = self._field_width
-        self._value_labels: list[ttk.Label] = []
+        self._details_wrap = self._px(_DETAILS_WIDTH)
+        self._details_labels: list[ttk.Label] = []  # rewrapped when the panel is resized
         self._empty_message: str | None = None  # None while it has rows
         self._has_key = True
 
@@ -110,7 +105,7 @@ class MainWindow:
         self._build_bottom_bar(outer)
         ttk.Separator(outer).pack(side=tk.BOTTOM, fill=tk.X)
         # The table takes any extra room.
-        self.panes = ttk.Panedwindow(outer, orient=tk.VERTICAL)
+        self.panes = ttk.Panedwindow(outer, orient=tk.HORIZONTAL)
         self.panes.pack(fill=tk.BOTH, expand=True)
         self._build_results(self.panes)
         self._build_details(self.panes)
@@ -180,7 +175,7 @@ class MainWindow:
                 divider.pack(side=tk.LEFT, fill=tk.Y, padx=self._px((4, 10)), pady=self._px(4))
 
     def _build_results(self, parent: tk.Misc) -> None:
-        table = ttk.Frame(parent, padding=self._px((14, 0, 14, 8)))
+        table = ttk.Frame(parent, padding=self._px((14, 0, 6, 8)))
         self.panes.add(table, weight=1)
         columns = {"item": ("Item", 420), "type": ("Type", 90), "hits": ("Hits", 80), "verdict": ("Verdict", 130)}
         self.tree = ttk.Treeview(table, columns=list(columns), show="headings", selectmode="extended")
@@ -222,21 +217,17 @@ class MainWindow:
             widget.lift()
 
     def _keep_panes_visible(self) -> None:
-        """Don't let the split hide either side: keep the headings, three table rows, and three drawer lines."""
-        line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
-        table_min = 4 * _row_height(line)
-        details_min = 3 * line + self._px(14)  # and the drawer's padding
-        height = self.panes.winfo_height()
-        if height <= 1:  # not laid out yet
+        """Don't let the divider hide either side."""
+        width = self.panes.winfo_width()
+        if width <= 1:  # not laid out yet
             return
         position = self.panes.sashpos(0)
-        kept = max(table_min, min(position, height - details_min))
+        kept = max(self._px(460), min(position, width - self._px(235)))
         if kept != position:
             self.panes.sashpos(0, kept)
 
     def _build_details(self, parent: tk.Misc) -> None:
-        height = round(self.bold_font.metrics("linespace") * 8.5)
-        self.details = ScrolledFrame(parent, height=height, padding=self._px((14, 10, 14, 4)))
+        self.details = ScrolledFrame(parent, width=self._px(_DETAILS_WIDTH), padding=self._px((14, 4, 4, 8)))
         self.panes.add(self.details.container, weight=0)  # it sits in its container
         self.details.bind("<Configure>", self._on_details_resize, "+")  # "+": keep ScrolledFrame's own
         self.details.container.bind("<Configure>", lambda _e: self._show_details_scrollbar(), "+")
@@ -455,7 +446,7 @@ class MainWindow:
             for option in ("background", "lightcolor", "darkcolor"):
                 _replace_states(style, chip_style, option, "hover", ("hover", "!selected", "!disabled", wash))
         # A shade off, so it's visible.
-        style.configure("Vertical.TPanedwindow", background=mix(colors.bg, colors.fg, 0.14))
+        style.configure("Horizontal.TPanedwindow", background=mix(colors.bg, colors.fg, 0.14))
 
     # -- search --------------------------------------------------------------
 
@@ -596,21 +587,12 @@ class MainWindow:
             count = counts.get(ThreatLevel(value), 0) if value else len(self._rows)
             chip.configure(text=f"{caption}  {count}")
 
-    # -- details drawer ------------------------------------------------------
+    # -- details panel -------------------------------------------------------
 
     def _on_details_resize(self, event: tk.Event) -> None:
-        """Fit as many columns of fields as the width allows, and wrap their text to the column."""
-        # Padding, then column widths and gaps.
-        room = event.width - self._px(28) - self._identity_width - self._px(24)
-        columns = max(1, min(4, room // self._field_width))
-        self._field_wrap = max(self._px(100), room // columns - self._px(20))
-        if columns != self._field_columns:
-            self._field_columns = columns
-            self._details_content = None  # rebuild
-            self.show_details(*self._shown_details)
-        else:
-            for label in self._value_labels:
-                label.configure(wraplength=self._field_wrap)
+        self._details_wrap = max(event.width - self._px(18), 1)  # inside the padding
+        for label in self._details_labels:
+            label.configure(wraplength=self._details_wrap)
         self._show_details_scrollbar()
 
     def _show_details_scrollbar(self) -> None:
@@ -633,7 +615,7 @@ class MainWindow:
         for child in self.details.winfo_children():
             child.destroy()
         self.details.yview_moveto(0)
-        self._value_labels = []
+        self._details_labels = []
         if row is None:
             text = f"{selected} items selected" if selected > 1 else "Select an item to see its details"
             ttk.Label(self.details, text=text, style="Muted.TLabel").pack(anchor=tk.W, pady=self._px((4, 0)))
@@ -643,38 +625,24 @@ class MainWindow:
         self.details.enable_scrolling()
 
     def _fill_details(self, row: Row) -> None:
-        body = ttk.Frame(self.details)
-        body.pack(fill=tk.X)
-        body.columnconfigure(0, minsize=self._identity_width)
-        for column in range(1, self._field_columns + 1):
-            body.columnconfigure(column, weight=1, uniform="fields")
-
-        fields = self._fields(row)
-        identity = ttk.Frame(body)
-        rows = math.ceil(len(fields) / self._field_columns)  # fields always has the verdict
-        identity.grid(row=0, column=0, rowspan=rows, sticky=tk.NW, padx=self._px((0, 24)))
         is_hash = row.kind is ScanTargetKind.HASH
-        title = f"{hash_type(row.target.value)} hash" if is_hash else row.name
-        ttk.Label(identity, text=title, font=self.title_font, wraplength=self._identity_width).pack(anchor=tk.W)
+        self._add_text(f"{hash_type(row.target.value)} hash" if is_hash else row.name, font=self.title_font)
         if row.file_hash:
-            ttk.Label(
-                identity, text=row.file_hash, font=self.mono_font, style="Muted.TLabel", wraplength=self._identity_width
-            ).pack(anchor=tk.W, pady=self._px((2, 0)))
-        links = ttk.Frame(identity)
-        links.pack(anchor=tk.W, pady=self._px((8, 0)))
+            self._add_text(row.file_hash, gap=2, font=self.mono_font, style="Muted.TLabel")
+        links = ttk.Frame(self.details)
+        links.pack(anchor=tk.W, pady=self._px((8, 4)))
         if row.link is not None:
             open_link = link_button(links, "Open in VirusTotal ↗", self.root.on_open_link)
             open_link.pack(side=tk.LEFT, padx=self._px((0, 14)))
         quiet_link(links, self.root.on_copy, text=f"Copy {row.copy_what}").pack(side=tk.LEFT)
+        for caption, value in self._fields(row):
+            self._add_text(caption, gap=8, font=self.bold_font, style="Muted.TLabel")
+            self._add_text(value)
 
-        for index, (caption, value) in enumerate(fields):
-            cell = ttk.Frame(body)
-            row_index, column = divmod(index, self._field_columns)
-            cell.grid(row=row_index, column=column + 1, sticky=tk.NW, padx=self._px((0, 20)), pady=self._px((0, 8)))
-            ttk.Label(cell, text=caption, font=self.bold_font, style="Muted.TLabel").pack(anchor=tk.W)
-            value_label = ttk.Label(cell, text=value, wraplength=self._field_wrap)
-            value_label.pack(anchor=tk.W)
-            self._value_labels.append(value_label)
+    def _add_text(self, text: str, gap: int = 0, **options: object) -> None:
+        label = ttk.Label(self.details, text=text, wraplength=self._details_wrap, **options)
+        label.pack(anchor=tk.W, pady=self._px((gap, 0)))
+        self._details_labels.append(label)
 
     @staticmethod
     def _fields(row: Row) -> list[tuple[str, str]]:
