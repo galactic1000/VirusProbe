@@ -59,13 +59,8 @@ def status_color(status: str) -> QColor:
 
 def apply_theme(theme_mode: str) -> None:
     """Title bars follow too."""
-    hints = QGuiApplication.styleHints()
-    if theme_mode == THEME_DARK:
-        hints.setColorScheme(Qt.ColorScheme.Dark)
-    elif theme_mode == THEME_LIGHT:
-        hints.setColorScheme(Qt.ColorScheme.Light)
-    else:
-        hints.unsetColorScheme()
+    schemes = {THEME_DARK: Qt.ColorScheme.Dark, THEME_LIGHT: Qt.ColorScheme.Light}
+    QGuiApplication.styleHints().setColorScheme(schemes.get(theme_mode, Qt.ColorScheme.Unknown))  # as the system
     palette = QPalette()  # what style sheets can't color
     palette.setColor(QPalette.ColorRole.Link, color("active"))
     palette.setColor(QPalette.ColorRole.Accent, color("primary"))

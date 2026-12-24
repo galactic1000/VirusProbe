@@ -47,8 +47,7 @@ def ask(
     parent: QWidget, title: str, text: str, yes: str, no: str = "Cancel", checkbox: str = "", *, danger: bool = False
 ) -> tuple[bool, bool]:
     """Whether `yes` was pressed, and whether the checkbox was ticked. Enter picks `yes`, or `no` with `danger`."""
-    box = QMessageBox(QMessageBox.Icon.NoIcon, title, text, parent=parent)
-    box.setTextFormat(Qt.TextFormat.PlainText)
+    box = QMessageBox(QMessageBox.Icon.NoIcon, title, text, parent=parent, textFormat=Qt.TextFormat.PlainText)
     yes_button = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
     no_button = box.addButton(no, QMessageBox.ButtonRole.RejectRole)
     set_kind(yes_button, "danger" if danger else "primary")
@@ -66,12 +65,9 @@ class KeyEdit(QLineEdit):
     """Shown as dots, with a Show button at its end."""
 
     def __init__(self, key: str = "") -> None:
-        super().__init__(key)
-        self.setEchoMode(QLineEdit.EchoMode.Password)
-        self.setMinimumWidth(320)
-        show = QPushButton("Show", checkable=True, autoDefault=False)
+        super().__init__(key, echoMode=QLineEdit.EchoMode.Password, minimumWidth=320)
+        show = QPushButton("Show", checkable=True, autoDefault=False, focusPolicy=Qt.FocusPolicy.NoFocus)
         show.setProperty("kind", "quiet")
-        show.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         show.toggled.connect(self._show)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 4, 0)
@@ -86,10 +82,8 @@ class KeyEdit(QLineEdit):
 
 
 def _label(text: str, kind: str = "") -> QLabel:
-    label = QLabel(text)
+    label = QLabel(text, wordWrap=True, openExternalLinks=True)
     label.setProperty("kind", kind)
-    label.setWordWrap(True)
-    label.setOpenExternalLinks(True)
     return label
 
 
@@ -97,10 +91,8 @@ class SetupWizard(QWizard):
     """Where to get a free API key, then where to paste it. `skipped` is set by Skip."""
 
     def __init__(self, parent: QWidget, note: str = "", *, key_page: bool = False) -> None:
-        super().__init__(parent)
+        super().__init__(parent, windowTitle="Set up VirusProbe", wizardStyle=QWizard.WizardStyle.ClassicStyle)
         self.skipped = False
-        self.setWindowTitle("Set up VirusProbe")
-        self.setWizardStyle(QWizard.WizardStyle.ClassicStyle)
         self.setOptions(
             QWizard.WizardOption.NoCancelButton | QWizard.WizardOption.HaveCustomButton1
             | QWizard.WizardOption.NoBackButtonOnStartPage
@@ -114,9 +106,8 @@ class SetupWizard(QWizard):
             set_kind(self.button(button), "primary")
         self.customButtonClicked.connect(self._skip)
 
-        guide = QWizardPage()
-        guide.setTitle("Welcome to VirusProbe")
-        layout = QVBoxLayout(guide)
+        guide = QWizardPage(title="Welcome to VirusProbe")
+        layout = QVBoxLayout(guide, spacing=12)
         if note:
             layout.addWidget(_label(note, "error"))
         layout.addWidget(_label(
@@ -138,7 +129,6 @@ class SetupWizard(QWizard):
             "Not now? Press Skip. You can add a key later in Settings, or when you press Scan.",
             "muted",
         ))
-        layout.setSpacing(12)
         self.addPage(guide)
         self.key = _KeyPage()
         self.addPage(self.key)
@@ -153,8 +143,7 @@ class SetupWizard(QWizard):
 
 class _KeyPage(QWizardPage):
     def __init__(self) -> None:
-        super().__init__()
-        self.setTitle("Add your API key")
+        super().__init__(title="Add your API key")
         self.edit = KeyEdit()
         self.error = _label("", "error")
         layout = QVBoxLayout(self)
@@ -181,13 +170,12 @@ class AddItemsDialog(QDialog):
     """Paste, type, or load hashes, URLs, domains, and IPs. Unrecognized lines stay in the box to fix."""
 
     def __init__(self, parent: QWidget, add: Callable[[list[ScanTarget]], int]) -> None:
-        super().__init__(parent)
+        super().__init__(parent, windowTitle="Add items")
         self._add = add
-        self.setWindowTitle("Add items")
         self.resize(600, 400)
-        self.box = QPlainTextEdit()
-        self.box.setPlaceholderText("Example: 8.8.8.8")
-        self.box.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.box = QPlainTextEdit(
+            placeholderText="Example: 8.8.8.8", lineWrapMode=QPlainTextEdit.LineWrapMode.NoWrap
+        )
         self.error = _label("", "error")
         self.error.setTextFormat(Qt.TextFormat.PlainText)
         self.error.hide()
@@ -201,9 +189,8 @@ class AddItemsDialog(QDialog):
         load.clicked.connect(self._on_load)
         buttons.accepted.connect(self._on_add)
         buttons.rejected.connect(self.reject)
-        layout = QVBoxLayout(self)
+        layout = QVBoxLayout(self, spacing=12)
         layout.setContentsMargins(24, 16, 24, 20)
-        layout.setSpacing(12)
         for widget in (_label("Paste or type hashes, URLs, domains, or IPs, one per line."), self.box, self.error,
                        buttons):
             layout.addWidget(widget)
@@ -253,9 +240,8 @@ class AddItemsDialog(QDialog):
 
 def _row(widget: QWidget, note: QLabel) -> QWidget:
     row = QWidget()
-    layout = QHBoxLayout(row)
+    layout = QHBoxLayout(row, spacing=10)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(10)
     layout.addWidget(widget)
     layout.addWidget(note, 1)
     return row
@@ -263,8 +249,7 @@ def _row(widget: QWidget, note: QLabel) -> QWidget:
 
 class SettingsDialog(QDialog):
     def __init__(self, parent: QWidget, settings: Settings, clear_cache: Callable[[], str]) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Settings")
+        super().__init__(parent, windowTitle="Settings")
         self._settings = settings
         self._last_rpm = settings.requests_per_minute
         self.key = KeyEdit(settings.api_key or "")
@@ -274,14 +259,12 @@ class SettingsDialog(QDialog):
         self.upload_modes[settings.upload_mode].setChecked(True)
         self.timeout = self._number(0, settings.upload_timeout_minutes)
         self._wait_row = _row(self.timeout, _label("minutes (0 = no limit)", "muted"))
-        self.theme = QComboBox()
+        self.theme = QComboBox(minimumWidth=130)
         for text, mode in _THEMES:
             self.theme.addItem(text, mode)
         self.theme.setCurrentIndex(max(self.theme.findData(settings.theme_mode), 0))
-        self.theme.setMinimumWidth(130)
         self.theme.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        cache = QPushButton("Clear saved results")
-        cache.setAutoDefault(False)
+        cache = QPushButton("Clear saved results", autoDefault=False)
         set_kind(cache, "warning")
         cache_status = _label("Kept up to a week", "muted")
         cache.clicked.connect(lambda: cache_status.setText(clear_cache()))
@@ -290,10 +273,8 @@ class SettingsDialog(QDialog):
         self.rpm.valueChanged.connect(self._follow_rpm)
         self.upload_modes[UPLOAD_NEVER].toggled.connect(self._follow_upload_mode)
 
-        self._form = form = QFormLayout(self)
+        self._form = form = QFormLayout(self, horizontalSpacing=24, verticalSpacing=10)
         form.setContentsMargins(24, 12, 24, 20)
-        form.setHorizontalSpacing(24)
-        form.setVerticalSpacing(10)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for section, *fields in (
             ("VirusTotal", ("API key", self.key),

@@ -49,13 +49,10 @@ def summarize(counts: dict[ThreatLevel, int]) -> str:
 
 class VirusProbeGUI(QMainWindow):
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(windowTitle="VirusProbe", acceptDrops=True, minimumHeight=520)  # the buttons decide the width
         self.settings, bad_saved_key = Settings.load()
         apply_theme(self.settings.theme_mode)
-        self.setWindowTitle("VirusProbe")
         self.resize(1080, 680)
-        self.setMinimumHeight(520)  # the buttons decide the width
-        self.setAcceptDrops(True)
 
         self.model = ResultsTableModel(self)
         self.scanners = Scanners(CACHE_DB)

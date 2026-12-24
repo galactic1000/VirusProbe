@@ -268,9 +268,8 @@ class MainWindow:
         self, text: str, slot: Callable[[], object], *keys: object, button: str = "", icon_name: str = "",
         on_focus: bool = False,
     ) -> QAction:
-        action = QAction(text, self.root)
+        action = QAction(text, self.root, shortcutVisibleInContextMenu=False)
         action.setShortcuts([QKeySequence(key) for key in keys])
-        action.setShortcutVisibleInContextMenu(False)
         action.triggered.connect(lambda: slot())
         if on_focus:  # the table and the search box each have their own Copy
             action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
