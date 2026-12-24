@@ -26,7 +26,7 @@ lazy from common.targets import hash_type
 
 lazy from .results_model import HITS, ITEM, ROW_ROLE, TYPE, VERDICT, ResultsFilterProxyModel, ResultsTableModel
 lazy from .state import Row
-lazy from .style import ASSETS, ICON_SIZE, color, dot, icon, set_kind, status_color
+lazy from .style import ASSETS, ICON_SIZE, color, dot, icon, mark_color, set_kind, status_color
 
 if TYPE_CHECKING:
     from .app import VirusProbeGUI
@@ -158,7 +158,7 @@ class ResultDelegate(QStyledItemDelegate):
             painter.drawRoundedRect(bar, 2, 2)
             if row.result.malicious:
                 bar.setWidth(max(bar.width() * row.result.malicious / total, 4))
-                painter.setBrush(tint)
+                painter.setBrush(mark_color(row.status))
                 painter.drawRoundedRect(bar, 2, 2)
         painter.restore()
 
@@ -397,9 +397,10 @@ def details_html(row: Row) -> str:
     links = f'<a href="{_COPY_LINK}" {link}>Copy {row.copy_what}</a>'
     if row.link is not None:
         links = f'<a href="{escape(row.link)}" {link}>Open in VirusTotal ↗</a> &nbsp; &nbsp; {links}'
+    bullet = f'<span style="color:{mark_color(row.status).name()}">●</span>'
     parts = [
         f'<p style="font-size:13pt; font-weight:600">{escape(title)}</p>',
-        f'<p style="color:{status_color(row.status).name()}; font-weight:600">● {escape(row.status)}</p>',
+        f'<p style="color:{status_color(row.status).name()}; font-weight:600">{bullet} {escape(row.status)}</p>',
     ]
     if row.file_hash:
         parts.append(f'<p style="color:{muted}; font-family:Consolas,Menlo,monospace">{escape(row.file_hash)}</p>')

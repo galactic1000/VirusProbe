@@ -28,6 +28,7 @@ def test_each_theme_is_complete_and_readable(qapp, mocker, mode) -> None:
         tint = style.status_color(str(level))
         mixed = (0.86 * a + 0.14 * b for a, b in zip(surface.getRgbF()[:3], tint.getRgbF()[:3]))  # as badges draw it
         assert _contrast(tint, QColor.fromRgbF(*mixed)) >= 4.5
+        assert _contrast(style.mark_color(str(level)), surface) >= 3
     for background in ("surface", "selected", "hover"):
         assert _contrast(style.color("text"), style.color(background)) >= 7
 
