@@ -234,6 +234,7 @@ class SettingsDialog(QDialog):
         self.theme = self._choices(_THEMES, settings.theme_mode)
         cache = QPushButton("Clear saved results")
         cache.setAutoDefault(False)
+        set_kind(cache, "warning")
         cache_status = _label("Kept up to a week", "muted")
         cache.clicked.connect(lambda: cache_status.setText(clear_cache()))
         cache_row = QHBoxLayout()

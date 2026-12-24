@@ -51,6 +51,8 @@ QPushButton[kind="primary"]:hover { background: $primary_hover; }
 QPushButton[kind="primary"]:pressed { background: $primary_pressed; }
 QPushButton[kind="danger"] { background: $danger; border-color: $danger; }
 QPushButton[kind="danger"]:pressed { background: $danger_pressed; }
+QPushButton[kind="warning"] { color: $warning; border-color: $warning; }
+QPushButton[kind="warning"]:focus { border-color: $primary; }
 QPushButton[kind="primary"]:disabled, QPushButton[kind="danger"]:disabled {
     background: $hover;
     border-color: $border;
