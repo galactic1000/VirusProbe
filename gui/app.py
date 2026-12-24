@@ -19,12 +19,12 @@ lazy from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QSyst
 
 from common import ThreatLevel
 lazy from common import (
-    CACHE_DB, THEME_AUTO, TOOL_VERSION, UPLOAD_AUTO, UPLOAD_MANUAL, ResultStatus, ScanResult, ScanTarget,
+    CACHE_DB, THEME_AUTO, UPLOAD_AUTO, UPLOAD_MANUAL, ResultStatus, ScanResult, ScanTarget,
     describe_error, format_for_path, use_env_file_only, write_report
 )
 lazy from common.service_scan import list_directory
 
-lazy from .dialogs import AddItemsDialog, SettingsDialog, SetupWizard, ask, show_message
+lazy from .dialogs import AddItemsDialog, SettingsDialog, SetupWizard, ask, show_about, show_message
 lazy from .model import Scanners, Settings
 lazy from .results_model import ResultsTableModel
 lazy from .state import SCANNING, SUBMITTING, Row
@@ -318,8 +318,7 @@ class VirusProbeGUI(QMainWindow):
             return f"Couldn't clear them: {exc}"
 
     def on_about(self) -> None:
-        text = f"VirusProbe {TOOL_VERSION}\nA VirusTotal scanner"
-        show_message(self, "About VirusProbe", text, QMessageBox.Icon.Information)
+        show_about(self)
 
     def _apply_settings(self, new: Settings) -> None:
         if new == self.settings:

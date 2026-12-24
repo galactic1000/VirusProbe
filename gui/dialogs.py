@@ -5,7 +5,7 @@ lazy from collections.abc import Callable
 lazy from dataclasses import replace
 lazy from pathlib import Path
 
-lazy from PySide6.QtCore import QSize, Qt
+lazy from PySide6.QtCore import QSize, Qt, QUrl, qVersion
 lazy from PySide6.QtGui import QFocusEvent
 from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QWidget, QWizard, QWizardPage
 lazy from PySide6.QtWidgets import (
@@ -18,7 +18,7 @@ lazy from common import TOOL_VERSION, ScanTarget, default_workers, detect, indic
 lazy from common.targets import unrecognized_hint
 
 lazy from .model import Settings
-lazy from .style import ICON_SIZE, icon, set_kind
+lazy from .style import ASSETS, ICON_SIZE, icon, set_kind
 
 _UPLOAD_MODES = (
     ("Leave as not found", UPLOAD_NEVER),
@@ -29,19 +29,39 @@ _THEMES = (("System", THEME_AUTO), ("Light", THEME_LIGHT), ("Dark", THEME_DARK))
 _SIGN_UP = "https://www.virustotal.com/gui/join-us"
 _API_KEY_PAGE = "https://www.virustotal.com/gui/my-apikey"
 _RELEASES = "https://github.com/galactic1000/VirusProbe/releases/latest"
+_QT_SOURCE = "https://download.qt.io"
 _BAD_KEY = f"That API key doesn't look right: it should be {API_KEY_RULE}."
 _NO_LIMIT = 1_000_000  # Qt's number boxes need a maximum
 
 
-def show_message(parent: QWidget, title: str, text: str, symbol: QMessageBox.Icon | None = None) -> None:
+def show_message(
+    parent: QWidget, title: str, text: str, symbol: QMessageBox.Icon | None = None, *, links: bool = False
+) -> None:
     box = QMessageBox(symbol or QMessageBox.Icon.Critical, title, text, QMessageBox.StandardButton.Ok, parent)
-    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setTextFormat(Qt.TextFormat.RichText if links else Qt.TextFormat.PlainText)
+    if links:
+        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
     if symbol == QMessageBox.Icon.Warning:
         set_kind(box, "warning")
         box.setIcon(symbol)  # at its new size
     set_kind(box.button(QMessageBox.StandardButton.Ok), "primary")
     box.layout().setContentsMargins(20, 16, 20, 16)
     box.exec()
+
+
+def show_about(parent: QWidget) -> None:
+    """The LGPL asks for the notice, both license texts, and a way to get Qt's source."""
+    qt = qVersion()
+    lgpl, gpl = (QUrl.fromLocalFile(f"{ASSETS}/licenses/{name}-3.0.txt").toString() for name in ("LGPL", "GPL"))
+    text = (
+        f"<b>VirusProbe {TOOL_VERSION}</b><br>A VirusTotal scanner"
+        f"<p>Made with Qt and PySide6 {qt}, © The Qt Company Ltd. and other contributors, used under the GNU LGPL, "
+        "version 3. You can change them and use your own copies.</p>"
+        f'<p><a href="{lgpl}">LGPL</a> · <a href="{gpl}">GPL</a> · '
+        f'<a href="{_QT_SOURCE}/archive/qt/{qt.rpartition(".")[0]}/{qt}/single/">Qt source ↗</a> · '
+        f'<a href="{_QT_SOURCE}/official_releases/QtForPython/pyside6/PySide6-{qt}-src/">PySide6 source ↗</a></p>'
+    )
+    show_message(parent, "About VirusProbe", text, QMessageBox.Icon.Information, links=True)
 
 
 def ask(
@@ -312,7 +332,10 @@ class SettingsDialog(QDialog):
         set_kind(buttons.button(QDialogButtonBox.StandardButton.Save), "primary")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        form.addRow(_label(f'<a href="{_RELEASES}">VirusProbe {TOOL_VERSION} ↗</a>'), buttons)
+        about = _label('<a href="about">About</a>')
+        about.setOpenExternalLinks(False)
+        about.linkActivated.connect(lambda: show_about(self))
+        form.addRow(_row(_label(f'<a href="{_RELEASES}">VirusProbe {TOOL_VERSION} ↗</a>'), about), buttons)
         self._follow_upload_mode()
 
     @staticmethod

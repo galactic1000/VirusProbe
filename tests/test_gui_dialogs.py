@@ -1,7 +1,11 @@
 """The setup wizard, Settings, and Add items."""
 
+import os
+import re
+from pathlib import Path
+
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QWidget
 
 from common.models import ScanTarget
@@ -62,6 +66,13 @@ def test_key_shows_only_when_asked(qtbot) -> None:
     assert edit.echoMode() is QLineEdit.EchoMode.Password
     qtbot.mouseClick(edit.findChild(QPushButton), Qt.MouseButton.LeftButton)
     assert edit.echoMode() is QLineEdit.EchoMode.Normal
+
+
+def test_about_links_to_the_licenses_that_qt_needs(parent, mocker) -> None:
+    show = mocker.patch.object(dialogs, "show_message")
+    dialogs.show_about(parent)
+    files = [QUrl(url).toLocalFile() for url in re.findall(r'"(file:[^"]+)"', show.call_args.args[2])]
+    assert [Path(file).stem for file in files] == ["LGPL-3.0", "GPL-3.0"] and all(map(os.path.exists, files))
 
 
 # -- setup -----------------------------------------------------------------------------
