@@ -196,7 +196,7 @@ class ScannerService:
                 on_result(result)
 
         try:
-            await run_bounded(enumerate(items), run, self.max_workers)
+            await run_bounded(enumerate(items), run, min(self.max_workers, len(items)))
         except BaseException:
             if cancel_event is not None:
                 cancel_event.set()  # stops hashing threads
