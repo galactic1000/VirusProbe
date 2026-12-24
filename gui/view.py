@@ -1,4 +1,4 @@
-"""The main window's widgets, laid out in assets/main_window.ui, and the actions behind its buttons."""
+"""The main window's widgets, and the actions behind its buttons."""
 
 from typing import TYPE_CHECKING, override
 lazy import sys
@@ -12,11 +12,10 @@ from PySide6.QtCore import Qt, Signal
 lazy from PySide6.QtGui import (
     QAction, QDesktopServices, QKeySequence, QMouseEvent, QPainter, QPaintEvent, QPen, QResizeEvent, QTextOption
 )
-lazy from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QStyledItemDelegate, QTreeView, QWidget
 lazy from PySide6.QtWidgets import (
-    QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QProgressBar, QPushButton, QSplitter,
-    QStyleOptionViewItem, QTextBrowser
+    QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QProgressBar, QPushButton, QSplitter,
+    QStyleOptionViewItem, QTextBrowser, QVBoxLayout
 )
 
 from common import ScanTargetKind, ThreatLevel
@@ -26,7 +25,7 @@ lazy from common.targets import hash_type
 
 lazy from .results_model import HITS, ITEM, ROW_ROLE, TYPE, VERDICT, ResultsFilterProxyModel, ResultsTableModel
 lazy from .state import Row
-lazy from .style import ASSETS, ICON_SIZE, color, dot, icon, mark_color, set_kind, status_color
+lazy from .style import ICON_SIZE, color, dot, icon, mark_color, set_kind, status_color
 
 if TYPE_CHECKING:
     from .app import VirusProbeGUI
@@ -49,7 +48,12 @@ class ResultsView(QTreeView):
     empty_clicked = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
+        super().__init__(
+            parent, minimumWidth=460, contextMenuPolicy=Qt.ContextMenuPolicy.CustomContextMenu,
+            editTriggers=self.EditTrigger.NoEditTriggers, selectionMode=self.SelectionMode.ExtendedSelection,
+            verticalScrollMode=self.ScrollMode.ScrollPerPixel, rootIsDecorated=False, uniformRowHeights=True,
+            allColumnsShowFocus=False, sortingEnabled=True,
+        )
         self.empty_text: Callable[[], tuple[str, str]] = lambda: ("", "")
 
     def is_empty(self) -> bool:
@@ -163,35 +167,82 @@ class ResultDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+def _button(text: str, kind: str = "", **properties: object) -> QPushButton:
+    button = QPushButton(text, **properties)
+    button.setProperty("kind", kind)
+    return button
+
+
+def _row(spacing: int, *widgets: QWidget | None, stretch: QWidget | None = None) -> QHBoxLayout:
+    """The widgets side by side; None is empty space, which pushes the rest to the right."""
+    row = QHBoxLayout(spacing=spacing)
+    for widget in widgets:
+        if widget is None:
+            row.addStretch()
+        else:
+            row.addWidget(widget, int(widget is stretch))
+    return row
+
+
 class MainWindow:
     def __init__(self, root: VirusProbeGUI, model: ResultsTableModel) -> None:
         self.root = root
         self.model = model
         self.has_key = False
-        loader = QUiLoader()
-        loader.registerCustomWidget(ResultsView)
-        self._ui = loader.load(str(ASSETS / "main_window.ui"), root)
-        root.setCentralWidget(self._ui)
-
-        self.search_edit: QLineEdit = self._find("searchEdit")
-        self.scan_button: QPushButton = self._find("scanButton")
-        self.key_button: QPushButton = self._find("keyButton")
-        self.status_label: QLabel = self._find("statusLabel")
-        self.progress_bar: QProgressBar = self._find("progressBar")
-        self.details: QTextBrowser = self._find("detailsView")
         self._icons: list[tuple[QWidget, str]] = []
-        self.progress_bar.hide()
+        self._build_layout()
         self._build_table()
-        self._build_filters()
         self._build_actions()
         self.refresh_theme()
         self.table.setFocus()
 
-    def _find(self, name: str) -> QWidget:
-        return self._ui.findChild(QWidget, name)
+    def _build_layout(self) -> None:
+        self.search_edit = QLineEdit(
+            placeholderText="Search by name, path, or hash", clearButtonEnabled=True, acceptDrops=False
+        )
+        self.search_edit.textChanged.connect(self._filter)
+        self.scan_button, self.settings_button = _button("Scan", "primary"), _button("Settings", "flat")
+        self.items_button, self.files_button, self.folder_button = map(_button, ("Add items", "Files", "Folder"))
+        self.key_button = _button("", "quiet")
+        self.clear_button, self.upload_button, self.report_button = map(
+            _button, ("Clear list", "Upload", "Save report")
+        )
+        self.table = ResultsView()
+        self.details = QTextBrowser(minimumWidth=240, openLinks=False)
+        self.progress_bar = QProgressBar(textVisible=False)
+        self.progress_bar.setFixedSize(180, 6)
+        self.progress_bar.hide()
+        self.status_label = QLabel("Ready", textFormat=Qt.TextFormat.PlainText, wordWrap=True)
+        self.status_label.setProperty("kind", "muted")
+
+        self._chosen_filter = 0
+        self.filters = QButtonGroup(self.root)
+        self.filters.idClicked.connect(self._on_filter)
+        for index, _filter in enumerate(_FILTERS):
+            self.filters.addButton(_button("", "chip", checkable=True, checked=index == 0), index)
+        everything, *others = self.filters.buttons()
+
+        splitter = QSplitter(handleWidth=12, childrenCollapsible=False)
+        splitter.addWidget(self.table)
+        splitter.addWidget(self.details)
+        splitter.setStretchFactor(0, 1)
+        splitter.setSizes([700, 300])
+        page = QWidget()
+        layout = QVBoxLayout(page, spacing=12)
+        layout.setContentsMargins(16, 14, 16, 10)
+        layout.addLayout(_row(8, self.search_edit, self.scan_button, self.settings_button))
+        layout.addLayout(_row(
+            6, everything, QFrame(objectName="filterDivider"), *others, None,
+            self.items_button, self.files_button, self.folder_button,
+        ))
+        layout.addWidget(splitter, 1)
+        layout.addLayout(_row(
+            10, self.progress_bar, self.status_label, self.key_button, self.clear_button, self.upload_button,
+            self.report_button, stretch=self.status_label,
+        ))
+        self.root.setCentralWidget(page)
 
     def _build_table(self) -> None:
-        self.table: ResultsView = self._find("resultsTable")
         self.table.empty_text = self._empty_text
         self.table.empty_clicked.connect(self._on_empty_clicked)
         self.proxy = ResultsFilterProxyModel(self.table, self.model)
@@ -208,43 +259,27 @@ class MainWindow:
             self.table.setColumnWidth(column, width)
         header.sectionResized.connect(self.table.on_divider_dragged)
         self.table.selectionModel().selectionChanged.connect(self.root.on_select)
-
-        splitter: QSplitter = self._find("splitter")
-        splitter.setStretchFactor(0, 1)
-        splitter.setSizes([700, 300])
         self.details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         self.details.anchorClicked.connect(self._on_link)
-
-    def _build_filters(self) -> None:
-        self.filters = QButtonGroup(self._ui)
-        layout = self._ui.findChild(QHBoxLayout, "filterLayout")
-        for index, _filter in enumerate(_FILTERS):
-            chip = QPushButton(checkable=True, checked=index == 0)
-            chip.setProperty("kind", "chip")
-            self.filters.addButton(chip, index)
-            layout.insertWidget(index + (index > 0), chip)  # the divider comes after All
-        for chip in reversed(self.filters.buttons()):
-            QWidget.setTabOrder(self._find("settingsButton"), chip)
-        self._chosen_filter = 0
-        self.filters.idClicked.connect(self._on_filter)
-        self.search_edit.textChanged.connect(self._filter)
 
     def _build_actions(self) -> None:
         """Each button, menu item, and shortcut runs one of these actions, and is grayed out with it."""
         root = self.root
         key = QKeySequence.StandardKey
         add_items = self._action(
-            "Add items", root.on_add_items, "Ctrl+N", button="itemsButton", icon_name="clipboard-plus"
+            "Add items", root.on_add_items, "Ctrl+N", button=self.items_button, icon_name="clipboard-plus"
         )
         add_files = self._action(
-            "Files", root.on_add_files, key.Open, button="filesButton", icon_name="file-earmark-plus"
+            "Files", root.on_add_files, key.Open, button=self.files_button, icon_name="file-earmark-plus"
         )
-        add_folder = self._action("Folder", root.on_add_folder, button="folderButton", icon_name="folder-plus")
-        settings = self._action("Settings", root.on_settings, "Ctrl+,", button="settingsButton", icon_name="gear")
-        clear = self._action("Clear list", root.on_clear, button="clearButton", icon_name="trash3")
-        self.scan = self._action("Scan", root.on_scan, "Ctrl+Return", "Ctrl+Enter", "F5", button="scanButton")
-        self.upload = self._action("Upload", root.on_upload, button="uploadButton", icon_name="upload")
-        self.report = self._action("Save report", root.on_report, key.Save, button="reportButton", icon_name="download")
+        add_folder = self._action("Folder", root.on_add_folder, button=self.folder_button, icon_name="folder-plus")
+        settings = self._action("Settings", root.on_settings, "Ctrl+,", button=self.settings_button, icon_name="gear")
+        clear = self._action("Clear list", root.on_clear, button=self.clear_button, icon_name="trash3")
+        self.scan = self._action("Scan", root.on_scan, "Ctrl+Return", "Ctrl+Enter", "F5", button=self.scan_button)
+        self.upload = self._action("Upload", root.on_upload, button=self.upload_button, icon_name="upload")
+        self.report = self._action(
+            "Save report", root.on_report, key.Save, button=self.report_button, icon_name="download"
+        )
         self._action("Find", self._focus_search, key.Find, "Ctrl+L")
         self.search_edit.addAction(self._action("Clear search", self.search_edit.clear, "Esc", on_focus=True))
         self.open_link = self._action("Open in VirusTotal", root.on_open_link)
@@ -267,8 +302,8 @@ class MainWindow:
             self._action("Quit", root.close, "Ctrl+Q")
 
     def _action(
-        self, text: str, slot: Callable[[], object], *keys: object, button: str = "", icon_name: str = "",
-        on_focus: bool = False,
+        self, text: str, slot: Callable[[], object], *keys: object, button: QPushButton | None = None,
+        icon_name: str = "", on_focus: bool = False,
     ) -> QAction:
         action = QAction(text, self.root, shortcutVisibleInContextMenu=False)
         action.setShortcuts([QKeySequence(key) for key in keys])
@@ -278,14 +313,13 @@ class MainWindow:
         else:
             self.root.addAction(action)
         if button:
-            widget = self._find(button)
-            widget.clicked.connect(action.trigger)
-            action.enabledChanged.connect(widget.setEnabled)
-            action.visibleChanged.connect(lambda: widget.setVisible(action.isVisible()))
+            button.clicked.connect(action.trigger)
+            action.enabledChanged.connect(button.setEnabled)
+            action.visibleChanged.connect(lambda: button.setVisible(action.isVisible()))
             if keys:
-                widget.setToolTip(action.shortcut().toString(QKeySequence.SequenceFormat.NativeText))
+                button.setToolTip(action.shortcut().toString(QKeySequence.SequenceFormat.NativeText))
             if icon_name:
-                self._icons.append((widget, icon_name))
+                self._icons.append((button, icon_name))
         return action
 
     def _open_menu(self, position: QPoint) -> None:

@@ -77,7 +77,7 @@ def test_scan_and_its_results(window) -> None:
     rows = _add(window, "a.example.com", "b.example.com")
     window.view.scan.trigger()
     assert window.busy == SCANNING and {row.status for row in rows} == {SCANNING}
-    assert window.view.scan_button.text() == "Cancel" and not window.view._find("filesButton").isEnabled()
+    assert window.view.scan_button.text() == "Cancel" and not window.view.files_button.isEnabled()
     window._on_result(rows[0].iid, found_result(K.DOMAIN, "a.example.com", Stats(20, 0, 0, 0)))
     assert _status(window) == "Scanning 1 of 2…"
     window._on_result(rows[1].iid, error_result(K.DOMAIN, "b.example.com", "Cannot connect"))
@@ -211,7 +211,7 @@ def test_filters_count_and_pressing_one_again_goes_back_to_all(window) -> None:
     window.model.apply(bad.iid, found_result(K.DOMAIN, "bad.example.com", Stats(20, 0, 0, 0)))
     window._refresh()
     malicious = window.view.filters.button(1)
-    assert window.view._find("settingsButton").nextInFocusChain() is window.view.filters.button(0)
+    assert window.view.settings_button.nextInFocusChain() is window.view.filters.button(0)
     assert malicious.text() == "Malicious  1"
     malicious.click()
     assert window.view.proxy.rowCount() == 1

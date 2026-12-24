@@ -26,7 +26,6 @@ analysis = Analysis(
     [str(ROOT / "gui.py")],
     datas=[
         (icon, "gui/assets"),
-        (str(assets / "main_window.ui"), "gui/assets"),
         (str(assets / "theme.qss"), "gui/assets"),
         (str(assets / "icons"), "gui/assets/icons"),
         DOMAINS,
