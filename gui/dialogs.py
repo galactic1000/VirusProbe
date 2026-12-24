@@ -299,7 +299,7 @@ class SettingsDialog(Dialog):
         self._upload_mode = tk.StringVar(value=settings.upload_mode)
         self._theme = tk.StringVar(value=_THEMES.get(settings.theme_mode, _THEMES[THEME_AUTO]))
         self._error = tk.StringVar()
-        self._cache_status = tk.StringVar(value="Results kept up to a week")
+        self._cache_status = tk.StringVar(value="Kept up to a week")
 
     @override
     def create_body(self, master: tk.Misc) -> None:
@@ -367,7 +367,7 @@ class SettingsDialog(Dialog):
         )
 
         cache_row = ttk.Frame(body)
-        clear_btn = ttk.Button(cache_row, text="Clear", command=self._on_clear_cache)
+        clear_btn = ttk.Button(cache_row, text="Clear saved results", command=self._on_clear_cache)
         _color_clear_button(clear_btn)
         clear_btn.bind("<<ThemeChanged>>", lambda _e: _color_clear_button(clear_btn), add=True)
         clear_btn.pack(side=tk.LEFT)
