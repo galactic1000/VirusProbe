@@ -1,8 +1,8 @@
 /* style.py fills in the names after a dollar sign. "kind" is set on widgets in the layout and dialogs. */
 * { font-size: 10pt; }
 QMainWindow, QDialog, QMessageBox { background: $window; }
-QMessageBox { icon-size: 32px; }
-QMessageBox[kind="warning"] { icon-size: 40px; }  /* a triangle looks smaller */
+QMessageBox { icon-size: 36px; }
+QMessageBox[kind="warning"] { icon-size: 44px; }  /* a triangle looks smaller */
 QLabel, QCheckBox, QRadioButton { color: $text; background: transparent; }
 QLabel[kind="muted"] { color: $muted; }
 QLabel[kind="error"] { color: $malicious; }
