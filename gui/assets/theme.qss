@@ -31,6 +31,7 @@ QHeaderView::section {
     font-weight: 600;
 }
 QHeaderView::section:hover { color: $text; }
+QHeaderView::section:!last { border-right: 1px solid $border; }
 QSplitter::handle { background: transparent; image: url(icons:grip.png); }
 
 QPushButton {

@@ -7,10 +7,10 @@ lazy from collections.abc import Callable
 lazy from html import escape
 lazy from pathlib import Path
 
-lazy from PySide6.QtCore import QModelIndex, QRect, QRectF, QSize, QUrl
+lazy from PySide6.QtCore import QModelIndex, QRect, QRectF, QSignalBlocker, QSize, QUrl
 from PySide6.QtCore import Qt, Signal
 lazy from PySide6.QtGui import (
-    QAction, QDesktopServices, QKeySequence, QMouseEvent, QPainter, QPaintEvent, QPen, QTextOption
+    QAction, QDesktopServices, QKeySequence, QMouseEvent, QPainter, QPaintEvent, QPen, QResizeEvent, QTextOption
 )
 lazy from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QStyledItemDelegate, QTreeView, QWidget
@@ -40,6 +40,7 @@ _FILTERS = (
     (ThreatLevel.ERROR, "Errors"),
 )
 _COPY_LINK = "copy:"
+_MIN_WIDTHS = (120, 72, 72, 112)  # the table's columns
 
 
 class ResultsView(QTreeView):
@@ -53,6 +54,35 @@ class ResultsView(QTreeView):
 
     def is_empty(self) -> bool:
         return self.model() is None or not self.model().rowCount()
+
+    @override
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        """Item takes the width the others leave; if that's too little, they shrink too."""
+        super().resizeEvent(event)
+        if self.model() is None:
+            return
+        widths = [self.columnWidth(column) for column in range(len(_MIN_WIDTHS))]
+        widths[ITEM] += self.viewport().width() - sum(widths)
+        for column in (HITS, TYPE, VERDICT):
+            taken = min(max(_MIN_WIDTHS[ITEM] - widths[ITEM], 0), widths[column] - _MIN_WIDTHS[column])
+            widths[column] -= taken
+            widths[ITEM] += taken
+        self._set_widths(dict(enumerate(widths)))
+
+    def on_divider_dragged(self, column: int, old: int, new: int) -> None:
+        """The columns on each side trade width, so the divider follows the mouse and the rest stay put."""
+        if column == VERDICT:
+            return
+        both = old + self.columnWidth(column + 1)
+        new = max(_MIN_WIDTHS[column], min(new, both - _MIN_WIDTHS[column + 1]))
+        self._set_widths({column: new, column + 1: both - new})
+
+    def _set_widths(self, widths: dict[int, int]) -> None:
+        with QSignalBlocker(self.header()):
+            for column, width in widths.items():
+                self.setColumnWidth(column, width)
+        self.updateGeometries()
+        self.viewport().update()
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -117,7 +147,10 @@ class ResultDelegate(QStyledItemDelegate):
             painter.setOpacity(1)
             painter.setPen(tint)
             painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, row.status)
-        elif row.result is not None and row.result.status is ResultStatus.OK and (total := sum(row.result.stats)):
+        elif (
+            row.result is not None and row.result.status is ResultStatus.OK and cell.width() >= 116  # room for the bar
+            and (total := sum(row.result.stats))
+        ):
             bar = QRectF(cell.right() - 54, cell.center().y() - 2, 44, 4)
             painter.setBrush(color("border"))
             painter.drawRoundedRect(bar, 2, 2)
@@ -167,9 +200,11 @@ class MainWindow:
         for column in (HITS, VERDICT):
             self.table.setItemDelegateForColumn(column, ResultDelegate(self.table))
         header.setStretchLastSection(False)
-        header.setSectionResizeMode(ITEM, QHeaderView.ResizeMode.Stretch)
-        for column, width in ((TYPE, 76), (HITS, 124), (VERDICT, 124)):
+        header.setSectionsMovable(False)
+        header.setSectionResizeMode(VERDICT, QHeaderView.ResizeMode.Fixed)  # no divider at the right edge
+        for column, width in ((TYPE, 84), (HITS, 128), (VERDICT, 124)):
             self.table.setColumnWidth(column, width)
+        header.sectionResized.connect(self.table.on_divider_dragged)
         self.table.selectionModel().selectionChanged.connect(self.root.on_select)
 
         splitter: QSplitter = self._find("splitter")

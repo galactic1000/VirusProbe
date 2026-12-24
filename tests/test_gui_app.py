@@ -215,6 +215,16 @@ def test_clicking_the_empty_list_starts_the_next_step(window, mocker) -> None:
     assert not setup.called
 
 
+def test_dragging_a_divider_only_moves_the_columns_beside_it(window) -> None:
+    window.show()
+    header = window.view.table.header()
+    item, kind, *rest = before = [header.sectionSize(column) for column in range(4)]
+    header.resizeSection(0, item - 60)  # as a drag does
+    assert [header.sectionSize(column) for column in range(4)] == [item - 60, kind + 60, *rest]
+    header.resizeSection(0, 5000)
+    assert sum(header.sectionSize(column) for column in range(4)) == sum(before)
+
+
 def test_selection_drives_the_details_and_actions(window, mocker) -> None:
     opened = mocker.patch.object(app_module.QDesktopServices, "openUrl")
     [file_row] = _add(window, "C:/a.exe", kind=K.FILE)
