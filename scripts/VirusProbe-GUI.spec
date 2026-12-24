@@ -30,7 +30,6 @@ analysis = Analysis(
         (str(assets / "icons"), "gui/assets/icons"),
         DOMAINS,
     ],
-    excludes=["tkinter"],
 )
 analysis.binaries = used(analysis.binaries)
 analysis.datas = used(analysis.datas)
