@@ -89,7 +89,6 @@ class SetupDialog(Dialog):
         pages = ttk.Frame(master, padding=px((24, 20, 24, 4)))
         pages.pack(fill=tk.BOTH, expand=True)
 
-        # One spot: the size stays put.
         self._guide = ttk.Frame(pages)
         self._guide.grid(row=0, column=0, sticky=tk.NSEW)
         if self._note:
@@ -139,6 +138,10 @@ class SetupDialog(Dialog):
             style="Muted.TLabel",
             wraplength=wrap,
         ).pack(side=tk.BOTTOM, anchor=tk.W, pady=px((10, 0)))
+        pages.update_idletasks()
+        width, height = pages.grid_bbox(0, 0)[2:]  # the larger page: the size stays put
+        pages.grid_columnconfigure(0, minsize=width)
+        pages.grid_rowconfigure(0, minsize=height)
 
     @override
     def create_buttonbox(self, master: tk.Misc) -> None:
@@ -149,6 +152,7 @@ class SetupDialog(Dialog):
         self._primary.pack(side=tk.RIGHT)
         self._other = ttk.Button(buttons, bootstyle="neutral-outline")
         self._other.pack(side=tk.RIGHT, padx=px((0, 8)))
+        self._other.lower()  # Tab goes left to right
         for key in ("<Return>", "<KP_Enter>"):
             self._toplevel.bind(key, self._on_return)
         self._go(self._page)
@@ -157,7 +161,8 @@ class SetupDialog(Dialog):
         """Reuses the buttons: one may still be handling Enter."""
         self._page = page
         guide = page == "guide"
-        (self._guide if guide else self._key_page).tkraise()
+        (self._key_page if guide else self._guide).grid_remove()
+        (self._guide if guide else self._key_page).grid()
         if guide:
             self._primary.configure(text="Next", command=partial(self._go, "key"))
             self._other.configure(text="Skip", command=self._on_skip)
@@ -219,10 +224,13 @@ class AddItemsDialog(Dialog):
             buttons, text="Load from file…", icon="file-earmark-text", command=self._on_load_file,
             bootstyle="neutral-outline",
         ).pack(side=tk.LEFT)
-        ttk.Button(buttons, text="Add", command=self._on_add, bootstyle="primary").pack(side=tk.RIGHT)
+        add = ttk.Button(buttons, text="Add", command=self._on_add, bootstyle="primary")
+        add.pack(side=tk.RIGHT)
         ttk.Button(buttons, text="Cancel", command=self._toplevel.destroy, bootstyle="neutral-outline").pack(
             side=tk.RIGHT, padx=px((0, 8))
         )
+        add.lift()  # Tab goes left to right
+        self._box.text.bind("<Tab>", lambda event: event.widget.tk_focusNext().focus_set() or "break")
         mod = "Command" if windowing_system(master) == "aqua" else "Control"
         for key in ("Return", "KP_Enter"):  # Enter alone adds a line
             self._box.text.bind(f"<{mod}-{key}>", lambda _e: self._on_add() or "break")  # before Text adds a line
@@ -389,10 +397,12 @@ class SettingsDialog(Dialog):
         buttons = self._buttons = ttk.Frame(master, padding=px((20, 8, 20, 16)))
         buttons.pack(fill=tk.X)
         link_button(buttons, f"VirusProbe {TOOL_VERSION} ↗", partial(webbrowser.open, _RELEASES)).pack(side=tk.LEFT)
-        ttk.Button(buttons, text="Save", command=self._on_save, bootstyle="primary").pack(side=tk.RIGHT)
+        save = ttk.Button(buttons, text="Save", command=self._on_save, bootstyle="primary")
+        save.pack(side=tk.RIGHT)
         ttk.Button(buttons, text="Cancel", command=self._toplevel.destroy, bootstyle="neutral-outline").pack(
             side=tk.RIGHT, padx=px((0, 8))
         )
+        save.lift()  # Tab goes left to right
         for key in ("<Return>", "<KP_Enter>"):
             self._toplevel.bind(key, self._on_return)
 

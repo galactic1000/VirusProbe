@@ -112,11 +112,11 @@ def setup(tk_root):
 
 
 def test_setup_starts_on_the_guide_and_moves_to_the_key(setup) -> None:
-    assert setup._page == "guide"
+    assert setup._page == "guide" and not setup._key_page.winfo_manager()  # or Tab would go to it
     setup._primary.invoke()
-    assert setup._page == "key"
+    assert setup._page == "key" and not setup._guide.winfo_manager()
     setup._other.invoke()
-    assert setup._page == "guide"
+    assert setup._page == "guide" and not setup._key_page.winfo_manager()
 
 
 def test_setup_from_scan_starts_on_the_key(tk_root) -> None:
@@ -240,6 +240,15 @@ def add_items(tk_root, mocker):
     yield box
     if box._toplevel.winfo_exists():
         box._toplevel.destroy()
+
+
+def test_tab_reaches_the_buttons_left_to_right(dialog, setup, add_items) -> None:
+    settings = dialog(Settings())
+    settings.build()
+    for box, *expected in ((settings, "Cancel", "Save"), (setup, "Skip", "Next"), (add_items, "Cancel", "Add")):
+        *_, left, right = box._toplevel.winfo_children()[-1].winfo_children()
+        assert [left.cget("text"), right.cget("text")] == expected
+    settings._toplevel.destroy()
 
 
 def test_add_items_adds_every_line_and_closes(add_items) -> None:
