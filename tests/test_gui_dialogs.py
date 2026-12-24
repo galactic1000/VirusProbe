@@ -42,7 +42,7 @@ def test_parallel_lookups_follow_the_rate_while_at_the_default(settings_dialog) 
 def test_wait_for_results_only_matters_when_uploading(settings_dialog) -> None:
     box = settings_dialog(Settings(upload_mode="never"))
     assert not box.timeout.isEnabled()
-    box.upload_mode.setCurrentIndex(box.upload_mode.findData("auto"))
+    box.upload_modes["auto"].click()
     assert box.timeout.isEnabled()
 
 

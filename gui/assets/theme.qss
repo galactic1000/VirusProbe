@@ -1,7 +1,7 @@
 /* style.py fills in the names after a dollar sign. "kind" is set on widgets in the layout and dialogs. */
 * { font-size: 10pt; }
 QMainWindow, QDialog, QMessageBox { background: $window; }
-QLabel, QCheckBox { color: $text; background: transparent; }
+QLabel, QCheckBox, QRadioButton { color: $text; background: transparent; }
 QLabel[kind="muted"] { color: $muted; }
 QLabel[kind="error"] { color: $malicious; }
 QLabel[kind="heading"] { font-weight: 600; padding-top: 8px; qproperty-indent: 0; }
@@ -16,7 +16,7 @@ QLineEdit, QPlainTextEdit, QTextBrowser, QSpinBox, QComboBox, QTreeView {
     selection-color: #ffffff;
 }
 QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QComboBox:focus { border-color: $primary; }
-QSpinBox:disabled, QComboBox:disabled, QLabel:disabled { color: $disabled; }
+QSpinBox:disabled, QComboBox:disabled, QLabel:disabled, QLabel[kind="muted"]:disabled { color: $disabled; }
 QTextBrowser { padding: 10px 12px; }
 QTreeView { padding: 4px; outline: none; }
 QTreeView::item { border: none; padding: 0 6px; }
@@ -68,6 +68,12 @@ QPushButton[kind="flat"]:focus, QPushButton[kind="quiet"]:focus { border-color: 
 QPushButton[kind="chip"] { border-radius: 14px; padding: 4px 10px; min-height: 18px; }
 QPushButton[kind="chip"]:checked { background: $selected; border-color: $primary; }
 
+QSpinBox::up-button, QSpinBox::down-button { border: none; background: transparent; width: 24px; }
+QSpinBox::up-button { subcontrol-position: top right; margin-top: 3px; }
+QSpinBox::down-button { subcontrol-position: bottom right; margin-bottom: 3px; }
+QSpinBox::up-arrow { image: url(icons:chevron-up-$mode.png); width: 11px; height: 11px; }
+QSpinBox::down-arrow { image: url(icons:chevron-down-$mode.png); width: 11px; height: 11px; }
+QSpinBox::up-arrow:disabled, QSpinBox::down-arrow:disabled { image: none; }
 QComboBox::drop-down { border: none; width: 26px; }
 QComboBox::down-arrow { image: url(icons:chevron-down-$mode.png); width: 11px; }
 QCheckBox::indicator {
@@ -78,6 +84,10 @@ QCheckBox::indicator {
     height: 14px;
 }
 QCheckBox::indicator:checked { background: $primary; border-color: $primary; image: url(icons:check-lg.png); }
+QRadioButton { spacing: 8px; outline: none; }
+QRadioButton:focus { color: $active; }
+QRadioButton::indicator { background: $surface; border: 1px solid $muted; border-radius: 8px; width: 14px; height: 14px; }
+QRadioButton::indicator:checked { background: #ffffff; border: 5px solid $primary; width: 6px; height: 6px; }
 
 QMenu, QComboBox QAbstractItemView { background: $menu; color: $text; border: 1px solid $scroll; padding: 5px; }
 QMenu#rowMenu { border-radius: 8px; }

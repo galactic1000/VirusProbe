@@ -9,7 +9,7 @@ lazy from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QLineEdit, QWidget, QWizard, QWizardPage
 lazy from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox,
-    QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout
+    QPlainTextEdit, QPushButton, QRadioButton, QSizePolicy, QSpinBox, QVBoxLayout
 )
 
 from common import API_KEY_RULE, THEME_AUTO, THEME_DARK, THEME_LIGHT, UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
@@ -219,6 +219,16 @@ class AddItemsDialog(QDialog):
         self._show_error(message)
 
 
+def _row(widget: QWidget, note: QLabel) -> QWidget:
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(10)
+    layout.addWidget(widget)
+    layout.addWidget(note, 1)
+    return row
+
+
 class SettingsDialog(QDialog):
     def __init__(self, parent: QWidget, settings: Settings, clear_cache: Callable[[], str]) -> None:
         super().__init__(parent)
@@ -226,25 +236,27 @@ class SettingsDialog(QDialog):
         self._settings = settings
         self._last_rpm = settings.requests_per_minute
         self.key = KeyEdit(settings.api_key or "")
-        self.rpm = self._number(0, settings.requests_per_minute, "No limit")
+        self.rpm = self._number(0, settings.requests_per_minute)
         self.workers = self._number(1, settings.workers)
-        self.upload_mode = self._choices(_UPLOAD_MODES, settings.upload_mode)
-        self.timeout = self._number(0, settings.upload_timeout_minutes, "No limit")
-        self.timeout.setSuffix(" minutes")
-        self.theme = self._choices(_THEMES, settings.theme_mode)
+        self.upload_modes = {mode: QRadioButton(text) for text, mode in _UPLOAD_MODES}
+        self.upload_modes[settings.upload_mode].setChecked(True)
+        self.timeout = self._number(0, settings.upload_timeout_minutes)
+        self._wait_row = _row(self.timeout, _label("minutes (0 = no limit)", "muted"))
+        self.theme = QComboBox()
+        for text, mode in _THEMES:
+            self.theme.addItem(text, mode)
+        self.theme.setCurrentIndex(max(self.theme.findData(settings.theme_mode), 0))
+        self.theme.setMinimumWidth(130)
+        self.theme.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         cache = QPushButton("Clear saved results")
         cache.setAutoDefault(False)
         set_kind(cache, "warning")
         cache_status = _label("Kept up to a week", "muted")
         cache.clicked.connect(lambda: cache_status.setText(clear_cache()))
-        cache_row = QHBoxLayout()
-        cache_row.setSpacing(10)
-        cache_row.addWidget(cache)
-        cache_row.addWidget(cache_status, 1)
         self.error = _label("", "error")
         self.error.hide()
         self.rpm.valueChanged.connect(self._follow_rpm)
-        self.upload_mode.currentIndexChanged.connect(self._follow_upload_mode)
+        self.upload_modes[UPLOAD_NEVER].toggled.connect(self._follow_upload_mode)
 
         self._form = form = QFormLayout(self)
         form.setContentsMargins(24, 12, 24, 20)
@@ -252,15 +264,16 @@ class SettingsDialog(QDialog):
         form.setVerticalSpacing(10)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for section, *fields in (
-            ("VirusTotal", ("API key", self.key), ("Requests per minute", self.rpm),
-             ("", _label("Free keys allow 4", "muted")), ("Parallel lookups", self.workers)),
-            ("Files and URLs VirusTotal hasn't seen", ("What to do", self.upload_mode),
-             ("Wait for results up to", self.timeout)),
-            ("App", ("Theme", self.theme), ("Cache", cache_row)),
+            ("VirusTotal", ("API key", self.key),
+             ("Requests per minute", _row(self.rpm, _label("0 = no limit; free keys allow 4", "muted"))),
+             ("Parallel lookups", _row(self.workers, _label("set from requests per minute", "muted")))),
+            ("Upload unknown items", *((button,) for button in self.upload_modes.values()),
+             ("Wait for results up to", self._wait_row)),
+            ("App", ("Theme", self.theme), ("Cache", _row(cache, cache_status))),
         ):
             form.addRow(_label(section, "heading"))
-            for caption, field in fields:
-                form.addRow(caption, field)
+            for field in fields:
+                form.addRow(*field)
         form.addRow(self.error)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         set_kind(buttons.button(QDialogButtonBox.StandardButton.Save), "primary")
@@ -270,18 +283,9 @@ class SettingsDialog(QDialog):
         self._follow_upload_mode()
 
     @staticmethod
-    def _choices(choices: tuple[tuple[str, str], ...], current: str) -> QComboBox:
-        box = QComboBox()
-        for text, value in choices:
-            box.addItem(text, value)
-        box.setCurrentIndex(max(box.findData(current), 0))
-        return box
-
-    @staticmethod
-    def _number(minimum: int, value: int, minimum_text: str = "") -> QSpinBox:
+    def _number(minimum: int, value: int) -> QSpinBox:
         box = QSpinBox(minimum=minimum, maximum=_NO_LIMIT, value=value)
-        box.setSpecialValueText(minimum_text)
-        box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        box.setFixedWidth(92)
         return box
 
     def _follow_rpm(self, rpm: int) -> None:
@@ -292,9 +296,9 @@ class SettingsDialog(QDialog):
 
     def _follow_upload_mode(self) -> None:
         """The wait only matters when something can be uploaded."""
-        uploads = self.upload_mode.currentData() != UPLOAD_NEVER
-        self._form.labelForField(self.timeout).setEnabled(uploads)
-        self.timeout.setEnabled(uploads)
+        uploads = not self.upload_modes[UPLOAD_NEVER].isChecked()
+        self._form.labelForField(self._wait_row).setEnabled(uploads)
+        self._wait_row.setEnabled(uploads)
 
     @override
     def accept(self) -> None:
@@ -310,7 +314,7 @@ class SettingsDialog(QDialog):
             api_key=self.key.key() or None,
             requests_per_minute=self.rpm.value(),
             workers=self.workers.value(),
-            upload_mode=self.upload_mode.currentData(),
+            upload_mode=next(mode for mode, button in self.upload_modes.items() if button.isChecked()),
             upload_timeout_minutes=self.timeout.value(),
             theme_mode=self.theme.currentData(),
         )
