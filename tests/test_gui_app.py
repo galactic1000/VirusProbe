@@ -272,6 +272,7 @@ def test_clear_asks_first(window, mocker, answer, left) -> None:
     _add(window, "a.example.com")
     window.on_clear()
     assert "Remove all 1 item" in ask.call_args.args[2]
+    assert ask.call_args.kwargs["danger"]  # so Enter cancels
     assert len(window.model.rows) == left
     assert window.settings.confirm_clear is bool(left)  # "Don't ask again" only counts with a yes
 

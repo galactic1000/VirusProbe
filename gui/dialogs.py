@@ -5,7 +5,7 @@ lazy from collections.abc import Callable
 lazy from dataclasses import replace
 lazy from pathlib import Path
 
-lazy from PySide6.QtCore import Qt
+lazy from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QDialog, QLineEdit, QWidget, QWizard, QWizardPage
 lazy from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
@@ -17,7 +17,7 @@ lazy from common import TOOL_VERSION, ScanTarget, default_workers, detect, indic
 lazy from common.targets import unrecognized_hint
 
 lazy from .model import Settings
-lazy from .style import set_kind
+lazy from .style import ICON_SIZE, icon, set_kind
 
 _UPLOAD_MODES = (
     ("Leave as not found", UPLOAD_NEVER),
@@ -32,21 +32,29 @@ _BAD_KEY = f"That API key doesn't look right: it should be {API_KEY_RULE}."
 _NO_LIMIT = 1_000_000  # Qt's number boxes need a maximum
 
 
-def show_message(parent: QWidget, title: str, text: str, icon: QMessageBox.Icon | None = None) -> None:
-    box = QMessageBox(icon or QMessageBox.Icon.Critical, title, text, QMessageBox.StandardButton.Ok, parent)
+def show_message(parent: QWidget, title: str, text: str, symbol: QMessageBox.Icon | None = None) -> None:
+    box = QMessageBox(symbol or QMessageBox.Icon.Critical, title, text, QMessageBox.StandardButton.Ok, parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
+    set_kind(box.button(QMessageBox.StandardButton.Ok), "primary")
+    box.layout().setContentsMargins(20, 16, 20, 16)
     box.exec()
 
 
-def ask(parent: QWidget, title: str, text: str, yes: str, no: str = "Cancel", checkbox: str = "") -> tuple[bool, bool]:
-    """Whether `yes` was pressed, and whether the checkbox was ticked."""
-    box = QMessageBox(QMessageBox.Icon.Question, title, text, parent=parent)
+def ask(
+    parent: QWidget, title: str, text: str, yes: str, no: str = "Cancel", checkbox: str = "", *, danger: bool = False
+) -> tuple[bool, bool]:
+    """Whether `yes` was pressed, and whether the checkbox was ticked. Enter picks `yes`, or `no` if it's a danger."""
+    box = QMessageBox(QMessageBox.Icon.NoIcon, title, text, parent=parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
     yes_button = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
-    box.setDefaultButton(box.addButton(no, QMessageBox.ButtonRole.RejectRole))
+    no_button = box.addButton(no, QMessageBox.ButtonRole.RejectRole)
+    set_kind(yes_button, "danger" if danger else "primary")
+    box.setDefaultButton(no_button if danger else yes_button)
     remember = QCheckBox(checkbox)
     if checkbox:
         box.setCheckBox(remember)
+    box.layout().setContentsMargins(0, 16, 20, 16)  # Qt indents the text
+    box.layout().setVerticalSpacing(12)
     box.exec()
     return box.clickedButton() is yes_button, remember.isChecked()
 
@@ -184,6 +192,8 @@ class AddItemsDialog(QDialog):
         load = buttons.addButton("Load from file…", QDialogButtonBox.ButtonRole.ResetRole)  # on the left
         self.add_button = buttons.addButton("Add", QDialogButtonBox.ButtonRole.AcceptRole)
         set_kind(self.add_button, "primary")
+        load.setIcon(icon("file-earmark-text"))
+        load.setIconSize(QSize(*ICON_SIZE))
         self.add_button.setShortcut("Ctrl+Return")
         load.clicked.connect(self._on_load)
         buttons.accepted.connect(self._on_add)

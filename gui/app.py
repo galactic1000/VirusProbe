@@ -145,7 +145,7 @@ class VirusProbeGUI(QMainWindow):
             return
         if self.settings.confirm_clear:
             text = f"Remove all {_plural(len(self.model.rows), 'item')} from the list?"
-            clear, dont_ask = ask(self, "Clear list", text, "Clear list", checkbox="Don't ask again")
+            clear, dont_ask = ask(self, "Clear list", text, "Clear list", checkbox="Don't ask again", danger=True)
             if not clear:
                 return
             if dont_ask:
