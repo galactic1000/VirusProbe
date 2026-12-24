@@ -175,7 +175,7 @@ class MainWindow:
                 divider.pack(side=tk.LEFT, fill=tk.Y, padx=self._px((4, 10)), pady=self._px(4))
 
     def _build_results(self, parent: tk.Misc) -> None:
-        table = ttk.Frame(parent, padding=self._px((14, 0, 6, 8)))
+        self.table = table = ttk.Frame(parent)
         self.panes.add(table, weight=1)
         columns = {"item": ("Item", 420), "type": ("Type", 90), "hits": ("Hits", 80), "verdict": ("Verdict", 130)}
         self.tree = ttk.Treeview(table, columns=list(columns), show="headings", selectmode="extended")
@@ -191,8 +191,8 @@ class MainWindow:
         self.tree.bind("<Leave>", lambda _e: self._set_hover(None), add=True)
         scrollbar = ttk.Scrollbar(table, orient=tk.VERTICAL, command=self.tree.yview, bootstyle="round")
         self.tree.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)  # first, to keep its space
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar.pack(side=tk.LEFT, fill=tk.Y)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
         self.tree.bind("<Delete>", lambda _e: self.root.on_remove_selected())
         self.tree.bind("<Double-1>", self._on_double_click)
@@ -219,7 +219,7 @@ class MainWindow:
     def _keep_panes_visible(self) -> None:
         """Don't let the divider hide either side."""
         width = self.panes.winfo_width()
-        if width <= 1:  # not laid out yet
+        if width <= 1 or len(self.panes.panes()) < 2:  # not laid out yet, or no details
             return
         position = self.panes.sashpos(0)
         kept = max(self._px(460), min(position, width - self._px(235)))
@@ -228,7 +228,6 @@ class MainWindow:
 
     def _build_details(self, parent: tk.Misc) -> None:
         self.details = ScrolledFrame(parent, width=self._px(_DETAILS_WIDTH), padding=self._px((14, 4, 4, 8)))
-        self.panes.add(self.details.container, weight=0)  # it sits in its container
         self.details.bind("<Configure>", self._on_details_resize, "+")  # "+": keep ScrolledFrame's own
         self.details.container.bind("<Configure>", lambda _e: self._show_details_scrollbar(), "+")
         self.details.hide_scrollbars()
@@ -565,11 +564,22 @@ class MainWindow:
         if message == self._empty_message:
             return
         self._empty_message = message
+        self._show_headings_and_details(bool(len(self._rows)))
         if message is None:
             self.empty_label.place_forget()
         else:
             self.empty_label.configure(text=message, cursor="hand2" if message == _NO_KEY else "")
             self.empty_label.place(relx=0.5, rely=0.45, anchor=tk.CENTER)
+
+    def _show_headings_and_details(self, show: bool) -> None:
+        self.tree.configure(show="headings" if show else "")
+        self.table.configure(padding=self._px((14, 0, 6 if show else 14, 8)))
+        shown = len(self.panes.panes()) > 1
+        if show and not shown:
+            self.panes.add(self.details.container, weight=0)  # it sits in its container
+        elif shown and not show:
+            self.details.container.configure(width=self.details.container.winfo_width())  # for next time
+            self.panes.forget(self.details.container)
 
     def _on_empty_click(self, _event: tk.Event) -> None:
         if self._empty_message == _NO_KEY:
