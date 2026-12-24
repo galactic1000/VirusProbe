@@ -64,7 +64,7 @@
      <property name="childrenCollapsible"><bool>false</bool></property>
      <widget class="ResultsView" name="resultsTable">
       <property name="minimumSize"><size><width>460</width><height>0</height></size></property>
-      <property name="contextMenuPolicy"><enum>Qt::ActionsContextMenu</enum></property>
+      <property name="contextMenuPolicy"><enum>Qt::CustomContextMenu</enum></property>
       <property name="editTriggers"><set>QAbstractItemView::NoEditTriggers</set></property>
       <property name="selectionMode"><enum>QAbstractItemView::ExtendedSelection</enum></property>
       <property name="verticalScrollMode"><enum>QAbstractItemView::ScrollPerPixel</enum></property>

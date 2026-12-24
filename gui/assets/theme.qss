@@ -77,8 +77,10 @@ QCheckBox::indicator {
 }
 QCheckBox::indicator:checked { background: $primary; border-color: $primary; image: url(icons:check-lg.png); }
 
-QMenu, QComboBox QAbstractItemView { background: $surface; color: $text; border: 1px solid $border; padding: 4px; }
-QMenu::item { padding: 6px 24px 6px 12px; border-radius: 4px; }
+QMenu, QComboBox QAbstractItemView { background: $menu; color: $text; border: 1px solid $scroll; padding: 5px; }
+QMenu#rowMenu { border-radius: 8px; }
+QMenu::item { padding: 6px 24px 6px 12px; border-radius: 5px; min-width: 110px; }
+QMenu::separator { height: 1px; margin: 5px 4px; background: $scroll; }
 QMenu::item:selected { background: $selected; }
 QMenu::item:disabled { color: $disabled; }
 QProgressBar { background: $border; border: none; border-radius: 3px; }

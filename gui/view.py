@@ -7,7 +7,7 @@ lazy from collections.abc import Callable
 lazy from html import escape
 lazy from pathlib import Path
 
-lazy from PySide6.QtCore import QModelIndex, QRect, QRectF, QSignalBlocker, QSize, QUrl
+lazy from PySide6.QtCore import QModelIndex, QPoint, QRect, QRectF, QSignalBlocker, QSize, QUrl
 from PySide6.QtCore import Qt, Signal
 lazy from PySide6.QtGui import (
     QAction, QDesktopServices, QKeySequence, QMouseEvent, QPainter, QPaintEvent, QPen, QResizeEvent, QTextOption
@@ -15,7 +15,7 @@ lazy from PySide6.QtGui import (
 lazy from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QStyledItemDelegate, QTreeView, QWidget
 lazy from PySide6.QtWidgets import (
-    QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSplitter,
+    QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QProgressBar, QPushButton, QSplitter,
     QStyleOptionViewItem, QTextBrowser
 )
 
@@ -253,6 +253,7 @@ class MainWindow:
 
         self.key_button.clicked.connect(settings.trigger)
         self.table.addActions([self.open_link, self.copy, self.upload_selected, self.remove])
+        self.table.customContextMenuRequested.connect(self._open_menu)
         self.table.doubleClicked.connect(self.open_link.trigger)
         if sys.platform == "darwin":  # Qt moves these to the app menu
             app_menu = root.menuBar().addMenu("VirusProbe")
@@ -269,6 +270,7 @@ class MainWindow:
     ) -> QAction:
         action = QAction(text, self.root)
         action.setShortcuts([QKeySequence(key) for key in keys])
+        action.setShortcutVisibleInContextMenu(False)
         action.triggered.connect(lambda: slot())
         if on_focus:  # the table and the search box each have their own Copy
             action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
@@ -284,6 +286,22 @@ class MainWindow:
             if icon_name:
                 self._icons.append((widget, icon_name))
         return action
+
+    def _open_menu(self, position: QPoint) -> None:
+        """What can be done with the selected rows."""
+        if not self.copy.isEnabled():  # nothing selected
+            return
+        menu = QMenu(self.table, objectName="rowMenu")
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)  # for the rounded corners
+        menu.setWindowFlags(
+            menu.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint
+        )
+        usable = [action for action in self.table.actions() if action.isEnabled() and action.isVisible()]
+        menu.addActions(usable)
+        if self.remove in usable:
+            menu.insertSeparator(self.remove)
+        menu.popup(self.table.viewport().mapToGlobal(position))
 
     def refresh_theme(self) -> None:
         """Redraw what the style sheet doesn't color."""
