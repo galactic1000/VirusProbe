@@ -1,538 +1,723 @@
-"""Designer-loaded Qt view layer for VirusProbe GUI."""
+"""Widgets for the main window. Event handling lives in app.py."""
 
-from __future__ import annotations
-
-import itertools
-from collections.abc import Callable
 from pathlib import Path
+lazy import math
+lazy import tkinter as tk
+lazy from collections import Counter
+lazy from collections.abc import Iterable
+lazy from tkinter import font as tkfont
 
-from PySide6.QtCore import QFile, QModelIndex, QPersistentModelIndex, QRect, Qt, Signal, Slot
-from PySide6.QtGui import QAction, QColor, QDragEnterEvent, QDragMoveEvent, QDropEvent, QKeySequence, QPaintEvent, QPainter, QPalette
-from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QApplication,
-    QHeaderView,
-    QLabel,
-    QLineEdit,
-    QMainWindow,
-    QMenu,
-    QProgressBar,
-    QPushButton,
-    QStyledItemDelegate,
-    QStyleOptionViewItem,
-    QTableView,
-    QToolButton,
-    QWidget,
+from tkinterdnd2 import DND_FILES  # not lazy: loading it gives widgets drop_target_register
+lazy import ttkbootstrap as ttk
+lazy from ttkbootstrap.utils import scale_size, windowing_system
+lazy from ttkbootstrap.widgets.scrolled import ScrolledFrame
+
+from common import ThreatLevel
+lazy from common import ResultStatus, ScanTargetKind, detail_label
+lazy from common.targets import hash_type
+
+lazy from .app import VirusProbeGUI
+lazy from .popup import MenuItem, PopupMenu
+lazy from .state import Row, TableRows, search_text, sort_keys
+lazy from .style import (
+    READABLE, app_styles, contrast, default_font, flat_colors, link_button, mix, muted, quiet_link, readable,
+    selection_color,
 )
 
-from .results_model import ResultsFilterProxyModel, ResultsTableModel, UiState
-from .workflows import PendingScanEntry
+ASSETS = Path(__file__).resolve().parent / "assets"
+_ALL = ""  # the filter that shows every row
+_FILTERS = (  # value, caption; refresh_theme colors them
+    (_ALL, "All"),
+    (str(ThreatLevel.MALICIOUS), "Malicious"),
+    (str(ThreatLevel.SUSPICIOUS), "Suspicious"),
+    (str(ThreatLevel.CLEAN), "Clean"),
+    (str(ThreatLevel.NOT_FOUND), "Not found"),
+    (str(ThreatLevel.ERROR), "Errors"),
+)
+_SUSPICIOUS_ORANGE = "#e8651a"  # a red-orange, one step below Malicious; the theme's reads as amber
+_MALICIOUS_RED_LIGHT = "#b01e1e"  # plain red: Bootstrap's leans pink
+_MALICIOUS_RED_DARK = "#e35151"
+_SUSPICIOUS_TINT = "#f07d1a"  # for the faintly tinted rows
+_NOT_FOUND_GRAY = 0.6  # how far Not found's blue is grayed, so it doesn't stand out
+_SELECTED_TINT_DARK = 0.24  # extra tint on a selected row
+_SELECTED_TINT_LIGHT = 0.44  # pale tints on white need more to look selected
+
+_ROW_TAG = frozendict({
+    ThreatLevel.MALICIOUS: "malicious",
+    ThreatLevel.SUSPICIOUS: "suspicious",
+    ThreatLevel.CLEAN: "clean",
+    ThreatLevel.NOT_FOUND: "not-found",
+    ThreatLevel.ERROR: "error",
+})
+_PLACEHOLDER = "Search by name, path, or hash"
+_EMPTY = "Drop files here, or use Add items to paste hashes, URLs, domains, and IPs"
+_NO_KEY = "First, add your VirusTotal API key; a free one works.\nClick here to set it up."
+_EMPTY_FILTERED = "Nothing here with this verdict. Choose All to see every item."
+_NO_MATCH = "Nothing matches the search."
+# Sizes at 100% display scaling (see _px).
+_IDENTITY_WIDTH = 260  # the drawer's left column
+_FIELD_WIDTH = 170  # the narrowest a column of fields gets
 
 
-def _refresh_style(widget: QWidget) -> None:
-    style = widget.style()
-    if style is None:
-        return
-    style.unpolish(widget)
-    style.polish(widget)
-    widget.update()
+def _row_height(line: int) -> int:
+    return int(line * 1.9)
 
 
-class StatusDelegate(QStyledItemDelegate):
-    """Color-codes the Status column text based on the status value."""
-
-    _DARK: dict[str, QColor] = {
-        "good":      QColor("#4ade80"),
-        "malicious": QColor("#f87171"),
-        "suspicious":QColor("#fb923c"),
-        "error":     QColor("#f87171"),
-        "muted":     QColor("#94a3b8"),
-        "active":    QColor("#60a5fa"),
-    }
-    _LIGHT: dict[str, QColor] = {
-        "good":      QColor("#15803d"),
-        "malicious": QColor("#dc2626"),
-        "suspicious":QColor("#d97706"),
-        "error":     QColor("#dc2626"),
-        "muted":     QColor("#64748b"),
-        "active":    QColor("#2563eb"),
-    }
-
-    def _color_for(self, status: str) -> QColor | None:
-        s = status.lower()
-        app = QApplication.instance()
-        is_dark = app is not None and app.styleHints().colorScheme() == Qt.ColorScheme.Dark  # type: ignore
-        palette = self._DARK if is_dark else self._LIGHT
-        if "malicious" in s:
-            return palette["malicious"]
-        if "suspicious" in s:
-            return palette["suspicious"]
-        if "error" in s:
-            return palette["error"]
-        if "undetected" in s or "clean" in s or "uploaded" in s:
-            return palette["good"]
-        if "cancelled" in s or s == "pending":
-            return palette["muted"]
-        if "scanning" in s or "uploading" in s:
-            return palette["active"]
-        return None
-
-    def initStyleOption(self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> None:
-        super().initStyleOption(option, index)
-        color = self._color_for(index.data() or "")
-        if color is not None:
-            option.palette.setColor(QPalette.ColorGroup.Active, QPalette.ColorRole.Text, color)
-            option.palette.setColor(QPalette.ColorGroup.Inactive, QPalette.ColorRole.Text, color)
-
-
-class DropTableView(QTableView):
-    """Table view that paints an empty-state overlay and accepts dropped files."""
-
-    drop_received = Signal(list)
-    _TYPE_WIDTH = 90
-    _VALUE_WIDTH = 550
-    _STATUS_WIDTH = 160
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setAcceptDrops(True)
-        self.setDragDropMode(QAbstractItemView.DragDropMode.DropOnly)
-        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.setSortingEnabled(True)
-        self.setAlternatingRowColors(False)
-        self.setShowGrid(False)
-        self.setWordWrap(False)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.verticalHeader().setVisible(False)
-
-    def paintEvent(self, event: QPaintEvent) -> None:
-        super().paintEvent(event)
-        model = self.model()
-        if model is not None and model.rowCount() > 0:
-            return
-
-        painter = QPainter(self.viewport())
-        painter.save()
-        rect = self.viewport().rect()
-        mid_y = rect.height() // 2
-
-        text_color = self.palette().color(QPalette.ColorRole.PlaceholderText)
-        if not text_color.isValid() or text_color == QColor(0, 0, 0, 0):
-            text_color = self.palette().color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text)
-
-        painter.setPen(text_color)
-        title_font = self.font()
-        title_font.setPointSize(17)
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.drawText(QRect(rect.x(), mid_y - 36, rect.width(), 32), Qt.AlignmentFlag.AlignCenter, "Drop Files Here")
-
-        hint_font = self.font()
-        hint_font.setPointSize(10)
-        painter.setFont(hint_font)
-        painter.drawText(QRect(rect.x(), mid_y + 2, rect.width(), 22), Qt.AlignmentFlag.AlignCenter, "or use Add Item")
-        painter.restore()
-
-    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
-        if event.mimeData().hasUrls():
-            event.acceptProposedAction()
-            return
-        event.ignore()
-
-    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
-        if event.mimeData().hasUrls():
-            event.acceptProposedAction()
-            return
-        event.ignore()
-
-    def dropEvent(self, event: QDropEvent) -> None:
-        if event.mimeData().hasUrls():
-            paths = [url.toLocalFile() for url in event.mimeData().urls()]
-            self.drop_received.emit(paths)
-            event.acceptProposedAction()
-            return
-        event.ignore()
+def _replace_states(style: ttk.Style, name: str, option: str, dropping: str, *added: tuple[str, ...]) -> None:
+    """Change part of a style's state map: drop the entries for one state, keep the rest, add `added`."""
+    entries = style.map(name).get(option, [])
+    kept = [(*state, value) for *state, value in entries if dropping not in state]
+    style.map(name, **{option: [*kept, *added]})
 
 
 class MainWindow:
-    """Loads the main window UI and exposes a Qt-native view API."""
-
-    def __init__(
-        self,
-        root: QMainWindow,
-        on_clear_cache: Callable[[], None],
-        on_set_api_key: Callable[[], None],
-        on_add_files: Callable[[], None],
-        on_add_hashes: Callable[[], None],
-        on_remove_selected: Callable[[], None],
-        on_clear_items: Callable[[], None],
-        on_advanced: Callable[[], None],
-        on_scan: Callable[[], None],
-        on_upload: Callable[[], None],
-        on_drop_files: Callable[[list[str]], None],
-        on_generate_report: Callable[[], None],
-        on_copy_value: Callable[[str], None],
-    ) -> None:
+    def __init__(self, root: VirusProbeGUI) -> None:
         self.root = root
-        self._iid_counter = itertools.count(1)
-        self._progress_text = "Ready"
+        self.bold_font = default_font(weight="bold")
+        self.title_font = self.bold_font.copy()  # the details' title
+        self.title_font.configure(size=self.bold_font.actual("size") + 2)
+        self.mono_font = tkfont.nametofont("TkFixedFont")
 
-        self.central_widget = self._load_ui()
-        self._bind_widgets()
-        self._build_table(on_drop_files)
-        self._build_actions(
-            on_clear_cache=on_clear_cache,
-            on_set_api_key=on_set_api_key,
-            on_add_files=on_add_files,
-            on_add_hashes=on_add_hashes,
-            on_remove_selected=on_remove_selected,
-            on_clear_items=on_clear_items,
-            on_advanced=on_advanced,
-            on_scan=on_scan,
-            on_upload=on_upload,
-            on_generate_report=on_generate_report,
-            on_copy_value=on_copy_value,
+        self.search_var = tk.StringVar()
+        self.status_var = tk.StringVar(value="Ready")
+        self.header_var = tk.StringVar()
+        self.filter_var = tk.StringVar(value=_ALL)
+        self._rows = TableRows()
+        self._hidden: set[str] = set()  # rows the filter detached
+        self._row_tag: dict[str, str] = {}  # each row's color tag
+        self._hover: str | None = None  # the row under the mouse
+        self._selected: set[str] = set()  # drawn with "-selected" tags
+        self._chips: dict[str, tuple[ttk.Radiobutton, str]] = {}
+        self._shown_details: tuple[Row | None, int] = (None, 0)
+        self._details_content: tuple | None = None  # to skip identical rebuilds
+        self._field_columns = 3
+        self._identity_width = self._px(_IDENTITY_WIDTH)
+        self._field_width = self._px(_FIELD_WIDTH)
+        self._field_wrap = self._field_width
+        self._value_labels: list[ttk.Label] = []
+        self._empty_message: str | None = None  # None while it has rows
+        self._has_key = True
+
+        # Styles first: ttkbootstrap ignores unknown ones.
+        self._configure_layout()
+        ttk.Style().on_theme_change(app_styles)  # before refresh_theme, registered below
+        self._configure_styles()
+        outer = ttk.Frame(root)
+        outer.pack(fill=tk.BOTH, expand=True)
+        self._build_search_bar(outer)
+        self._build_filters(outer)
+        # Before the table, to keep their space.
+        self._build_bottom_bar(outer)
+        ttk.Separator(outer).pack(side=tk.BOTTOM, fill=tk.X)
+        # The table takes any extra room.
+        self.panes = ttk.Panedwindow(outer, orient=tk.VERTICAL)
+        self.panes.pack(fill=tk.BOTH, expand=True)
+        self._build_results(self.panes)
+        self._build_details(self.panes)
+        for event in ("<B1-Motion>", "<ButtonRelease-1>", "<Configure>"):  # dragged, or resized
+            self.panes.bind(event, lambda _e: self.root.after_idle(self._keep_panes_visible), "+")
+        self.menu = PopupMenu(root)  # themed; tk.Menu is native on Windows
+        self._set_tab_order()
+        for widget in (outer, self.tree, self.empty_label):
+            widget.drop_target_register(DND_FILES)
+            widget.dnd_bind("<<Drop>>", root.on_drop)
+        ttk.Style().on_theme_change(lambda _style: self.refresh_theme())  # now and after theme switches
+        self.search_entry.focus_set()
+
+    # -- layout --------------------------------------------------------------
+
+    def _px(self, size: int | tuple[int, ...]) -> int | list[int]:
+        """A size, or sizes, at 100% display scaling, in pixels for the actual display."""
+        return scale_size(self.root, size)
+
+    def _build_search_bar(self, parent: tk.Misc) -> None:
+        bar = ttk.Frame(parent, padding=self._px((14, 12, 14, 8)))
+        bar.pack(fill=tk.X)
+        self.settings_btn = ttk.Button(
+            bar, text="Settings", icon="gear", command=self.root.on_settings, style="Flat.TButton"
         )
-        self._wire_buttons(
-            on_clear_cache=on_clear_cache,
-            on_set_api_key=on_set_api_key,
-            on_remove_selected=on_remove_selected,
-            on_clear_items=on_clear_items,
-            on_advanced=on_advanced,
-            on_scan=on_scan,
-            on_upload=on_upload,
-            on_generate_report=on_generate_report,
+        self.settings_btn.pack(side=tk.RIGHT, padx=self._px((6, 0)))
+        self.scan_btn = ttk.Button(bar, text="Scan", width=9, command=self.root.on_scan, bootstyle="primary")
+        self.scan_btn.pack(side=tk.RIGHT, padx=self._px((8, 0)), fill=tk.Y)
+        self.search_entry = ttk.Entry(bar, textvariable=self.search_var, style="Search.TEntry")
+        self.search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=self._px(4))
+        ttk.Button(
+            self.search_entry, icon="search", command=self.search, style="Field.Flat.TButton", takefocus=False,
+            cursor="hand2",
+        ).place(relx=1.0, x=-self._px(2), rely=0.5, anchor=tk.E)
+        self.search_entry.bind("<Escape>", lambda _e: self.search_var.set(""))
+        self.placeholder = ttk.Label(self.search_entry, text=_PLACEHOLDER, style="Placeholder.TLabel", cursor="xterm")
+        self.placeholder.bind("<Button-1>", lambda _e: self.search_entry.focus_set())
+        self.search_var.trace_add("write", lambda *_: self._on_search_typed())
+        self._on_search_typed()
+
+    def _build_filters(self, parent: tk.Misc) -> None:
+        row = ttk.Frame(parent, padding=self._px((14, 0, 14, 10)))
+        row.pack(fill=tk.X)
+        # First, so narrow windows squeeze the filters.
+        self.source_buttons = []
+        for text, icon, command in (  # packed from the right
+            ("Folder", "folder-plus", self.root.on_add_folder),
+            ("Files", "file-earmark-plus", self.root.on_add_files),
+            ("Add items", "clipboard-plus", self.root.on_add_items),
+        ):
+            button = ttk.Button(row, text=text, icon=icon, command=command, bootstyle="neutral-outline")
+            button.pack(side=tk.RIGHT, padx=self._px((6, 0)))
+            self.source_buttons.insert(0, button)
+        for value, caption in _FILTERS:
+            chip = ttk.Radiobutton(
+                row,
+                text=caption,
+                value=value,
+                variable=self.filter_var,
+                command=self._on_filter,
+                bootstyle="neutral-outline-toolbutton",
+            )
+            chip.pack(side=tk.LEFT, padx=self._px((0, 6)))
+            self._chips[value] = (chip, caption)
+            if value == _ALL:  # a line after All
+                divider = ttk.Separator(row, orient=tk.VERTICAL)
+                divider.pack(side=tk.LEFT, fill=tk.Y, padx=self._px((4, 10)), pady=self._px(4))
+
+    def _build_results(self, parent: tk.Misc) -> None:
+        table = ttk.Frame(parent, padding=self._px((14, 0, 14, 8)))
+        self.panes.add(table, weight=1)
+        columns = {"item": ("Item", 420), "type": ("Type", 90), "hits": ("Hits", 80), "verdict": ("Verdict", 130)}
+        self.tree = ttk.Treeview(table, columns=list(columns), show="headings", selectmode="extended")
+        self._headings = {name: heading for name, (heading, _width) in columns.items()}
+        for name, (heading, width) in columns.items():
+            self.tree.heading(name, text=heading, anchor=tk.W, command=lambda name=name: self._on_sort(name))
+            self.tree.column(name, width=self._px(width), minwidth=self._px(60), stretch=name == "item", anchor=tk.W)
+        self.tree.bind("<ButtonPress-1>", self._on_tree_press, add=True)
+        self.tree.bind("<ButtonRelease-1>", self._on_tree_release, add=True)
+        self.tree.bind("<Motion>", lambda e: self._update_hover(e.x, e.y), add=True)
+        for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):  # Linux Tk 8.6: buttons 4 and 5
+            self.tree.bind(wheel, lambda _e: self.tree.after_idle(self._hover_at_pointer), add=True)
+        self.tree.bind("<Leave>", lambda _e: self._set_hover(None), add=True)
+        scrollbar = ttk.Scrollbar(table, orient=tk.VERTICAL, command=self.tree.yview, bootstyle="round")
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.LEFT, fill=tk.Y)
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._on_select())
+        self.tree.bind("<Delete>", lambda _e: self.root.on_remove_selected())
+        self.tree.bind("<Double-1>", self._on_double_click)
+        for key in ("<Menu>", "<Shift-F10>"):
+            self.tree.bind(key, lambda _e: self._popup_menu_from_keyboard())
+        self.tree.bind("<<Copy>>", lambda _e: self.root.on_copy())  # Ctrl+C, or Cmd+C on a Mac
+        self.tree.bind("<Button-3>", self._popup_menu)
+        if windowing_system(self.tree) == "aqua":
+            self.tree.bind("<Button-2>", self._popup_menu)  # right click on some Mac mice
+            self.tree.bind("<BackSpace>", lambda _e: self.root.on_remove_selected())  # the key labeled delete
+
+        self.empty_label = ttk.Label(self.tree, style="Empty.TLabel", justify=tk.CENTER)
+        self.empty_label.bind("<Button-1>", self._on_empty_click)
+        self._update_empty_state()
+
+    def _set_tab_order(self) -> None:
+        """Tab in the order things appear, not the order they were created in."""
+        for widget in (
+            self.scan_btn, self.settings_btn, *self.source_buttons,
+            self.bottom_bar, self.upload_btn, self.clear_btn, self.report_btn,
+        ):
+            widget.lift()
+
+    def _keep_panes_visible(self) -> None:
+        """Don't let the split hide either side: keep the headings, three table rows, and three drawer lines."""
+        line = tkfont.nametofont("TkDefaultFont").metrics("linespace")
+        table_min = 4 * _row_height(line)
+        details_min = 3 * line + self._px(14)  # and the drawer's padding
+        height = self.panes.winfo_height()
+        if height <= 1:  # not laid out yet
+            return
+        position = self.panes.sashpos(0)
+        kept = max(table_min, min(position, height - details_min))
+        if kept != position:
+            self.panes.sashpos(0, kept)
+
+    def _build_details(self, parent: tk.Misc) -> None:
+        height = round(self.bold_font.metrics("linespace") * 8.5)
+        self.details = ScrolledFrame(parent, height=height, padding=self._px((14, 10, 14, 4)))
+        self.panes.add(self.details.container, weight=0)  # it sits in its container
+        self.details.bind("<Configure>", self._on_details_resize, "+")  # "+": keep ScrolledFrame's own
+        self.details.container.bind("<Configure>", lambda _e: self._show_details_scrollbar(), "+")
+        self.details.hide_scrollbars()
+        self.show_details(None, 0)
+
+    def _build_bottom_bar(self, parent: tk.Misc) -> None:
+        bar = ttk.Frame(parent, padding=self._px((14, 8, 14, 10)))
+        bar.pack(side=tk.BOTTOM, fill=tk.X)
+        self.bottom_bar = bar
+        self.progress = ttk.Progressbar(bar, length=self._px(150), mode="determinate", bootstyle="info")
+        self.report_btn = ttk.Button(
+            bar, text="Save report", icon="download", command=self.root.on_report, bootstyle="neutral-outline"
+        )
+        self.report_btn.pack(side=tk.RIGHT)
+        self.upload_btn = ttk.Button(
+            bar, text="Upload", icon="upload", command=self.root.on_upload, bootstyle="neutral-outline"
+        )
+        self.clear_btn = ttk.Button(
+            bar, text="Clear list", icon="trash3", command=self.root.on_clear, bootstyle="neutral-outline"
+        )
+        self.clear_btn.pack(side=tk.RIGHT, padx=self._px((0, 8)))
+        header = quiet_link(bar, self.root.on_settings, textvariable=self.header_var)
+        header.pack(side=tk.RIGHT, padx=self._px((10, 16)))
+        # Last: it takes the space left.
+        self.status_label = ttk.Label(bar, textvariable=self.status_var, style="Muted.TLabel")
+        self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.status_label.bind(
+            "<Configure>", lambda e: self.status_label.configure(wraplength=max(e.width, self._px(100)))
         )
 
-    def _load_ui(self) -> QWidget:
-        ui_path = Path(__file__).resolve().parent / "assets" / "main_window.ui"
-        loader = QUiLoader()
-        loader.registerCustomWidget(DropTableView)
-        ui_file = QFile(str(ui_path))
-        if not ui_file.open(QFile.OpenModeFlag.ReadOnly):
-            raise RuntimeError(f"Unable to open UI file: {ui_path}")
+    # Tk hands a stretching column back what a drag takes, so the last column stretches mid-drag.
+    def _on_tree_press(self, event: tk.Event) -> None:
+        if self.tree.identify_region(event.x, event.y) == "separator":
+            self._set_stretching(self.tree["columns"][-1])
+
+    def _on_tree_release(self, _event: tk.Event) -> None:
+        self.tree.after_idle(self._set_stretching, "item")
+
+    def _set_stretching(self, stretching: str) -> None:
+        for name in self.tree["columns"]:
+            self.tree.column(name, stretch=name == stretching)
+
+    # Tk can't color selected or hovered rows by tag, so "-selected" and "-hover" tags do it.
+    def _tags(self, iid: str) -> tuple[str, ...]:
+        tag = self._row_tag.get(iid, "")
+        if iid in self._selected:
+            state = "selected"
+        elif iid == self._hover:
+            state = "hover"
+        else:
+            return (tag,) if tag else ()
+        return (f"{tag}-{state}" if tag else state,)
+
+    def _on_select(self) -> None:
+        # Tk keeps hidden rows selected; only on a new pick, so the event this sends ends here.
+        if self._hidden and set(self.tree.selection()) != self._selected:
+            self.tree.selection_remove(*self._hidden)
+        self._show_selection()
+        self.root.on_select()
+
+    def _show_selection(self) -> None:
+        """Redraw the rows that were selected or unselected since last time."""
+        selected = set(self.tree.selection())
+        changed = selected ^ self._selected
+        self._selected = selected
+        for iid in changed:
+            if self.tree.exists(iid):
+                self.tree.item(iid, tags=self._tags(iid))
+
+    def _update_hover(self, x: int, y: int) -> None:
+        on_row = self.tree.identify_region(x, y) in ("cell", "tree")
+        self._set_hover(self.tree.identify_row(y) if on_row else None)
+
+    def _hover_at_pointer(self) -> None:
+        """After scrolling with the wheel, a different row is under the mouse."""
+        x = self.tree.winfo_pointerx() - self.tree.winfo_rootx()
+        y = self.tree.winfo_pointery() - self.tree.winfo_rooty()
+        inside = 0 <= x < self.tree.winfo_width() and 0 <= y < self.tree.winfo_height()
+        if inside:
+            self._update_hover(x, y)
+        else:
+            self._set_hover(None)
+
+    def _set_hover(self, iid: str | None) -> None:
+        if iid == self._hover:
+            return
+        previous, self._hover = self._hover, iid or None
+        for row in (previous, self._hover):
+            if row is not None and self.tree.exists(row):
+                self.tree.item(row, tags=self._tags(row))
+
+    def _on_double_click(self, event: tk.Event) -> None:
+        """Open the row's page; not for a heading or the space below the rows."""
+        if self.tree.identify_region(event.x, event.y) in ("cell", "tree") and self.tree.identify_row(event.y):
+            self.root.on_open_link()
+
+    def _popup_menu(self, event: tk.Event) -> None:
+        if row := self.tree.identify_row(event.y):
+            self._open_menu(row, event.x_root, event.y_root)
+
+    def _popup_menu_from_keyboard(self) -> str:
+        """The Menu key or Shift+F10: the menu for the focused row, opened beside it."""
+        row = self.tree.focus() or next(iter(self.tree.selection()), "")
+        if row and self.tree.exists(row) and row not in self._hidden:
+            self.tree.see(row)
+            self.tree.update_idletasks()
+            if box := self.tree.bbox(row):
+                x, y, _width, height = box
+                self._open_menu(row, self.tree.winfo_rootx() + x + self._px(40), self.tree.winfo_rooty() + y + height)
+        return "break"
+
+    def _open_menu(self, row: str, x_root: int, y_root: int) -> None:
+        if row not in self.tree.selection():
+            self.tree.selection_set(row)
+        items: list[MenuItem] = []
+        if self.root.can_open_selection():
+            items.append(("Open in VirusTotal", self.root.on_open_link))
+        items.append(("Copy", self.root.on_copy))
+        if self.root.can_upload_selection():
+            items.append(("Upload for analysis", self.root.on_upload))
+        if not self.root.busy:  # no removing mid-scan
+            items += [None, ("Remove", self.root.on_remove_selected)]
+        self.menu.show(items, x_root, y_root)
+
+    # -- theme ---------------------------------------------------------------
+
+    def _configure_layout(self) -> None:
+        """Sizes and borders: set once, as theme switches keep them."""
+        style = ttk.Style()
+        style.configure("Treeview", rowheight=_row_height(tkfont.nametofont("TkDefaultFont").metrics("linespace")))
+        style.configure("Treeview.Heading", relief=tk.RAISED, borderwidth=1)  # edges colored below
+        # ttkbootstrap's 2 px sash is too thin.
+        style.configure("Sash", sashthickness=self._px(6), gripcount=0)
+
+    def _configure_styles(self) -> str:
+        """Returns the table's background; app_styles has the shared styles."""
+        style = ttk.Style()
+        colors = style.colors
+        field = style.lookup("Treeview", "background") or colors.inputbg
+        style.configure("Placeholder.TLabel", foreground=muted(colors), background=colors.inputbg)
+        # Keep text clear of the magnifier.
+        style.configure("Search.TEntry", padding=self._px((6, 6, 34, 6)))
+        style.configure("Field.Flat.TButton", background=colors.inputbg, padding=self._px((6, 2)))
+        # Icons read only their own style.
+        style.map("Field.Flat.TButton", foreground=flat_colors(style))
+        style.configure("Empty.TLabel", background=field, foreground=muted(colors))
+        # The theme draws no column lines.
+        heading = style.lookup("Treeview.Heading", "background") or colors.bg
+        line = mix(heading, colors.fg, 0.16)
+        style.configure("Treeview.Heading", lightcolor=heading, darkcolor=line, bordercolor=heading)
+        # Selection is drawn with tags (see _tags).
+        for option in ("background", "foreground"):
+            _replace_states(style, "Treeview", option, "selected")
+        return field
+
+    def refresh_theme(self) -> None:
+        field = self._configure_styles()
+        style = ttk.Style()
+        colors = style.colors
+        dark = style.theme.mode == "dark"
+        # Strong enough for white and gray.
+        red = _MALICIOUS_RED_DARK if dark else _MALICIOUS_RED_LIGHT
+        tints = {
+            "malicious": (red, 0.32 if dark else 0.38),
+            "suspicious": (_SUSPICIOUS_TINT, 0.34 if dark else 0.32),
+        }
+        gray = mix(colors.fg, colors.bg, 0.4)
+        # Quiet blue-gray: cyan was too loud.
+        not_found = mix(colors.info, gray, _NOT_FOUND_GRAY)
+        hover = mix(field, colors.fg, 0.06)
+        selected = selection_color(style)
+        # Readable on the hover gray.
+        texts = {
+            "clean": readable(colors.success, hover, colors.fg),
+            "not-found": readable(not_found, hover, colors.fg),
+            "error": readable(gray, hover, colors.fg),
+        }
+        self.tree.tag_configure("hover", background=hover)
+        self.tree.tag_configure("selected", background=selected)
+        for tag, (color, strength) in tints.items():
+            self.tree.tag_configure(tag, background=mix(field, color, strength))
+            self.tree.tag_configure(f"{tag}-hover", background=mix(field, color, strength + 0.08))
+            chosen = mix(field, color, strength + (_SELECTED_TINT_DARK if dark else _SELECTED_TINT_LIGHT))
+            text = colors.fg if contrast(colors.fg, chosen) >= READABLE else colors.bg
+            self.tree.tag_configure(f"{tag}-selected", background=chosen, foreground=text)
+        for tag, color in texts.items():
+            self.tree.tag_configure(tag, foreground=color)
+            self.tree.tag_configure(f"{tag}-hover", foreground=color, background=hover)
+            on_selected = readable(mix(color, colors.fg, 0.35), selected, colors.fg)
+            self.tree.tag_configure(f"{tag}-selected", foreground=on_selected, background=selected)
+        # Filters in verdict colors.
+        filters = {
+            ThreatLevel.MALICIOUS: red,
+            ThreatLevel.SUSPICIOUS: _SUSPICIOUS_ORANGE,
+            ThreatLevel.CLEAN: colors.success,
+            ThreatLevel.NOT_FOUND: not_found,
+            ThreatLevel.ERROR: gray,
+        }
+        outlines = {str(level): readable(color, colors.bg, colors.fg) for level, color in filters.items()}
+        for value, color in outlines.items():
+            self._chips[value][0].configure(bootstyle=f"{color}-outline-toolbutton")
+        # All: light gray when chosen.
+        all_style = self._chips[_ALL][0].cget("style")
+        style.configure(all_style, foreground=colors.fg, bordercolor=colors.fg)
+        fill = mix(colors.bg, colors.fg, 0.2 if dark else 0.14)
+        chosen = {"background": fill, "lightcolor": fill, "darkcolor": fill, "bordercolor": colors.fg}
+        for option, color in chosen.items():
+            _replace_states(style, all_style, option, "selected", ("selected", "!disabled", color))
+        # Hover: a faint wash.
+        washes = {value: (color, 0.16 if dark else 0.1) for value, color in outlines.items()}
+        washes[_ALL] = (colors.fg, 0.07 if dark else 0.05)
+        for value, (color, strength) in washes.items():
+            chip_style = self._chips[value][0].cget("style")
+            wash = mix(colors.bg, color, strength)
+            for option in ("background", "lightcolor", "darkcolor"):
+                _replace_states(style, chip_style, option, "hover", ("hover", "!selected", "!disabled", wash))
+        # A shade off, so it's visible.
+        style.configure("Vertical.TPanedwindow", background=mix(colors.bg, colors.fg, 0.14))
+
+    # -- search --------------------------------------------------------------
+
+    def _on_search_typed(self) -> None:
+        if self.search_var.get():
+            self.placeholder.place_forget()
+        else:
+            self.placeholder.place(x=self._px(6), rely=0.5, anchor=tk.W)
+        if self.search_var.get().strip().casefold() != self._rows.query:  # not for a trailing space
+            self.search()
+
+    def search(self) -> None:
+        self._rows.query = self.search_var.get().strip().casefold()
+        self._refilter()
+
+    # -- table and filters ---------------------------------------------------
+
+    def show_rows(self, rows: Iterable[Row]) -> None:
+        """show_row for many rows, laying out a sorted table once at the end rather than per row."""
+        sort, self._rows.sort = self._rows.sort, None
         try:
-            widget = loader.load(ui_file, self.root)
+            for row in rows:
+                self.show_row(row)
         finally:
-            ui_file.close()
-        if widget is None:
-            raise RuntimeError(f"Unable to load UI file: {ui_path}")
-        return widget
+            self._rows.sort = sort
+        if sort is not None:
+            self._reorder()
 
-    def _bind_widgets(self) -> None:
-        self.top_bar = self._require(QWidget, "topBar")
-        self.toolbar = self._require(QWidget, "toolbar")
-        self.content_pane = self._require(QWidget, "contentPane")
-        self.status_bar = self._require(QWidget, "statusBar")
-        self.app_title = self._require(QLabel, "appTitle")
-        self._api_status_lbl = self._require(QLabel, "apiStatusLabel")
-        self._upload_indicator_lbl = self._require(QLabel, "uploadIndicatorLabel")
-        self._progress_lbl = self._require(QLabel, "progressLabel")
-        self._search_edit = self._require(QLineEdit, "searchEdit")
-        self.table = self._require(DropTableView, "resultsTable")
-        self.set_api_key_btn = self._require(QPushButton, "setApiKeyButton")
-        self.clear_cache_btn = self._require(QPushButton, "clearCacheButton")
-        self.advanced_btn = self._require(QPushButton, "advancedButton")
-        self.add_menu_btn = self._require(QToolButton, "addItemButton")
-        self.remove_btn = self._require(QPushButton, "removeSelectedButton")
-        self.clear_btn = self._require(QPushButton, "clearListButton")
-        self.upload_action_btn = self._require(QPushButton, "uploadButton")
-        self.scan_btn = self._require(QPushButton, "scanButton")
-        self.report_btn = self._require(QPushButton, "reportButton")
-        self.progress_bar = self._require(QProgressBar, "progressBar")
+    def show_row(self, row: Row) -> None:
+        values = (row.name, row.kind.label, row.hits, row.status)
+        level = row.threat_level
+        self._row_tag[row.iid] = _ROW_TAG.get(level, "")
+        tags = self._tags(row.iid)
+        if self.tree.exists(row.iid):
+            self.tree.item(row.iid, values=values, tags=tags)
+        else:
+            self.tree.insert("", tk.END, iid=row.iid, values=values, tags=tags)
+        self._rows.update(row.iid, level, sort_keys(row), search_text(row))
+        self._sync_visibility(row.iid)
 
-        title_font = self.app_title.font()
-        title_font.setBold(True)
-        self.app_title.setFont(title_font)
-        self._api_status_lbl.setObjectName("subtleText")
-        self._api_status_lbl.setContentsMargins(12, 6, 0, 0)
-        self._upload_indicator_lbl.setObjectName("accentText")
-        self._progress_lbl.setObjectName("statusText")
-        self.clear_cache_btn.setObjectName("dangerButton")
-        self.upload_action_btn.setObjectName("accentButton")
-        self.scan_btn.setObjectName("primaryButton")
-        self.report_btn.setObjectName("successButton")
-        self.scan_btn.setMinimumWidth(70)
-        self.progress_bar.setVisible(False)
-        self.report_btn.setEnabled(False)
-        self.upload_action_btn.setVisible(False)
+    def _sync_visibility(self, iid: str) -> None:
+        """Show, hide, or move one row after it was added or its verdict changed."""
+        hidden = iid in self._hidden
+        if not self._rows.shows(iid):
+            if not hidden:
+                self.tree.detach(iid)
+                self._hidden.add(iid)
+        elif hidden or self._rows.sort is not None:  # back, or may need re-sorting
+            if not hidden:
+                self.tree.detach(iid)
+            self.tree.move(iid, "", self._rows.index_among(iid, self.tree.get_children()))
+            self._hidden.discard(iid)
+        self._update_empty_state()
 
-    def _build_table(self, on_drop_files: Callable[[list[str]], None]) -> None:
-        self.results_model = ResultsTableModel(self.central_widget)
-        self.proxy_model = ResultsFilterProxyModel(self.central_widget)
-        self.proxy_model.setSourceModel(self.results_model)
+    def _on_filter(self) -> None:
+        value = self.filter_var.get()
+        current = str(self._rows.level) if self._rows.level is not None else _ALL
+        if value == current and value != _ALL:  # a second click turns it off
+            value = _ALL
+            self.filter_var.set(value)
+        self._rows.level = ThreatLevel(value) if value else None
+        self._refilter()
 
-        self.table.setModel(self.proxy_model)
-        self.table.drop_received.connect(on_drop_files)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(0, self.table._TYPE_WIDTH)
-        self.table.setColumnWidth(2, self.table._STATUS_WIDTH)
-        self.table.setItemDelegateForColumn(2, StatusDelegate(self.table))
+    def _refilter(self) -> None:
+        self._reorder()
+        # Tk sends no <<TreeviewSelect>> for hidden rows.
+        self.root.on_select()
+        if (focus := self.tree.focus()) and focus not in self._hidden:
+            self.tree.see(focus)
 
-        self._search_edit.textChanged.connect(self.proxy_model.set_search_text)
+    def _on_sort(self, column: str) -> None:
+        self._rows.toggle_sort(column)
+        column, reverse = self._rows.sort or (None, False)
+        for name, heading in self._headings.items():
+            self.tree.heading(name, text=heading + (("  ▲" if reverse else "  ▼") if name == column else ""))
+        self._reorder()
+        if focus := self.tree.focus():
+            self.tree.see(focus)
 
-    def _build_actions(
-        self,
-        *,
-        on_clear_cache: Callable[[], None],
-        on_set_api_key: Callable[[], None],
-        on_add_files: Callable[[], None],
-        on_add_hashes: Callable[[], None],
-        on_remove_selected: Callable[[], None],
-        on_clear_items: Callable[[], None],
-        on_advanced: Callable[[], None],
-        on_scan: Callable[[], None],
-        on_upload: Callable[[], None],
-        on_generate_report: Callable[[], None],
-        on_copy_value: Callable[[str], None],
-    ) -> None:
-        self.set_api_key_action = QAction("Set API Key", self.root)
-        self.set_api_key_action.triggered.connect(on_set_api_key)
+    def _reorder(self) -> None:
+        self._set_hover(None)
+        every, shown = self._rows.all(), self._rows.shown()
+        if every:
+            self.tree.detach(*every)
+        for iid in shown:
+            self.tree.move(iid, "", tk.END)
+        self._hidden = set(every) - set(shown)
+        self._show_selection()  # a hidden row comes back selected
+        self._update_empty_state()
 
-        self.clear_cache_action = QAction("Clear Cache", self.root)
-        self.clear_cache_action.triggered.connect(on_clear_cache)
+    def delete_rows(self, iids: list[str]) -> None:
+        if iids:
+            self.tree.delete(*iids)  # detached rows too
+        self._rows.remove(iids)
+        self._hidden.difference_update(iids)
+        for iid in iids:
+            self._row_tag.pop(iid, None)
+        if self._hover in iids:
+            self._hover = None
+        self._selected.difference_update(iids)
+        self._update_empty_state()
 
-        self.advanced_action = QAction("Advanced...", self.root)
-        self.advanced_action.triggered.connect(on_advanced)
+    def delete_all(self) -> None:
+        self.delete_rows(self._rows.all())
 
-        self.add_files_action = QAction("Add File(s)...", self.root)
-        self.add_files_action.triggered.connect(on_add_files)
+    def _update_empty_state(self) -> None:
+        # Runs per row added: counts, not get_children().
+        if len(self._rows) > len(self._hidden):
+            message = None
+        elif len(self._rows):
+            message = _NO_MATCH if self._rows.query else _EMPTY_FILTERED
+        elif self._has_key:
+            message = _EMPTY
+        else:
+            message = _NO_KEY
+        if message == self._empty_message:
+            return
+        self._empty_message = message
+        if message is None:
+            self.empty_label.place_forget()
+        else:
+            self.empty_label.configure(text=message, cursor="hand2" if message == _NO_KEY else "")
+            self.empty_label.place(relx=0.5, rely=0.45, anchor=tk.CENTER)
 
-        self.add_hashes_action = QAction("Add Hash(es)...", self.root)
-        self.add_hashes_action.triggered.connect(on_add_hashes)
+    def _on_empty_click(self, _event: tk.Event) -> None:
+        if self._empty_message == _NO_KEY:
+            self.root.on_setup()
 
-        self.remove_selected_action = QAction("Remove Selected", self.table)
-        self.remove_selected_action.setShortcut(QKeySequence.StandardKey.Delete)
-        self.remove_selected_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        self.remove_selected_action.triggered.connect(on_remove_selected)
-        self.table.addAction(self.remove_selected_action)
+    def set_has_key(self, has_key: bool) -> None:
+        self._has_key = has_key
+        self._update_empty_state()
 
-        self.copy_value_action = QAction("Copy Value", self.table)
-        self.copy_value_action.setShortcut(QKeySequence.StandardKey.Copy)
-        self.copy_value_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        self.copy_value_action.triggered.connect(lambda: self.copy_selected_value(on_copy_value))
-        self.table.addAction(self.copy_value_action)
+    def selected_iids(self) -> list[str]:
+        return list(self.tree.selection())
 
-        self.clear_items_action = QAction("Clear List", self.root)
-        self.clear_items_action.setShortcut(QKeySequence("Ctrl+L"))
-        self.clear_items_action.triggered.connect(on_clear_items)
-        self.root.addAction(self.clear_items_action)
+    def set_counts(self, counts: Counter[ThreatLevel]) -> None:
+        for value, (chip, caption) in self._chips.items():
+            count = counts.get(ThreatLevel(value), 0) if value else len(self._rows)
+            chip.configure(text=f"{caption}  {count}")
 
-        self.scan_action = QAction("Scan", self.root)
-        self.scan_action.setShortcut(QKeySequence("Ctrl+Shift+S"))
-        self.scan_action.triggered.connect(on_scan)
-        self.root.addAction(self.scan_action)
+    # -- details drawer ------------------------------------------------------
 
-        self.upload_action = QAction("Upload", self.root)
-        self.upload_action.setShortcut(QKeySequence("Ctrl+Shift+U"))
-        self.upload_action.triggered.connect(on_upload)
-        self.root.addAction(self.upload_action)
+    def _on_details_resize(self, event: tk.Event) -> None:
+        """Fit as many columns of fields as the width allows, and wrap their text to the column."""
+        # Padding, then column widths and gaps.
+        room = event.width - self._px(28) - self._identity_width - self._px(24)
+        columns = max(1, min(4, room // self._field_width))
+        self._field_wrap = max(self._px(100), room // columns - self._px(20))
+        if columns != self._field_columns:
+            self._field_columns = columns
+            self._details_content = None  # rebuild
+            self.show_details(*self._shown_details)
+        else:
+            for label in self._value_labels:
+                label.configure(wraplength=self._field_wrap)
+        self._show_details_scrollbar()
 
-        self.report_action = QAction("Generate Report", self.root)
-        self.report_action.setShortcut(QKeySequence("Ctrl+Shift+R"))
-        self.report_action.triggered.connect(on_generate_report)
-        self.root.addAction(self.report_action)
+    def _show_details_scrollbar(self) -> None:
+        """Show the scrollbar whenever the details overflow, not only on hover."""
+        overflows = self.details.winfo_height() > self.details.container.winfo_height()
+        if overflows != bool(self.details.vbar.winfo_manager()):
+            if overflows:
+                self.details.show_scrollbars()
+            else:
+                self.details.hide_scrollbars()
 
-        add_menu = QMenu(self.add_menu_btn)
-        add_menu.addAction(self.add_files_action)
-        add_menu.addAction(self.add_hashes_action)
-        self.add_menu_btn.setMenu(add_menu)
+    def show_details(self, row: Row | None, selected: int) -> None:
+        """Show one row's details, or how many are selected; unchanged ones aren't rebuilt, keeping the scroll."""
+        self._shown_details = (row, selected)
+        shown = (row.iid, row.status, row.result) if row is not None else None
+        content = (shown, selected)
+        if content == self._details_content:
+            return
+        self._details_content = content
+        for child in self.details.winfo_children():
+            child.destroy()
+        self.details.yview_moveto(0)
+        self._value_labels = []
+        if row is None:
+            text = f"{selected} items selected" if selected > 1 else "Select an item to see its details"
+            ttk.Label(self.details, text=text, style="Muted.TLabel").pack(anchor=tk.W, pady=self._px((4, 0)))
+        else:
+            self._fill_details(row)
+        # ScrolledFrame binds the wheel on <Enter>.
+        self.details.enable_scrolling()
 
-    def _wire_buttons(
-        self,
-        *,
-        on_clear_cache: Callable[[], None],
-        on_set_api_key: Callable[[], None],
-        on_remove_selected: Callable[[], None],
-        on_clear_items: Callable[[], None],
-        on_advanced: Callable[[], None],
-        on_scan: Callable[[], None],
-        on_upload: Callable[[], None],
-        on_generate_report: Callable[[], None],
-    ) -> None:
-        del on_clear_cache, on_set_api_key, on_remove_selected, on_clear_items, on_advanced, on_scan, on_upload, on_generate_report
-        self.set_api_key_btn.clicked.connect(self.set_api_key_action.trigger)
-        self.clear_cache_btn.clicked.connect(self.clear_cache_action.trigger)
-        self.advanced_btn.clicked.connect(self.advanced_action.trigger)
-        self.remove_btn.clicked.connect(self.remove_selected_action.trigger)
-        self.clear_btn.clicked.connect(self.clear_items_action.trigger)
-        self.scan_btn.clicked.connect(self.scan_action.trigger)
-        self.upload_action_btn.clicked.connect(self.upload_action.trigger)
-        self.report_btn.clicked.connect(self.report_action.trigger)
+    def _fill_details(self, row: Row) -> None:
+        body = ttk.Frame(self.details)
+        body.pack(fill=tk.X)
+        body.columnconfigure(0, minsize=self._identity_width)
+        for column in range(1, self._field_columns + 1):
+            body.columnconfigure(column, weight=1, uniform="fields")
 
-    def bind_state(self, state: UiState) -> None:
-        state.api_status_changed.connect(self.set_api_status_text)
-        state.upload_indicator_changed.connect(self.set_upload_indicator_text)
-        state.progress_text_changed.connect(self.set_progress_text)
-        state.controls_enabled_changed.connect(self.set_controls_enabled)
-        state.scan_button_enabled_changed.connect(self.set_scan_button_enabled)
-        state.report_button_enabled_changed.connect(self.set_report_button_enabled)
-        state.upload_button_visible_changed.connect(self.show_upload_button)
-        state.upload_button_enabled_changed.connect(self.set_upload_button_enabled)
-        state.progress_changed.connect(self.set_progress)
+        fields = self._fields(row)
+        identity = ttk.Frame(body)
+        rows = math.ceil(len(fields) / self._field_columns)  # fields always has the verdict
+        identity.grid(row=0, column=0, rowspan=rows, sticky=tk.NW, padx=self._px((0, 24)))
+        is_hash = row.kind is ScanTargetKind.HASH
+        title = f"{hash_type(row.target.value)} hash" if is_hash else row.name
+        ttk.Label(identity, text=title, font=self.title_font, wraplength=self._identity_width).pack(anchor=tk.W)
+        if row.file_hash:
+            ttk.Label(
+                identity, text=row.file_hash, font=self.mono_font, style="Muted.TLabel", wraplength=self._identity_width
+            ).pack(anchor=tk.W, pady=self._px((2, 0)))
+        links = ttk.Frame(identity)
+        links.pack(anchor=tk.W, pady=self._px((8, 0)))
+        if row.link is not None:
+            open_link = link_button(links, "Open in VirusTotal ↗", self.root.on_open_link)
+            open_link.pack(side=tk.LEFT, padx=self._px((0, 14)))
+        quiet_link(links, self.root.on_copy, text=f"Copy {row.copy_what}").pack(side=tk.LEFT)
 
-    def _require[T: QWidget](self, expected_type: type[T], name: str) -> T:
-        widget = self.central_widget.findChild(expected_type, name)
-        if widget is None:
-            raise RuntimeError(f"Missing UI widget: {name}")
-        return widget
+        for index, (caption, value) in enumerate(fields):
+            cell = ttk.Frame(body)
+            row_index, column = divmod(index, self._field_columns)
+            cell.grid(row=row_index, column=column + 1, sticky=tk.NW, padx=self._px((0, 20)), pady=self._px((0, 8)))
+            ttk.Label(cell, text=caption, font=self.bold_font, style="Muted.TLabel").pack(anchor=tk.W)
+            value_label = ttk.Label(cell, text=value, wraplength=self._field_wrap)
+            value_label.pack(anchor=tk.W)
+            self._value_labels.append(value_label)
 
-    @Slot(str)
-    def set_api_status_text(self, text: str) -> None:
-        self._api_status_lbl.setText(text)
+    @staticmethod
+    def _fields(row: Row) -> list[tuple[str, str]]:
+        fields = [("Verdict", row.status)]
+        result = row.result
+        if result is not None:
+            if result.reason:
+                fields.append(("Why", result.reason))
+            if result.status is ResultStatus.OK:
+                breakdown = (
+                    f"{result.malicious} malicious · {result.suspicious} suspicious\n"
+                    f"{result.harmless} harmless · {result.undetected} undetected"
+                )
+                fields.append(("Detections", breakdown))
+            fields += [(detail_label(key), value) for key, value in result.details.items()]
+            if result.status is ResultStatus.ERROR:
+                fields.append(("Error", result.message))
+        if row.kind is ScanTargetKind.FILE:
+            fields.append(("Location", str(Path(row.target.value).parent)))
+        return fields
 
-    @Slot(str)
-    def set_upload_indicator_text(self, text: str) -> None:
-        self._upload_indicator_lbl.setText(text)
+    # -- bottom bar and busy state -------------------------------------------
 
-    @Slot(str)
-    def set_progress_text(self, text: str) -> None:
-        self._progress_text = text
-        self._progress_lbl.setText(text)
-
-    def get_progress_text(self) -> str:
-        return self._progress_text
-
-    @Slot(bool)
-    def set_scan_button_enabled(self, enabled: bool) -> None:
-        self.scan_action.setEnabled(enabled)
-        self.scan_btn.setEnabled(enabled)
-
-    def _disconnect_scan_button(self) -> None:
-        try:
-            self.scan_action.triggered.disconnect()
-        except RuntimeError:
-            pass
-
-    def set_scan_button_scan(self, on_scan: Callable[[], None]) -> None:
-        self.scan_btn.setObjectName("primaryButton")
-        self.scan_btn.setText("Scan")
-        self.scan_action.setText("Scan")
-        self.scan_action.setEnabled(True)
-        self._disconnect_scan_button()
-        self.scan_action.triggered.connect(on_scan)
-        self.scan_btn.setEnabled(True)
-        _refresh_style(self.scan_btn)
-
-    def set_scan_button_cancel(self, on_cancel: Callable[[], None]) -> None:
-        self.scan_btn.setObjectName("dangerButton")
-        self.scan_btn.setText("Cancel")
-        self.scan_action.setText("Cancel")
-        self.scan_action.setEnabled(True)
-        self._disconnect_scan_button()
-        self.scan_action.triggered.connect(on_cancel)
-        self.scan_btn.setEnabled(True)
-        _refresh_style(self.scan_btn)
-
-    @Slot(bool)
-    def set_report_button_enabled(self, enabled: bool) -> None:
-        self.report_action.setEnabled(enabled)
-        self.report_btn.setEnabled(enabled)
-
-    @Slot(bool)
-    def set_controls_enabled(self, enabled: bool) -> None:
-        self.set_api_key_action.setEnabled(enabled)
-        self.clear_cache_action.setEnabled(enabled)
-        self.advanced_action.setEnabled(enabled)
-        self.remove_selected_action.setEnabled(enabled)
-        self.clear_items_action.setEnabled(enabled)
-        self.add_menu_btn.setEnabled(enabled)
-        self.remove_btn.setEnabled(enabled)
-        self.clear_btn.setEnabled(enabled)
-        self.set_api_key_btn.setEnabled(enabled)
-        self.clear_cache_btn.setEnabled(enabled)
-        self.advanced_btn.setEnabled(enabled)
-
-    @Slot(bool)
-    def show_upload_button(self, visible: bool) -> None:
-        self.upload_action_btn.setVisible(visible)
-
-    @Slot(bool)
-    def set_upload_button_enabled(self, enabled: bool) -> None:
-        self.upload_action.setEnabled(enabled)
-        self.upload_action_btn.setEnabled(enabled)
-
-    @Slot(int, int)
-    def set_progress(self, completed: int, total: int) -> None:
+    def set_progress(self, done: int, total: int) -> None:
         if total <= 0:
-            self.progress_bar.setVisible(False)
-            self.progress_bar.setMaximum(1)
-            self.progress_bar.setValue(0)
-            self.progress_bar.setFormat("")
+            self.progress.pack_forget()
             return
-        self.progress_bar.setVisible(True)
-        self.progress_bar.setMaximum(total)
-        clamped = min(completed, total)
-        self.progress_bar.setValue(clamped)
-        self.progress_bar.setFormat(f"{clamped}/{total}")
+        if not self.progress.winfo_manager():
+            self.progress.pack(side=tk.LEFT, padx=self._px((0, 10)), before=self.status_label)
+        self.progress.configure(maximum=total, value=min(done, total))
 
-    def has_selection(self) -> bool:
-        selection_model = self.table.selectionModel()
-        return selection_model is not None and selection_model.hasSelection()
+    def set_busy(self, busy: bool) -> None:
+        state = tk.DISABLED if busy else tk.NORMAL
+        for widget in (*self.source_buttons, self.clear_btn, self.report_btn, self.settings_btn):  # search still works
+            widget.configure(state=state)
+        self.scan_btn.configure(text="Cancel" if busy else "Scan", state=tk.NORMAL)
 
-    @property
-    def separator_width(self) -> int:
-        return max(72, self.root.width())
+    def set_canceling(self) -> None:
+        self.scan_btn.configure(state=tk.DISABLED)
 
-    def add_item(self, item_type: str, value: str) -> bool:
-        return self.results_model.add_item(item_type, value, f"I{next(self._iid_counter)}")
-
-    def _selected_iids(self) -> list[str]:
-        iids: list[str] = []
-        for index in self._selected_source_rows():
-            if iid := self.results_model.get_iid_for_row(index.row()):
-                iids.append(iid)
-        return iids
-
-    def _selected_source_rows(self, *, preferred_column: int = 0) -> list[QModelIndex]:
-        selection_model = self.table.selectionModel()
-        if selection_model is None:
-            return []
-        proxy_rows = selection_model.selectedRows(preferred_column)
-        if not proxy_rows:
-            current_index = selection_model.currentIndex()
-            if current_index.isValid():
-                proxy_rows = [self.proxy_model.index(current_index.row(), preferred_column)]
-        return [self.proxy_model.mapToSource(proxy_index) for proxy_index in proxy_rows if proxy_index.isValid()]
-
-    def remove_selected(self) -> list[tuple[str, str]]:
-        return self.results_model.remove_rows_by_iids(self._selected_iids())
-
-    def copy_selected_value(self, on_copy_value: Callable[[str], None]) -> None:
-        source_rows = self._selected_source_rows(preferred_column=1)
-        if not source_rows:
-            return
-        source_index = source_rows[0]
-        value = self.results_model.data(self.results_model.index(source_index.row(), 1))
-        if value is not None:
-            on_copy_value(str(value))
-
-    def clear_items(self) -> None:
-        self.results_model.clear()
-
-    def item_count(self) -> int:
-        return self.results_model.item_count()
-
-    def collect_pending_entries(self) -> list[PendingScanEntry]:
-        return self.results_model.collect_pending_entries()
-
-    def result_keys_in_order(self) -> list[tuple[str, str]]:
-        return self.results_model.result_keys_in_order()
-
-    def set_row_status(self, iid: str, status: str) -> None:
-        self.results_model.set_row_status(iid, status)
-
-    def mark_rows_status_if_current(self, iids: list[str], from_status: str, to_status: str) -> None:
-        self.results_model.mark_rows_status_if_current(iids, from_status, to_status)
-
-    def has_uploadable_undetected(self) -> bool:
-        return self.results_model.has_uploadable_undetected()
-
-    def undetected_files(self, selected_only: bool = False) -> list[tuple[str, str]]:
-        iids = self._selected_iids() if selected_only else None
-        return self.results_model.undetected_files(iids)
+    def set_upload_button(self, visible: bool, enabled: bool) -> None:
+        if visible and not self.upload_btn.winfo_manager():
+            self.upload_btn.pack(side=tk.RIGHT, padx=self._px((0, 8)), before=self.clear_btn)
+        elif not visible:
+            self.upload_btn.pack_forget()
+        self.upload_btn.configure(state=tk.NORMAL if enabled else tk.DISABLED)

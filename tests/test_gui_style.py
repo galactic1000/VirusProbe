@@ -1,154 +1,187 @@
-from __future__ import annotations
+import threading
+import tkinter as tk
 
 import pytest
+from jeepney.low_level import MessageType
 
-from gui.style import (
-    _DARK_THEME,
-    _LIGHT_THEME,
-    _apply_windows_titlebar_mode,
-    _linux_prefers_dark_mode,
-    _macos_prefers_dark_mode,
-    _system_prefers_dark_mode,
-    _windows_prefers_dark_mode,
-    apply_theme,
-    apply_titlebar_theme,
-    theme_name,
+from gui import style
+from gui.style import light_or_dark, system_prefers_dark
+
+
+@pytest.mark.parametrize(("mode", "system_dark", "expected"), [
+    ("dark", False, "dark"),
+    ("light", True, "light"),
+    ("auto", True, "dark"),
+    ("auto", False, "light"),
+    ("auto", None, "dark"),  # can't be read
+])
+def test_light_or_dark(mocker, mode, system_dark, expected) -> None:
+    mocker.patch("gui.style.system_prefers_dark", return_value=system_dark)
+    assert light_or_dark(mode) == expected
+
+
+def _session_bus(mocker, **connect):
+    """A stand-in for jeepney's D-Bus connection."""
+    bus = mocker.MagicMock()
+    bus.__enter__.return_value = bus
+    mocker.patch("gui.style.open_dbus_connection", return_value=bus, **connect)
+    mocker.patch("gui.style.Proxy")  # subscribing to the portal's signals
+    return bus
+
+
+def _reply(mocker, kind, body):
+    return mocker.Mock(header=mocker.Mock(message_type=kind), body=(body,))
+
+
+@pytest.mark.parametrize(("reply", "expected"), [
+    ((MessageType.method_return, ("v", ("u", 1))), True),
+    ((MessageType.method_return, ("v", ("u", 2))), False),
+    ((MessageType.method_return, ("v", ("u", 0))), False),  # no preference: GNOME's Light
+    ((MessageType.error, "org.freedesktop.DBus.Error.ServiceUnknown"), None),  # no portal
+])
+def test_linux_asks_the_desktop_portal(monkeypatch, mocker, reply, expected) -> None:
+    monkeypatch.setattr("gui.style.sys.platform", "linux")
+    _session_bus(mocker).send_and_get_reply.return_value = _reply(mocker, *reply)
+    assert system_prefers_dark() is expected
+
+
+@pytest.mark.parametrize(
+    "error",
+    [KeyError("DBUS_SESSION_BUS_ADDRESS"), ConnectionRefusedError(), TimeoutError(), ValueError(), RuntimeError()],
 )
+def test_linux_without_a_session_bus_or_answer(monkeypatch, mocker, error) -> None:
+    monkeypatch.setattr("gui.style.sys.platform", "linux")
+    _session_bus(mocker).send_and_get_reply.side_effect = error
+    assert system_prefers_dark() is None
+    _session_bus(mocker, side_effect=error)
+    assert system_prefers_dark() is None
 
 
-@pytest.mark.parametrize(("mode", "expected"), [
-    ("dark", _DARK_THEME),
-    ("light", _LIGHT_THEME),
+def test_nothing_to_ask_elsewhere(monkeypatch) -> None:
+    monkeypatch.setattr("gui.style.sys.platform", "sunos5")
+    assert system_prefers_dark() is None
+
+
+@pytest.mark.parametrize(("answers", "expected"), [
+    ({"winfo": 1}, True),  # Tk 9.1
+    ({"wm": 1}, True),  # Tk 9.0
+    ({"wm": 0}, False),
+    ({}, None),  # a Tk with neither
 ])
-def test_theme_name_explicit(mode, expected) -> None:
-    assert theme_name(mode) == expected
+def test_mac_asks_tk(monkeypatch, mocker, answers, expected) -> None:
+    def call(command, *_args):
+        if command not in answers:
+            raise tk.TclError(f'unknown "{command}" option')
+        return answers[command]
+
+    monkeypatch.setattr("gui.style.sys.platform", "darwin")
+    root = mocker.Mock()
+    root.tk.call.side_effect = call
+    mocker.patch("gui.style.Style.get_instance", return_value=mocker.Mock(master=root))
+    assert system_prefers_dark() is expected
 
 
-@pytest.mark.parametrize(("dark_returns", "expected"), [
-    (True, _DARK_THEME),
-    (False, _LIGHT_THEME),
-])
-def test_theme_name_auto(mocker, dark_returns, expected) -> None:
-    mocker.patch("gui.style._system_prefers_dark_mode", return_value=dark_returns)
-    assert theme_name("auto") == expected
+def test_mac_cannot_tell_before_the_window_exists(monkeypatch, mocker) -> None:
+    monkeypatch.setattr("gui.style.sys.platform", "darwin")
+    mocker.patch("gui.style.Style.get_instance", return_value=None)
+    assert system_prefers_dark() is None
 
 
-def test_system_dark_windows(monkeypatch, mocker) -> None:
-    monkeypatch.setattr("gui.style.IS_WINDOWS", True)
-    monkeypatch.setattr("gui.style.IS_MACOS", False)
-    monkeypatch.setattr("gui.style.IS_LINUX", False)
-    mocker.patch("gui.style._windows_prefers_dark_mode", return_value=True)
-    assert _system_prefers_dark_mode() is True
+@pytest.mark.skipif(not style.sys.platform.startswith("win"), reason="reads the Windows registry")
+@pytest.mark.parametrize(("value", "expected"), [(0, True), (1, False)])
+def test_windows_registry(monkeypatch, mocker, value, expected) -> None:
+    mocker.patch("winreg.OpenKey")
+    mocker.patch("winreg.QueryValueEx", return_value=(value, 4))
+    monkeypatch.setattr("gui.style.sys.platform", "win32")
+    assert system_prefers_dark() is expected
 
 
-def test_system_dark_macos(monkeypatch, mocker) -> None:
-    monkeypatch.setattr("gui.style.IS_WINDOWS", False)
-    monkeypatch.setattr("gui.style.IS_MACOS", True)
-    monkeypatch.setattr("gui.style.IS_LINUX", False)
-    mocker.patch("gui.style._macos_prefers_dark_mode", return_value=True)
-    assert _system_prefers_dark_mode() is True
+@pytest.mark.skipif(not style.sys.platform.startswith("win"), reason="reads the Windows registry")
+@pytest.mark.parametrize("missing", ["OpenKey", "QueryValueEx"])
+def test_windows_registry_missing(mocker, missing) -> None:
+    mocker.patch("winreg.OpenKey")
+    mocker.patch("winreg.QueryValueEx")
+    mocker.patch(f"winreg.{missing}", side_effect=OSError)
+    assert system_prefers_dark() is False
 
 
-def test_system_dark_linux(monkeypatch, mocker) -> None:
-    monkeypatch.setattr("gui.style.IS_WINDOWS", False)
-    monkeypatch.setattr("gui.style.IS_MACOS", False)
-    monkeypatch.setattr("gui.style.IS_LINUX", True)
-    mocker.patch("gui.style._linux_prefers_dark_mode", return_value=False)
-    assert _system_prefers_dark_mode() is False
+@pytest.mark.parametrize(("platform", "follow"), [("win32", "_windows_theme"), ("linux", "_linux_theme")])
+def test_watch_reports_each_switch_once(monkeypatch, mocker, platform, follow) -> None:
+    monkeypatch.setattr("gui.style.sys.platform", platform)
+    mocker.patch(f"gui.style.{follow}", return_value=iter([False, False, True, True]))
+    calls = []
+    style.watch_system_theme(calls.append)
+    for thread in threading.enumerate():
+        if thread.name == "theme-watch":
+            thread.join(2)
+    assert calls == [True]
 
 
-def test_system_dark_unknown_platform(monkeypatch) -> None:
-    monkeypatch.setattr("gui.style.IS_WINDOWS", False)
-    monkeypatch.setattr("gui.style.IS_MACOS", False)
-    monkeypatch.setattr("gui.style.IS_LINUX", False)
-    assert _system_prefers_dark_mode() is False
+@pytest.mark.skipif(not style.sys.platform.startswith("win"), reason="watches the Windows registry")
+def test_windows_theme_is_read_again_after_each_change(mocker) -> None:
+    mocker.patch("winreg.OpenKey")
+    mocker.patch("winreg.QueryValueEx", side_effect=[(1, 4), (0, 4), (0, 4)])
+    notify = mocker.patch("gui.style.ctypes").windll.advapi32.RegNotifyChangeKeyValue
+    notify.side_effect = [0, 0, 6]  # two changes, then the key is gone
+    assert list(style._windows_theme()) == [False, True, True]
+    assert notify.call_args.args[1:] == (False, 4, None, False)  # this key only, synchronously
 
 
-@pytest.mark.parametrize(("registry_value", "expected"), [
-    (0, True),
-    (1, False),
-])
-def test_windows_dark_mode(mocker, registry_value, expected) -> None:
-    mocker.patch("winreg.OpenKey", return_value=mocker.MagicMock())
-    mocker.patch("winreg.QueryValueEx", return_value=(registry_value, None))
-    assert _windows_prefers_dark_mode() is expected
+def test_linux_theme_follows_the_portals_color_scheme_signals(mocker) -> None:
+    bus = _session_bus(mocker)
+    bus.send_and_get_reply.return_value = _reply(mocker, MessageType.method_return, ("v", ("u", 0)))
+    bus.recv_until_filtered.side_effect = [
+        mocker.Mock(body=("org.freedesktop.appearance", "accent-color", ("(ddd)", (0, 0, 1)))),
+        mocker.Mock(body=("org.freedesktop.appearance", "color-scheme", ("u", 1))),
+        ConnectionResetError(),  # the session ended
+    ]
+    assert list(style._linux_theme()) == [False, True]
+    rule = style.Proxy.return_value.AddMatch.call_args.args[0]
+    assert "member='SettingChanged'" in rule.serialise()
+    assert "arg0='org.freedesktop.appearance'" in rule.serialise()
 
 
-def test_windows_dark_mode_exception(mocker) -> None:
-    mocker.patch("winreg.OpenKey", side_effect=OSError("no key"))
-    assert _windows_prefers_dark_mode() is False
+def test_linux_theme_without_a_session_bus(mocker) -> None:
+    _session_bus(mocker, side_effect=KeyError("DBUS_SESSION_BUS_ADDRESS"))
+    assert list(style._linux_theme()) == []
 
 
-def test_macos_dark_mode_true(mocker) -> None:
-    mocker.patch("gui.style.subprocess.run", return_value=mocker.MagicMock(returncode=0, stdout="Dark\n"))
-    assert _macos_prefers_dark_mode() is True
+def test_titlebar_is_left_alone_on_windows_without_one(monkeypatch, mocker) -> None:
+    monkeypatch.setattr("gui.style.sys.platform", "win32")
+    window = mocker.Mock()
+    window.wm_overrideredirect.return_value = True  # the right-click menu and notice
+    style.apply_titlebar_theme(window, "dark")
+    window.update_idletasks.assert_not_called()
 
 
-def test_macos_dark_mode_false_returncode(mocker) -> None:
-    mocker.patch("gui.style.subprocess.run", return_value=mocker.MagicMock(returncode=1))
-    assert _macos_prefers_dark_mode() is False
+@pytest.mark.parametrize("focused", [True, False])
+def test_titlebar_is_redrawn_in_its_focus_state(monkeypatch, mocker, focused) -> None:
+    monkeypatch.setattr("gui.style.sys.platform", "win32")
+    ctypes = mocker.patch("gui.style.ctypes")
+    ctypes.windll.user32.GetParent.return_value = 7
+    ctypes.windll.user32.GetForegroundWindow.return_value = 7 if focused else 8
+    window = mocker.Mock()
+    window.wm_overrideredirect.return_value = None
+    style.apply_titlebar_theme(window, "dark")
+    sent = ctypes.windll.user32.SendMessageW.call_args_list
+    assert [call.args[1:] for call in sent] == [(0x86, not focused, 0), (0x86, focused, 0)]  # ends as it was
 
 
-def test_macos_dark_mode_exception(mocker) -> None:
-    mocker.patch("gui.style.subprocess.run", side_effect=FileNotFoundError)
-    assert _macos_prefers_dark_mode() is False
+def test_titlebar_is_left_alone_on_linux(monkeypatch, mocker) -> None:
+    monkeypatch.setattr("gui.style.sys.platform", "linux")
+    window = mocker.Mock()
+    style.apply_titlebar_theme(window, "dark")
+    window.update_idletasks.assert_not_called()
+    window.wm_attributes.assert_not_called()
 
 
-@pytest.mark.parametrize(("stdout", "expected"), [
-    ("({'': ('(uint32 1)',)},)", True),
-    ("({'': ('(uint32 2)',)},)", False),
-    ("nothing useful", False),
-])
-def test_linux_dark_mode_stdout(mocker, stdout, expected) -> None:
-    mocker.patch("gui.style.subprocess.run", return_value=mocker.MagicMock(returncode=0, stdout=stdout))
-    assert _linux_prefers_dark_mode() is expected
-
-
-def test_linux_dark_mode_bad_returncode(mocker) -> None:
-    mocker.patch("gui.style.subprocess.run", return_value=mocker.MagicMock(returncode=1))
-    assert _linux_prefers_dark_mode() is False
-
-
-def test_linux_dark_mode_exception(mocker) -> None:
-    mocker.patch("gui.style.subprocess.run", side_effect=FileNotFoundError)
-    assert _linux_prefers_dark_mode() is False
-
-
-def test_apply_titlebar_theme_no_instance(mocker) -> None:
-    mocker.patch("gui.style.QApplication.instance", return_value=None)
-    apply_titlebar_theme(mocker.MagicMock())
-
-
-def test_apply_titlebar_theme_uses_mode(mocker) -> None:
-    mocker.patch("gui.style.QApplication.instance", return_value=mocker.MagicMock())
-    apply_impl = mocker.patch("gui.style._apply_windows_titlebar_mode")
-    mocker.patch("gui.style.is_dark_mode", return_value=True)
-    apply_titlebar_theme(mocker.MagicMock(), "dark")
-    apply_impl.assert_called_once()
-
-
-def test_apply_windows_titlebar_mode_noop_non_windows(monkeypatch, mocker) -> None:
-    monkeypatch.setattr("gui.style.IS_WINDOWS", False)
-    _apply_windows_titlebar_mode(mocker.MagicMock(), True)
-
-
-def test_apply_windows_titlebar_mode_on_windows(monkeypatch, mocker) -> None:
-    monkeypatch.setattr("gui.style.IS_WINDOWS", True)
-    widget = mocker.MagicMock()
-    widget.winId.return_value = 99999
-    _apply_windows_titlebar_mode(widget, True)
-
-
-def test_apply_theme_resets_stylesheet(mocker) -> None:
-    app = mocker.MagicMock()
-    style = mocker.MagicMock()
-    app.style.return_value = style
-    mocker.patch("gui.style.QApplication.instance", return_value=app)
-    titlebar = mocker.patch("gui.style.apply_titlebar_theme")
-    root = mocker.MagicMock()
-
-    apply_theme(root, "dark")
-
-    app.setPalette.assert_called_once_with(style.standardPalette())
-    app.setStyleSheet.assert_called_once_with("")
-    titlebar.assert_called_once_with(root, "dark")
+@pytest.mark.parametrize(("mode", "tk90"), [("light", "aqua"), ("dark", "darkaqua"), ("auto", "auto")])
+@pytest.mark.parametrize("new_tk", [True, False])
+def test_mac_titlebar_follows_the_setting(monkeypatch, mocker, mode, tk90, new_tk) -> None:
+    monkeypatch.setattr("gui.style.sys.platform", "darwin")
+    window = mocker.Mock()
+    window.wm_overrideredirect.return_value = None
+    if not new_tk:  # Tk 9.0 doesn't know 9.1's names
+        window.wm_attributes.side_effect = [tk.TclError("bad appearancename"), None]
+    style.apply_titlebar_theme(window, mode)
+    assert window.wm_attributes.call_args.args == ("-appearance", mode if new_tk else tk90)

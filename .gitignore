@@ -17,6 +17,7 @@ build/
 dist/
 *.egg-info/
 *.spec
+!scripts/*.spec
 
 # Coverage
 .coverage
@@ -29,3 +30,4 @@ htmlcov/
 
 # Cache files
 .cache/
+.pytest-tmp/

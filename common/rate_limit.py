@@ -1,30 +1,66 @@
-"""Shared rate-limiting primitives for VirusProbe services."""
-
-from __future__ import annotations
-
-import asyncio
 import time
-from collections import deque
+lazy import asyncio
+lazy import threading
+lazy from collections import deque
+lazy from collections.abc import Awaitable, Callable
+
+lazy import vt
+
+lazy from .api_errors import QUOTA_EXCEEDED_ERROR_CODE
+
+CANCEL_CHECK_INTERVAL = 0.25  # seconds between cancel checks while waiting
+QUOTA_RETRY_DELAY = 60.0  # VirusTotal's per-minute quota frees up within a minute
+
+
+class ScanCanceledError(Exception):
+    """The user canceled while this item was still in progress."""
+
+
+def is_canceled(cancel_event: threading.Event | None) -> bool:
+    return cancel_event is not None and cancel_event.is_set()
+
+
+def check_cancel(cancel_event: threading.Event | None) -> None:
+    if is_canceled(cancel_event):
+        raise ScanCanceledError
+
+
+async def sleep_with_cancel_async(seconds: float, cancel_event: threading.Event | None = None) -> None:
+    end = time.monotonic() + seconds
+    while (remaining := end - time.monotonic()) > 0:
+        check_cancel(cancel_event)
+        await asyncio.sleep(min(CANCEL_CHECK_INTERVAL, remaining))
+    check_cancel(cancel_event)
 
 
 class AsyncRateLimiter:
-
     def __init__(self, max_calls: int, period: float = 60.0) -> None:
         self._max_calls = max_calls
         self._period = period
         self._timestamps: deque[float] = deque()
-        self._lock = asyncio.Lock()
 
-    async def acquire(self) -> None:
+    async def acquire(self, cancel_event: threading.Event | None = None) -> None:
+        """Raises ScanCanceledError if the user cancels while waiting."""
+        check_cancel(cancel_event)
         if self._max_calls <= 0:
             return
-        while True:
-            async with self._lock:
-                now = time.monotonic()
-                while self._timestamps and now - self._timestamps[0] >= self._period:
-                    self._timestamps.popleft()
-                if len(self._timestamps) < self._max_calls:
-                    self._timestamps.append(now)
-                    return
-                wait = self._timestamps[0] + self._period - now
-            await asyncio.sleep(max(0.0, wait))
+        while True:  # no lock: no await in between
+            now = time.monotonic()
+            while self._timestamps and now - self._timestamps[0] >= self._period:
+                self._timestamps.popleft()
+            if len(self._timestamps) < self._max_calls:
+                self._timestamps.append(now)
+                return
+            await sleep_with_cancel_async(self._timestamps[0] + self._period - now, cancel_event)
+
+    async def request[T](self, call: Callable[[], Awaitable[T]], cancel_event: threading.Event | None = None) -> T:
+        """On QuotaExceededError, waits a minute and retries once."""
+        await self.acquire(cancel_event)
+        try:
+            return await call()
+        except vt.APIError as exc:
+            if exc.code != QUOTA_EXCEEDED_ERROR_CODE:
+                raise
+        await sleep_with_cancel_async(QUOTA_RETRY_DELAY, cancel_event)
+        await self.acquire(cancel_event)
+        return await call()

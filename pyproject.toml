@@ -1,0 +1,29 @@
+[tool.ruff]
+target-version = "py315"
+line-length = 120
+extend-exclude = [".venv", "build", "dist"]
+
+[tool.ruff.lint]
+extend-select = [
+    "UP",  # pyupgrade: newer syntax
+    "E501",  # long lines
+    # Rule families the code already follows:
+    "A",  # shadowing builtins
+    "BLE",  # bare `except Exception`
+    "C4",  # comprehensions
+    "ERA",  # commented-out code
+    "FLY", "FURB", "PIE", "RUF",  # simpler forms
+    "G", "LOG",  # logging calls
+    "ISC",  # implicit string concatenation
+    "N",  # naming
+    "PGH",  # blanket `noqa` and `type: ignore`
+    "RET", "RSE",  # return and raise
+    "TID",  # tidy imports
+]
+ignore = ["I001"]  # it puts one name per line once an import wraps
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

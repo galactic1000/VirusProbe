@@ -1,586 +1,387 @@
-"""Core scan service shared by CLI and GUI."""
+"""The VirusTotal scanner shared by the CLI and GUI."""
 
-from __future__ import annotations
+from collections.abc import Callable
+lazy import asyncio
+lazy import contextlib
+lazy import hashlib
+lazy import sqlite3
+lazy import threading
+lazy from collections.abc import Awaitable, Iterable, Sequence
+lazy from dataclasses import replace
+lazy from pathlib import Path
+lazy from typing import Any, Self, cast
 
-import asyncio
-import contextlib
-import sqlite3
-from dataclasses import replace
-from concurrent.futures import ThreadPoolExecutor
-import hashlib
-import stat
-import threading
-from collections.abc import Callable, Iterable
-from pathlib import Path
+lazy import vt
 
-import vt
+from .models import ScanResult, ScanTargetKind
+lazy from .api_errors import NOT_FOUND_ERROR_CODE, describe_error, is_batch_fatal_api_error
+lazy from .cache import ScanCache
+lazy from .defaults import default_workers
+lazy from .models import ScannerConfig, ScanTarget
+lazy from .rate_limit import AsyncRateLimiter, ScanCanceledError, check_cancel, is_canceled
+lazy from .service_results import (
+    canceled_result, error_result, extract_details, extract_stats, found_result, not_found_result
+)
+lazy from .service_scan import list_directory, run_bounded
+lazy from .service_upload import AnalysisTimeoutError, poll_analysis_async, upload_file_async
+lazy from .targets import normalize, unique
 
-from .api_errors import NOT_FOUND_ERROR_CODE, is_batch_fatal_api_error
-from .cache import ScanCache
-from .defaults import DEFAULT_SCAN_WORKERS
-from .models import CacheEntry, ScannerConfig, ScanResult, ScanTarget, ScanTargetKind, UploadTarget
-from .rate_limit import AsyncRateLimiter
-from . import service_results as sr
-from . import service_scan
-from . import service_upload
+ResultCallback = Callable[[ScanResult], None]
+
+_HASH_CHUNK_SIZE = 1024 * 1024
+_INVALID_INPUT = frozendict({
+    ScanTargetKind.HASH: "Invalid hash (expected MD5, SHA-1, or SHA-256)",
+    ScanTargetKind.URL: "Invalid URL",
+    ScanTargetKind.DOMAIN: "Invalid domain",
+    ScanTargetKind.IP: "Invalid IP address",
+})
 
 
-class _HashCancelledError(Exception): ...
+def _api_path(kind: ScanTargetKind, value: str) -> str:
+    match kind:
+        case ScanTargetKind.FILE | ScanTargetKind.HASH:
+            return f"/files/{value}"
+        case ScanTargetKind.URL:
+            return f"/urls/{vt.url_id(value)}"
+        case ScanTargetKind.DOMAIN:
+            return f"/domains/{value}"
+        case ScanTargetKind.IP:
+            return f"/ip_addresses/{value}"
+    raise ValueError(f"{kind} targets are not looked up directly")
 
+
+def _cache_key(kind: ScanTargetKind, value: str) -> str:
+    # Files and hashes share entries: scanning a file then its hash costs one lookup.
+    return f"file:{value}" if kind in (ScanTargetKind.FILE, ScanTargetKind.HASH) else f"{kind}:{value}"
+
+
+def _sha256_file(path: str, cancel_event: threading.Event | None) -> str:
+    file = Path(path)
+    if not file.is_file():
+        raise FileNotFoundError(f"'{path}' doesn't exist or isn't a file")
+    digest = hashlib.sha256()
+    with file.open("rb") as f:
+        while chunk := f.read(_HASH_CHUNK_SIZE):
+            check_cancel(cancel_event)
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _expand(
+    targets: Iterable[ScanTarget], cancel_event: threading.Event | None = None
+) -> list[ScanTarget | ScanResult]:
+    """Replace folders with their files and drop repeats; unreadable or empty folders become errors."""
+    errors: list[ScanResult] = []
+    expanded: list[ScanTarget] = []
+    for target in targets:
+        if target.kind is not ScanTargetKind.DIRECTORY:
+            expanded.append(target)
+            continue
+        unreadable: list[OSError] = []
+        try:
+            files = list_directory(target.value, target.recursive, cancel_event, unreadable.append)
+        except ScanCanceledError:
+            errors.append(canceled_result(ScanTargetKind.DIRECTORY, target.value))
+            continue
+        except OSError as exc:
+            errors.append(error_result(ScanTargetKind.DIRECTORY, target.value, str(exc)))
+            continue
+        errors.extend(
+            error_result(ScanTargetKind.DIRECTORY, str(exc.filename), f"Couldn't read this folder: {exc.strerror}")
+            for exc in unreadable
+        )
+        if not files and not unreadable:
+            errors.append(error_result(ScanTargetKind.DIRECTORY, target.value, "No files in this folder"))
+        expanded.extend(ScanTarget.from_file_path(path) for path in files)
+    return [*errors, *unique(expanded)]
 
 
 class ScannerService:
-    """VirusTotal scanner backed by ScanCache."""
-    CHUNK_SIZE = 1024 * 1024
+    """Scanning needs an open session: `async with service: await service.scan_targets(...)`."""
 
     def __init__(
         self,
         api_key: str,
         cache_db: Path,
         config: ScannerConfig | None = None,
+        *,
+        client_factory: Callable[[str], Any] | None = None,
     ) -> None:
-        cfg = config or ScannerConfig()
-        self.api_key = api_key
-        self.upload_undetected = cfg.upload_undetected
-        self.upload_filter = cfg.upload_filter
-        effective_workers = (
-            cfg.max_workers
-            if cfg.max_workers is not None
-            else (cfg.requests_per_minute if cfg.requests_per_minute > 0 else DEFAULT_SCAN_WORKERS)
-        )
-        self.max_workers = max(1, int(effective_workers))
-        self._cache = ScanCache(
-            cache_db=cache_db,
-            cache_expiry_days=cfg.cache_expiry_days,
-            cache_max_rows=cfg.cache_max_rows,
-            memory_cache_max_entries=cfg.memory_cache_max_entries,
-        )
-        self._cache_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="virusprobe-cache")
-        self._hash_executor = ThreadPoolExecutor(max_workers=self.max_workers, thread_name_prefix="virusprobe-hash")
-        self._cache_available = False
-        self._requests_per_minute = max(0, int(cfg.requests_per_minute))
-        self._upload_timeout_minutes = max(0, int(cfg.upload_timeout_minutes))
-        self._session_client: vt.Client | None = None
-        self._session_rate_limiter: AsyncRateLimiter | None = None
-        self._session_semaphore: asyncio.Semaphore | None = None
+        self.api_key = api_key.lower()  # keys are lower-case hex
+        self.config = config or ScannerConfig()
+        self._rpm = max(0, self.config.requests_per_minute)
+        self.max_workers = max(1, self.config.max_workers or default_workers(self._rpm))
+        self._cache = ScanCache(cache_db)
+        self._cache_ready = False
+        self._client_factory = client_factory or vt.Client
+        self._client: Any = None
+        self._limiter = AsyncRateLimiter(self._rpm)
+
+    # -- cache and session -------------------------------------------------
 
     def init_cache(self) -> None:
-        if self._cache_available:
-            return
+        """Scanning still works without one, e.g., from a read-only folder."""
         try:
-            self._init_cache_sync()
-        except Exception:
-            self._mark_cache_init_failed()
-
-    async def init_cache_async(self) -> None:
-        if self._cache_available:
-            return
-        loop = asyncio.get_running_loop()
-        try:
-            await loop.run_in_executor(self._cache_executor, self._init_cache_sync)
-        except Exception:
-            self._mark_cache_init_failed()
-
-    def _init_cache_sync(self) -> None:
-        self._cache.init()
-        self._cache_available = True
-
-    def _mark_cache_init_failed(self) -> None:
-        self._cache_available = False
-        with contextlib.suppress(Exception):
-            self._cache.close()
+            self._cache.open()
+            self._cache_ready = True
+        except (sqlite3.Error, OSError):
+            self._cache_ready = False
 
     def clear_cache(self) -> int:
-        if not self._cache_available:
-            return 0
+        """Raises sqlite3.Error or OSError if the cache can't be opened or is locked."""
+        self._cache.open()
+        self._cache_ready = True
         return self._cache.clear()
 
-    async def clear_cache_async(self) -> int:
-        if not self._cache_available:
-            return 0
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._cache_executor, self._cache.clear)
-
     def close(self) -> None:
-        self._close_session_sync()
-        try:
-            self._cache_executor.shutdown(wait=True)
-            self._hash_executor.shutdown(wait=True)
-        finally:
-            self._cache.close()
+        self._cache.close()
+        self._cache_ready = False
 
-    async def close_async(self) -> None:
-        await self._close_session_async()
-        await asyncio.to_thread(self.close)
-
-    async def __aenter__(self) -> ScannerService:
-        await self.init_cache_async()
-        if self._session_client is None:
-            self._session_client = vt.Client(self.api_key)
-            self._session_rate_limiter = AsyncRateLimiter(self._requests_per_minute)
-            self._session_semaphore = asyncio.Semaphore(self.max_workers)
+    async def __aenter__(self) -> Self:
+        if not self._cache_ready:
+            await asyncio.to_thread(self.init_cache)
+        self._client = self._client_factory(self.api_key)
         return self
 
-    async def __aexit__(self, exc_type, exc, tb) -> None:
-        await self._close_session_async()
+    async def __aexit__(self, *_exc: object) -> None:
+        client, self._client = self._client, None
+        if client is not None:
+            await client.close_async()
 
-    def _close_session_sync(self) -> None:
-        if self._session_client is not None:
-            with contextlib.suppress(Exception):
-                self._session_client.close()
-        self._session_client = None
-        self._session_rate_limiter = None
-        self._session_semaphore = None
+    def _session_client(self) -> Any:
+        if self._client is None:
+            raise RuntimeError("Use 'async with service:' before scanning")
+        return self._client
 
-    async def _close_session_async(self) -> None:
-        if self._session_client is not None:
-            with contextlib.suppress(Exception):
-                await self._session_client.close_async()
-        self._session_client = None
-        self._session_rate_limiter = None
-        self._session_semaphore = None
-
-    async def _cache_get_entry_async(self, file_hash: str) -> CacheEntry | None:
-        if not self._cache_available:
-            return None
-        if cached := self._cache.peek_memory_entry(file_hash):
-            return cached
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._cache_executor, self._cache.get_entry, file_hash)
-
-    async def _cache_get_async(self, file_hash: str) -> tuple[int, int, int, int] | None:
-        cached = await self._cache_get_entry_async(file_hash)
-        if cached is None:
-            return None
-        if cached.is_not_found:
-            return None
-        return cached.stats
-
-    async def _cache_save_async(self, file_hash: str, stats: tuple[int, int, int, int]) -> None:
-        if not self._cache_available:
-            return
-        loop = asyncio.get_running_loop()
-        await loop.run_in_executor(self._cache_executor, self._cache.save, file_hash, stats)
-
-    async def _cache_save_not_found_async(self, file_hash: str) -> None:
-        if not self._cache_available:
-            return
-        loop = asyncio.get_running_loop()
-        await loop.run_in_executor(self._cache_executor, self._cache.save_not_found, file_hash)
-
-    def hash_file(self, file_path: str, cancel_event: threading.Event | None = None) -> str:
-        hasher = hashlib.sha256()
-        with open(file_path, "rb") as f:
-            while chunk := f.read(self.CHUNK_SIZE):
-                if cancel_event is not None and cancel_event.is_set():
-                    raise _HashCancelledError()
-                hasher.update(chunk)
-        return hasher.hexdigest()
-
-    async def hash_file_async(self, file_path: str, cancel_event: threading.Event | None = None) -> str:
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._hash_executor, self.hash_file, file_path, cancel_event)
-
-    async def _cached_result_async(self, *, item: str, kind: ScanTargetKind, file_hash: str) -> ScanResult | None:
-        cached_entry = await self._cache_get_entry_async(file_hash)
-        if cached_entry is None:
-            return None
-        if cached_entry.is_not_found:
-            if kind is ScanTargetKind.HASH:
-                result = sr.not_found_result(file_hash)
-            else:
-                result = sr.not_found_file_result(item, file_hash)
-            return replace(result, was_cached=True, message="Using cached result")
-        cached = cached_entry.stats
-        if kind is ScanTargetKind.HASH:
-            item = sr.format_hash(file_hash)
-        return sr.stats_result(
-            item=item,
-            kind=kind,
-            file_hash=file_hash,
-            stats=cached,
-            was_cached=True,
-        )
-
-    async def _prepare_file_scan_async(
-        self,
-        target: ScanTarget,
-        cancel_event: threading.Event | None = None,
-    ) -> tuple[ScanResult | None, ScanTarget | None]:
-        file_path = target.value
-        if cancel_event is not None and cancel_event.is_set():
-            return sr.cancelled_result(file_path, ScanTargetKind.FILE), None
-        path = Path(file_path)
-        try:
-            path_stat = path.stat()
-        except FileNotFoundError:
-            return sr.error_result(file_path, ScanTargetKind.FILE, f"File '{file_path}' does not exist"), None
-        except OSError as exc:
-            return sr.error_result(file_path, ScanTargetKind.FILE, str(exc)), None
-        if not stat.S_ISREG(path_stat.st_mode):
-            return sr.error_result(file_path, ScanTargetKind.FILE, f"'{file_path}' is not a file"), None
-        try:
-            file_hash = await self.hash_file_async(file_path, cancel_event)
-        except _HashCancelledError:
-            return sr.cancelled_result(file_path, ScanTargetKind.FILE), None
-        except OSError as exc:
-            return sr.error_result(file_path, ScanTargetKind.FILE, str(exc)), None
-        cached = await self._cached_result_async(item=file_path, kind=ScanTargetKind.FILE, file_hash=file_hash)
-        if cached is not None:
-            return cached, None
-        return None, ScanTarget.from_file(file_hash, file_path)
-
-    async def _prepare_hash_scan_async(
-        self,
-        target: ScanTarget,
-        cancel_event: threading.Event | None = None,
-    ) -> tuple[ScanResult | None, ScanTarget | None]:
-        file_hash = target.value
-        if cancel_event is not None and cancel_event.is_set():
-            return sr.cancelled_result(str(file_hash), ScanTargetKind.HASH), None
-        normalized_input = file_hash.strip()
-        if not sr.is_valid_hash(normalized_input):
-            return sr.hash_error(normalized_input, "Invalid hash format (expected MD5, SHA-1, or SHA-256)", normalized_input.lower()), None
-        normalized_hash = normalized_input.lower()
-        cached = await self._cached_result_async(
-            item=normalized_hash,
-            kind=ScanTargetKind.HASH,
-            file_hash=normalized_hash,
-        )
-        if cached is not None:
-            return cached, None
-        return None, ScanTarget.from_hash(normalized_hash)
-
-    async def _query_virustotal_async(
-        self,
-        client: vt.Client,
-        rate_limiter: AsyncRateLimiter,
-        file_hash: str,
-        *,
-        check_cache: bool = True,
-    ) -> tuple[tuple[int, int, int, int], bool]:
-        if check_cache:
-            cached = await self._cache_get_async(file_hash)
-            if cached is not None:
-                return cached, True
-        await rate_limiter.acquire()
-        obj = await client.get_object_async(f"/files/{file_hash}")
-        stats = sr.extract_stats(obj)
-        try:
-            await self._cache_save_async(file_hash, stats)
-        except sqlite3.Error:
-            pass
-        return stats, False
-
-    async def _upload_and_scan_async(
-        self,
-        client: vt.Client,
-        rate_limiter: AsyncRateLimiter,
-        file_path: str,
-        file_hash: str,
-        cancel_event: threading.Event | None = None,
-    ) -> ScanResult:
-        return await service_upload.upload_and_scan_async(
-            upload_file_fn=lambda fp: service_upload.upload_file_async(client, rate_limiter, fp),
-            poll_analysis_fn=lambda aid, ce: service_upload.poll_analysis_async(
-                client, rate_limiter, self._requests_per_minute, self._upload_timeout_minutes, aid, ce
-            ),
-            cache_save=self._cache_save_async,
-            classify_threat=sr.classify_threat,
-            error_result=sr.error_result,
-            cancelled_result=sr.cancelled_result,
-            file_path=file_path,
-            file_hash=file_hash,
-            cancel_event=cancel_event,
-        )
-
-    async def _upload_file_direct_async(
-        self,
-        client: vt.Client,
-        rate_limiter: AsyncRateLimiter,
-        file_path: str,
-        file_hash: str,
-        cancel_event: threading.Event | None = None,
-    ) -> ScanResult:
-        if cancel_event is not None and cancel_event.is_set():
-            return sr.cancelled_result(file_path, ScanTargetKind.FILE, file_hash)
-        path = Path(file_path)
-        try:
-            path_stat = path.stat()
-        except FileNotFoundError:
-            return sr.error_result(file_path, ScanTargetKind.FILE, f"File not found: {file_path}", file_hash)
-        except OSError as exc:
-            return sr.error_result(file_path, ScanTargetKind.FILE, str(exc), file_hash)
-        if not stat.S_ISREG(path_stat.st_mode):
-            return sr.error_result(file_path, ScanTargetKind.FILE, f"Not a file: {file_path}", file_hash)
-        if not file_hash:
-            try:
-                file_hash = await self.hash_file_async(file_path, cancel_event)
-            except _HashCancelledError:
-                return sr.cancelled_result(file_path, ScanTargetKind.FILE)
-            except OSError as exc:
-                return sr.error_result(file_path, ScanTargetKind.FILE, str(exc))
-        return await self._upload_and_scan_async(client, rate_limiter, file_path, file_hash, cancel_event)
-
-    async def _scan_live_async(
-        self,
-        client: vt.Client,
-        rate_limiter: AsyncRateLimiter,
-        unresolved: ScanTarget,
-        cancel_event: threading.Event | None = None,
-    ) -> ScanResult:
-        file_hash = unresolved.hash
-        file_path = unresolved.file_path
-        item = file_path if file_path is not None else sr.format_hash(file_hash)
-
-        async def not_found_result() -> ScanResult:
-            if file_path is not None:
-                if self.upload_undetected and (self.upload_filter is None or self.upload_filter(file_path)):
-                    return await self._upload_and_scan_async(client, rate_limiter, file_path, file_hash, cancel_event)
+    async def _cached[T](self, method: Callable[..., T], *args: object) -> T | None:
+        """None without a cache or if it fails: that only costs a repeat lookup."""
+        if self._cache_ready:
             with contextlib.suppress(sqlite3.Error):
-                await self._cache_save_not_found_async(file_hash)
-            if file_path is not None:
-                return sr.not_found_file_result(file_path, file_hash)
-            return sr.not_found_result(file_hash)
+                return await asyncio.to_thread(method, *args)
+        return None
 
-        def error_result(message: str) -> ScanResult:
-            if file_path is not None:
-                return sr.error_result(item, ScanTargetKind.FILE, message, file_hash)
-            return sr.hash_error(file_hash, message, file_hash)
-
-        try:
-            (malicious, suspicious, harmless, undetected), was_cached = await self._query_virustotal_async(
-                client, rate_limiter, file_hash, check_cache=False
-            )
-        except vt.APIError as exc:
-            if is_batch_fatal_api_error(exc):
-                raise
-            if exc.code == NOT_FOUND_ERROR_CODE:
-                return await not_found_result()
-            return error_result(str(exc))
-        except Exception as exc:
-            return error_result(str(exc))
-
-        return sr.stats_result(
-            item=item,
-            kind=unresolved.kind,
-            file_hash=file_hash,
-            stats=(malicious, suspicious, harmless, undetected),
-            was_cached=was_cached,
-        )
-
-    def _require_session_state(self) -> tuple[vt.Client, AsyncRateLimiter, asyncio.Semaphore]:
-        if self._session_client is None or self._session_rate_limiter is None or self._session_semaphore is None:
-            raise RuntimeError("ScannerService async methods require 'async with service:'")
-        return self._session_client, self._session_rate_limiter, self._session_semaphore
-
-    async def _scan_pipeline_async(
-        self,
-        targets: list[ScanTarget],
-        on_result: Callable[[ScanResult], None] | None = None,
-        cancel_event: threading.Event | None = None,
-    ) -> list[ScanResult]:
-        if not targets:
-            return []
-        target_kind = targets[0].kind
-        if target_kind is ScanTargetKind.DIRECTORY:
-            raise ValueError("Directory targets must be handled before entering the scan pipeline")
-
-        client, rate_limiter, semaphore = self._require_session_state()
-
-        results: list[ScanResult] = [None] * len(targets)  # type: ignore[list-item]
-        worker_count = self.max_workers
-
-        def _emit_result(result_idx: int, result: ScanResult) -> None:
-            results[result_idx] = result
-            if on_result is not None:
-                on_result(result)
-
-        async def _prepare_item(raw_target: ScanTarget) -> tuple[ScanResult | None, ScanTarget | None]:
-            if raw_target.kind is ScanTargetKind.FILE:
-                return await self._prepare_file_scan_async(raw_target, cancel_event)
-            return await self._prepare_hash_scan_async(raw_target, cancel_event)
-
-        async def _scan_unresolved(unresolved: ScanTarget) -> ScanResult:
-            return await self._scan_live_async(client, rate_limiter, unresolved, cancel_event)
-
-        def _cancelled_prepared(raw_target: ScanTarget) -> ScanResult:
-            return sr.cancelled_result(raw_target.value, raw_target.kind)
-
-        if target_kind is ScanTargetKind.HASH:
-            async def _run_one_hash(raw_target: ScanTarget) -> ScanResult:
-                if cancel_event is not None and cancel_event.is_set():
-                    return sr.cancelled_result(raw_target.value, ScanTargetKind.HASH)
-                immediate, unresolved = await self._prepare_hash_scan_async(raw_target, cancel_event)
-                if immediate is not None:
-                    return immediate
-                assert unresolved is not None
-                return await _scan_unresolved(unresolved)
-
-            return await service_scan.scan_many_async(
-                semaphore,
-                _run_one_hash,
-                targets,
-                on_result=on_result,
-                cancel_event=cancel_event,
-                cancelled_result=lambda raw_target: sr.cancelled_result(raw_target.value, ScanTargetKind.HASH),
-            )
-
-        def _cancelled_unresolved(unresolved: ScanTarget) -> ScanResult:
-            return sr.cancelled_result(
-                unresolved.file_path if unresolved.file_path is not None else sr.format_hash(unresolved.hash),
-                unresolved.kind,
-                unresolved.hash,
-            )
-
-        def _emit_for_unresolved(result: ScanResult, unresolved: ScanTarget) -> ScanResult:
-            if unresolved.file_path is not None:
-                return replace(result, item=unresolved.file_path, kind=ScanTargetKind.FILE, file_hash=unresolved.hash)
-            return replace(result, item=sr.format_hash(unresolved.hash), kind=ScanTargetKind.HASH, file_hash=unresolved.hash)
-
-        def _file_hash_key(unresolved: ScanTarget) -> str:
-            return unresolved.hash
-
-        unresolved_by_index: dict[int, ScanTarget] = {}
-        completed_results_by_hash: dict[str, ScanResult] = {}
-
-        def _emit_completed_for_index(result_idx: int, file_hash_key: str) -> None:
-            unresolved = unresolved_by_index.pop(result_idx, None)
-            completed = completed_results_by_hash[file_hash_key]
-            if unresolved is None:
-                _emit_result(result_idx, completed)
-                return
-            _emit_result(result_idx, _emit_for_unresolved(completed, unresolved))
-
-        if len(targets) <= self.max_workers:
-            live_tasks: dict[str, asyncio.Task[ScanResult]] = {}
-            task_lock = asyncio.Lock()
-
-            async def _run_one(result_idx: int, raw_target: ScanTarget) -> None:
-                if cancel_event is not None and cancel_event.is_set():
-                    _emit_result(result_idx, _cancelled_prepared(raw_target))
-                    return
-                immediate, unresolved = await _prepare_item(raw_target)
-                if immediate is not None:
-                    _emit_result(result_idx, immediate)
-                    return
-                assert unresolved is not None
-                file_hash_key = _file_hash_key(unresolved)
-                unresolved_by_index[result_idx] = unresolved
-                async with task_lock:
-                    completed = completed_results_by_hash.get(file_hash_key)
-                    if completed is not None:
-                        _emit_completed_for_index(result_idx, file_hash_key)
-                        return
-                    live_task = live_tasks.get(file_hash_key)
-                    if live_task is None:
-                        live_task = asyncio.create_task(_scan_unresolved(unresolved))
-                        live_tasks[file_hash_key] = live_task
-                result = await live_task
-                async with task_lock:
-                    completed_results_by_hash[file_hash_key] = result
-                _emit_completed_for_index(result_idx, file_hash_key)
-
-            async with asyncio.TaskGroup() as tg:
-                for result_idx, raw_target in enumerate(targets):
-                    tg.create_task(_run_one(result_idx, raw_target))
-        else:
-            await service_scan.scan_deduped_large_batch_async(
-                items=targets,
-                worker_count=worker_count,
-                semaphore=semaphore,
-                prepare_item=_prepare_item,
-                scan_unresolved=_scan_unresolved,
-                cancelled_prepared=_cancelled_prepared,
-                cancelled_unresolved=_cancelled_unresolved,
-                file_hash_key=_file_hash_key,
-                emit_result=_emit_result,
-                emit_completed_for_index=_emit_completed_for_index,
-                unresolved_by_index=unresolved_by_index,
-                completed_results_by_hash=completed_results_by_hash,
-                cancel_event=cancel_event,
-            )
-
-        return results
+    # -- scanning ----------------------------------------------------------
 
     async def scan_targets(
         self,
         targets: Iterable[ScanTarget],
-        on_result: Callable[[ScanResult], None] | None = None,
+        on_result: ResultCallback | None = None,
         cancel_event: threading.Event | None = None,
     ) -> list[ScanResult]:
-        target_list = list(targets)
-        if not target_list:
-            return []
-        results: list[ScanResult] = []
-        seen_hashes: set[str] = set()
+        """Results in input order, folder errors first. An error on one item is its result; one that would fail them
+        all (bad key, no quota) is raised, and sets cancel_event to stop the rest."""
+        self._session_client()
+        jobs = await asyncio.to_thread(_expand, targets, cancel_event)
+        in_flight: dict[str, asyncio.Future[ScanResult]] = {}
 
-        async def _flush_batch(batch: list[ScanTarget]) -> None:
-            if not batch:
-                return
-            results.extend(await self._scan_pipeline_async(batch, on_result=on_result, cancel_event=cancel_event))
-            batch.clear()
+        async def scan(job: ScanTarget | ScanResult) -> ScanResult:
+            return job if isinstance(job, ScanResult) else await self._scan_one(job, in_flight, cancel_event)
 
-        batch: list[ScanTarget] = []
-        batch_kind: ScanTargetKind | None = None
+        return await self._run_in_order(jobs, scan, on_result, cancel_event)
 
-        for target in target_list:
-            if target.kind is ScanTargetKind.DIRECTORY:
-                await _flush_batch(batch)
-                batch_kind = None
-                results.extend(
-                    await service_scan.scan_directory_async(
-                        target,
-                        scan_targets_fn=lambda next_targets, on_r, ce: self.scan_targets(
-                            next_targets,
-                            on_result=on_r,
-                            cancel_event=ce,
-                        ),
-                        error_result=lambda directory_target, message: sr.error_result(
-                            directory_target.value,
-                            directory_target.kind,
-                            message,
-                        ),
-                        on_result=on_result,
-                        cancel_event=cancel_event,
-                    )
-                )
-                continue
-
-            if target.kind is ScanTargetKind.HASH:
-                normalized = target.value.strip().lower()
-                if sr.is_valid_hash(normalized):
-                    if normalized in seen_hashes:
-                        continue
-                    seen_hashes.add(normalized)
-
-            if batch_kind is not None and target.kind is not batch_kind:
-                await _flush_batch(batch)
-            batch_kind = target.kind
-            batch.append(target)
-
-        await _flush_batch(batch)
-        return results
-
-    async def upload_files_direct(
+    async def _run_in_order[T](
         self,
-        entries: list[UploadTarget],
-        on_result: Callable[[ScanResult], None] | None = None,
+        items: Sequence[T],
+        scan: Callable[[T], Awaitable[ScanResult]],
+        on_result: ResultCallback | None,
+        cancel_event: threading.Event | None,
+    ) -> list[ScanResult]:
+        """Up to max_workers at once, reporting each as it finishes; results in input order."""
+        results: list[ScanResult | None] = [None] * len(items)
+
+        async def run(entry: tuple[int, T]) -> None:
+            index, item = entry
+            results[index] = result = await scan(item)
+            if on_result is not None:
+                on_result(result)
+
+        try:
+            await run_bounded(enumerate(items), run, self.max_workers)
+        except BaseException:
+            if cancel_event is not None:
+                cancel_event.set()  # stops hashing threads
+            raise
+        return cast(list[ScanResult], results)  # all filled by now
+
+    @staticmethod
+    async def _resolve(target: ScanTarget, cancel_event: threading.Event | None) -> str | ScanResult:
+        """A file's SHA-256 or the normalized item, or the result to report instead."""
+        kind, text = target.kind, target.value
+        if is_canceled(cancel_event):
+            return canceled_result(kind, text)
+        if kind is not ScanTargetKind.FILE:
+            return normalize(kind, text) or error_result(kind, text.strip(), _INVALID_INPUT[kind])
+        try:
+            return await asyncio.to_thread(_sha256_file, text, cancel_event)
+        except ScanCanceledError:
+            return canceled_result(kind, text)
+        except OSError as exc:
+            return error_result(kind, text, str(exc))
+
+    async def _scan_one(
+        self,
+        target: ScanTarget,
+        in_flight: dict[str, asyncio.Future[ScanResult]],
+        cancel_event: threading.Event | None,
+    ) -> ScanResult:
+        value = await self._resolve(target, cancel_event)
+        if isinstance(value, ScanResult):
+            return value
+        kind = target.kind
+        file_path = target.value if kind is ScanTargetKind.FILE else None
+        result = await self._lookup_once(kind, value, file_path, in_flight, cancel_event)
+        # The lookup may be another file's.
+        file_hash = value if kind in (ScanTargetKind.FILE, ScanTargetKind.HASH) else ""
+        return replace(result, item=file_path or value, kind=kind, file_hash=file_hash)
+
+    async def _lookup_once(
+        self,
+        kind: ScanTargetKind,
+        value: str,
+        file_path: str | None,
+        in_flight: dict[str, asyncio.Future[ScanResult]],
+        cancel_event: threading.Event | None,
+    ) -> ScanResult:
+        """Duplicates (e.g., identical files) wait for the first. An item that may be uploaded never waits on one that
+        may not: that lookup ends at "not found"."""
+        key = _cache_key(kind, value)
+        # Ours last; an upload answers lookups too.
+        shared = (f"{key} upload",) if self._should_submit(kind, file_path) else (f"{key} upload", key)
+        for candidate in shared:
+            if (pending := in_flight.get(candidate)) is not None:
+                return await pending
+        future = in_flight[shared[-1]] = asyncio.get_running_loop().create_future()
+        try:
+            result = await self._lookup(kind, value, file_path, cancel_event)
+        except asyncio.CancelledError:
+            future.cancel()
+            raise
+        except BaseException as exc:
+            future.set_exception(exc)
+            future.exception()  # avoid a never-retrieved warning
+            raise
+        future.set_result(result)
+        return result
+
+    async def _lookup(
+        self,
+        kind: ScanTargetKind,
+        value: str,
+        file_path: str | None,
+        cancel_event: threading.Event | None,
+    ) -> ScanResult:
+        key = _cache_key(kind, value)
+        if cached := await self._cached(self._cache.get, key):
+            if cached.stats is not None:
+                return found_result(kind, value, cached.stats, details=cached.details, cached=True)
+            if self._should_submit(kind, file_path):
+                return await self._submit_and_wait(kind, value, file_path, cancel_event)
+            return not_found_result(kind, value, cached=True)
+
+        client = self._session_client()
+        try:
+            obj = await self._limiter.request(lambda: client.get_object_async(_api_path(kind, value)), cancel_event)
+        except ScanCanceledError:
+            return canceled_result(kind, value)
+        except vt.APIError as exc:
+            if is_batch_fatal_api_error(exc):
+                raise
+            if exc.code != NOT_FOUND_ERROR_CODE:
+                return error_result(kind, value, describe_error(exc))
+            if self._should_submit(kind, file_path):
+                return await self._submit_and_wait(kind, value, file_path, cancel_event)
+            await self._cached(self._cache.put, key, None)
+            return not_found_result(kind, value)
+        except Exception as exc:  # noqa: BLE001  # e.g., a network failure: reported on this item
+            return error_result(kind, value, describe_error(exc))
+
+        stats = extract_stats(obj.get("last_analysis_stats") or {})
+        details = extract_details(kind, obj)
+        if any(stats):  # else engines may report soon
+            await self._cached(self._cache.put, key, stats, details)
+        return found_result(kind, value, stats, details=details)
+
+    def _should_submit(self, kind: ScanTargetKind, file_path: str | None) -> bool:
+        if not self.config.upload_not_found:
+            return False
+        if kind is ScanTargetKind.URL:
+            return True
+        upload_filter = self.config.upload_filter
+        return file_path is not None and (upload_filter is None or upload_filter(file_path))
+
+    async def _submit_and_wait(
+        self,
+        kind: ScanTargetKind,
+        value: str,
+        file_path: str | None,
+        cancel_event: threading.Event | None,
+    ) -> ScanResult:
+        """Upload a file (or submit a URL), then poll until VirusTotal has a verdict."""
+        client = self._session_client()
+        action, submitted = ("Submission", "Submitted") if kind is ScanTargetKind.URL else ("Upload", "Uploaded")
+        try:
+            if file_path is not None:
+                analysis_id = await upload_file_async(client, self._limiter, file_path, cancel_event)
+                try:  # reported under the pre-upload hash
+                    if await asyncio.to_thread(_sha256_file, file_path, cancel_event) != value:
+                        return error_result(kind, value, "The file changed while it was being uploaded; scan it again")
+                except OSError:
+                    message = "Uploaded, but the file couldn't be read again to confirm it didn't change: scan it again"
+                    return error_result(kind, value, message)
+            else:
+                analysis_id = (await self._limiter.request(lambda: client.scan_url_async(value), cancel_event)).id
+        except ScanCanceledError:
+            return canceled_result(kind, value)
+        except Exception as exc:  # noqa: BLE001  # reported on this item
+            return self._failed(kind, value, f"{action} failed", exc)
+        try:
+            stats = await poll_analysis_async(
+                client,
+                self._limiter,
+                analysis_id,
+                requests_per_minute=self._rpm,
+                timeout_minutes=self.config.upload_timeout_minutes,
+                cancel_event=cancel_event,
+            )
+        except ScanCanceledError:
+            return canceled_result(kind, value)
+        except AnalysisTimeoutError:  # ours, not aiohttp's TimeoutError
+            minutes = self.config.upload_timeout_minutes
+            message = f"{submitted}, but VirusTotal had no verdict after {minutes} minute(s): scan it again later"
+            return error_result(kind, value, message)
+        except Exception as exc:  # noqa: BLE001  # reported on this item
+            return self._failed(kind, value, f"{submitted}, but getting the verdict failed", exc)
+        # So the next scan gets details.
+        await self._cached(self._cache.delete, _cache_key(kind, value))
+        return found_result(kind, value, stats, uploaded=True)
+
+    @staticmethod
+    def _failed(kind: ScanTargetKind, value: str, what: str, exc: Exception) -> ScanResult:
+        if is_batch_fatal_api_error(exc):
+            raise exc
+        return error_result(kind, value, f"{what}: {describe_error(exc)}")
+
+    # -- manual submission (the GUI's "Upload" button) ------------------------
+
+    async def submit(
+        self,
+        targets: list[ScanTarget],
+        on_result: ResultCallback | None = None,
         cancel_event: threading.Event | None = None,
     ) -> list[ScanResult]:
-        client, rate_limiter, semaphore = self._require_session_state()
-        hash_by_path = {entry.file_path: entry.file_hash for entry in entries}
-
-        async def _upload_one(fp: str) -> ScanResult:
-            return await self._upload_file_direct_async(
-                client, rate_limiter, fp, hash_by_path[fp], cancel_event
-            )
-
-        return await service_scan.scan_many_async(
-            semaphore,
-            _upload_one,
-            [entry.file_path for entry in entries],
-            on_result=on_result,
-            cancel_event=cancel_event,
-            cancelled_result=lambda fp: sr.cancelled_result(fp, ScanTargetKind.FILE, hash_by_path[fp]),
+        """Upload files and submit URLs for a fresh analysis, then wait for the verdicts."""
+        self._session_client()
+        return await self._run_in_order(
+            targets, lambda target: self._submit_one(target, cancel_event), on_result, cancel_event
         )
+
+    async def _submit_one(self, target: ScanTarget, cancel_event: threading.Event | None) -> ScanResult:
+        kind = target.kind
+        if kind not in (ScanTargetKind.FILE, ScanTargetKind.URL):
+            return error_result(kind, target.value, "Only files and URLs can be submitted for analysis")
+        value = await self._resolve(target, cancel_event)
+        if isinstance(value, ScanResult):
+            return value
+        file_path = target.value if kind is ScanTargetKind.FILE else None
+        result = await self._submit_and_wait(kind, value, file_path, cancel_event)
+        return replace(result, item=file_path, file_hash=value) if file_path else result

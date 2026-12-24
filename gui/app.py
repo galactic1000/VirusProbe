@@ -1,710 +1,552 @@
-"""PySide6 GUI app and controller for VirusProbe."""
+"""The VirusProbe desktop app: connects the window to the scanner."""
 
-from __future__ import annotations
-
-import asyncio
+import os
 import sys
-import threading
-from collections.abc import Callable
-from pathlib import Path
-from typing import TypeVar
+lazy import concurrent.futures
+lazy import queue
+lazy import sqlite3
+lazy import subprocess
+lazy import threading
+lazy import tkinter as tk
+lazy import webbrowser
+lazy from collections.abc import Callable, Iterable
+lazy from dataclasses import replace
+lazy from datetime import datetime
+lazy from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, Qt, Signal, Slot
-from PySide6.QtGui import QCloseEvent, QDesktopServices, QIcon
-from PySide6.QtWidgets import (
-    QApplication,
-    QFileDialog,
-    QMainWindow,
-    QMessageBox,
+import ttkbootstrap as ttk
+lazy from tkinterdnd2 import TkinterDnD
+lazy from ttkbootstrap.dialogs import Messagebox, Querybox  # Querybox: the OS file dialogs; themed ones on Linux
+lazy from ttkbootstrap.utils import scale_size, windowing_system
+
+from common import ThreatLevel
+lazy from common import (
+    CACHE_DB, THEME_AUTO, THEME_DARK, THEME_LIGHT, TOOL_VERSION, UPLOAD_AUTO, UPLOAD_MANUAL, ResultStatus, ScanResult,
+    ScanTarget, describe_error, format_for_path, use_env_file_only, write_report
 )
-from PySide6.QtCore import QUrl
+lazy from common.service_scan import list_directory
 
-from common import (
-    CACHE_DB,
-    DEFAULT_REQUESTS_PER_MINUTE,
-    DEFAULT_SCAN_WORKERS,
-    DEFAULT_UPLOAD_TIMEOUT_MINUTES,
-    ScannerConfig,
-    ScanResult,
-    THEME_AUTO,
-    UPLOAD_AUTO,
-    UPLOAD_MANUAL,
-    is_valid_api_key,
+lazy from .async_runner import BackgroundAsyncRunner
+lazy from .dialogs import AddItemsDialog, ConfirmDialog, SettingsDialog, SetupDialog
+lazy from .model import Scanners, Settings
+lazy from .popup import Toast
+lazy from .state import SCANNING, SUBMITTING, ItemList, Row
+lazy from .style import (
+    THEME, apply_theme, apply_titlebar_theme, light_or_dark, system_prefers_dark, watch_system_theme
+)
+lazy from .view import ASSETS, MainWindow
+lazy from .workflows import run_batch
+
+_REPORT_TYPES = (("JSON", "*.json"), ("CSV", "*.csv"), ("Markdown", "*.md"), ("Text", "*.txt"))
+
+
+def setup_at_start(settings: Settings, bad_saved_key: bool) -> bool:
+    """Open setup at startup if there's no key and it wasn't done, or if the saved key was invalid."""
+    return not settings.api_key and (bad_saved_key or not settings.setup_done)
+
+
+def add_mac_menu(
+    window: tk.Tk, *, on_about: Callable[[], object], on_settings: Callable[[], object], on_quit: Callable[[], object]
+) -> None:
+    """On a Mac, the app menu (About, Settings…, Quit) and Window menu. Elsewhere, no menu bar."""
+    if windowing_system(window) != "aqua":
+        return
+
+    def unless_in_a_dialog(command: Callable[[], object]) -> Callable[[], object]:
+        return lambda: None if window.grab_current() else command()
+
+    menubar = ttk.Menu(window)
+    app_menu = menubar.add_application_menu()
+    app_menu.add_command(label="About VirusProbe", command=unless_in_a_dialog(on_about))
+    app_menu.add_separator()
+    app_menu.on_preferences(unless_in_a_dialog(on_settings))
+    app_menu.on_quit(on_quit)  # Tk's default exits mid-scan
+    menubar.add_window_menu()
+    window.configure(menu=menubar)
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+_SUMMARY_ORDER = (
+    ThreatLevel.MALICIOUS, ThreatLevel.SUSPICIOUS, ThreatLevel.CLEAN, ThreatLevel.NOT_FOUND, ThreatLevel.ERROR
 )
 
-from .dialogs import (
-    show_add_hashes_dialog,
-    show_advanced_dialog,
-    show_generate_report_dialog,
-    show_report_saved_dialog,
-    show_set_api_key_dialog,
-)
-from .model import AppModel
-from .presenter import masked_api_key_text, upload_indicator_text
-from .results_model import UiState
-from .style import apply_theme
-from .view import MainWindow
-from .workflows import (
-    PendingUploadEntry,
-    ReportRequest,
-    ScanWorkflowResult,
-    UploadWorkflowResult,
-    run_report_workflow_async,
-    run_scan_workflow_async,
-    run_upload_workflow_async,
-    upload_completion_feedback,
-)
 
-_TaskResult = TypeVar("_TaskResult")
+def summarize(counts: dict[ThreatLevel, int]) -> str:
+    parts = [f"{counts[level]} {str(level).lower()}" for level in _SUMMARY_ORDER if counts.get(level)]
+    return ", ".join(parts) or "nothing checked"
 
 
-class TaskWorker(QObject):
-    """Runs a callable on a worker thread and emits Qt signals for lifecycle updates."""
-
-    result = Signal(object)
-    error = Signal(object)
-    finished = Signal()
-    progress = Signal(int, int)
-    scan_result = Signal(object, object)
-    upload_result = Signal(object, object)
-
-    def __init__(self, fn: Callable[[TaskWorker], _TaskResult]) -> None:
-        super().__init__()
-        self._fn = fn
-
-    @Slot()
-    def run(self) -> None:
-        try:
-            result = self._fn(self)
-        except Exception as exc:
-            self.error.emit(exc)
-        else:
-            self.result.emit(result)
-        finally:
-            self.finished.emit()
+def open_path(path: str) -> None:
+    if sys.platform == "win32":
+        os.startfile(path)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])  # xdg-open can block
 
 
-class VirusProbeGUI(QMainWindow):
-    _ICON = Path(__file__).resolve().parent / "assets" / "icon.png"
-    _WINDOW_WIDTH = 980
-    _WINDOW_HEIGHT = 620
-    _MIN_WIDTH = 860
-    _MIN_HEIGHT = 520
+class VirusProbeGUI(ttk.Window):
+    _SIZE = (1040, 680)
+    _MIN_SIZE = (860, 560)
 
     def __init__(self) -> None:
-        super().__init__()
-        self.setWindowTitle("VirusProbe GUI")
-        self.resize(self._WINDOW_WIDTH, self._WINDOW_HEIGHT)
-        self.setMinimumSize(self._MIN_WIDTH, self._MIN_HEIGHT)
-        if self._ICON.exists():
-            self.setWindowIcon(QIcon(str(self._ICON)))
+        self.settings, bad_saved_key = Settings.load()
+        theme = f"{THEME}-{light_or_dark(self.settings.theme_mode)}"
+        # .ico on Windows: sharper when small
+        icon = ASSETS / ("icon.ico" if sys.platform == "win32" else "icon.png")
+        super().__init__(title="VirusProbe", themename=theme, iconphoto=str(icon))
+        self.withdraw()
+        if sys.platform == "darwin":  # it needs the window first
+            apply_theme(self.settings.theme_mode)
+        self.geometry("{}x{}".format(*scale_size(self, self._SIZE)))
+        self.minsize(*scale_size(self, self._MIN_SIZE))
+        TkinterDnD.require(self)
 
-        self.model = AppModel(cache_db=CACHE_DB)
-        self.ui_state = UiState()
-        self.view = MainWindow(
-            root=self,
-            on_clear_cache=self.on_clear_cache,
-            on_set_api_key=self.on_set_api_key,
-            on_add_files=self.on_add_files,
-            on_add_hashes=self.on_add_hashes,
-            on_remove_selected=self.on_remove_selected,
-            on_clear_items=self.on_clear_items,
-            on_advanced=self.on_advanced,
-            on_scan=self.on_scan,
-            on_upload=self.on_upload,
-            on_drop_files=self.on_drop_files,
-            on_generate_report=self.on_generate_report,
-            on_copy_value=self.on_copy_value,
-        )
-        self.view.bind_state(self.ui_state)
-        self.setCentralWidget(self.view.central_widget)
-
-        self.pending_entries: list = []
-        self.active_upload_entries: list = []
+        self.items = ItemList()
+        self.scanners = Scanners(CACHE_DB)
+        self.runner = BackgroundAsyncRunner()
         self.cancel_event = threading.Event()
-        self.is_scanning = False
-        self.is_uploading = False
-        self.is_clearing_cache = False
-        self.is_generating_report = False
-        self.is_closing = False
-        self._rpm = str(self.model.saved_rpm)
-        self._workers = str(self.model.saved_workers)
-        self._upload_timeout = str(self.model.saved_upload_timeout)
-        self._active_thread: QThread | None = None
-        self._active_worker: TaskWorker | None = None
+        self.busy: str | None = None  # SCANNING or SUBMITTING during a run
+        self.closing = False
+        self._progress = [0, 0]
+        self._stale = False  # results arrived: refresh once per drain
+        self._inbox: queue.SimpleQueue[tuple[Callable[..., object], tuple[object, ...]]] = queue.SimpleQueue()
+        self._report_dir = str(Path.home())
 
-        apply_theme(self.model.theme_mode)
-        app = QApplication.instance()
-        if app is not None:
-            app.styleHints().colorSchemeChanged.connect(self._on_color_scheme_changed)  # type: ignore
-        self.initialize_view()
+        self.view = MainWindow(self)
+        self.toast = Toast(self, icon)
+        self._refresh()
+        self.protocol("WM_DELETE_WINDOW", self.on_window_close)
+        add_mac_menu(self, on_about=self._show_about, on_settings=self.on_settings, on_quit=self.on_window_close)
+        self._bind_shortcuts()
+        self.bind_class("Toplevel", "<Map>", self._style_new_window, add=True)
+        self.place_window_center()
+        self.style.on_theme_change(lambda _style: self._style_title_bars())
+        if sys.platform == "darwin":  # Tk reports macOS switches itself
+            self.bind("<<AppearanceChanged>>", lambda _e: self._follow_system_theme(system_prefers_dark()), add=True)
+        else:
+            watch_system_theme(lambda dark: self._inbox.put((self._follow_system_theme, (dark,))))
+        self.deiconify()
+        self.after(50, self._drain_inbox)
+        if setup_at_start(self.settings, bad_saved_key):
+            note = "The saved API key isn't valid, so it was ignored. Add a new one." if bad_saved_key else ""
 
-        self.show()
+            def setup() -> None:
+                if self.grab_current():  # another dialog first
+                    self.after(200, setup)
+                elif not self.settings.api_key and not self.closing:  # it may have added a key
+                    self.on_setup(note)
 
-    def initialize_view(self) -> None:
-        self._update_api_key_status()
-        self._update_upload_indicator()
-        self._update_upload_action_visibility()
-        self._warn_if_invalid_loaded_api_key()
+            self.after(200, setup)
 
-    @property
-    def api_key(self) -> str | None:
-        return self.model.api_key
+    def _bind_shortcuts(self) -> None:
+        """Ctrl (Cmd on a Mac) shortcuts for the main buttons, and Ctrl+Q on Linux; the Mac menu has the rest."""
+        system = windowing_system(self)
+        mod = "Command" if system == "aqua" else "Control"
+        shortcuts: list[tuple[str, Callable[[], object], bool]] = [  # key, command, works mid-scan
+            ("o", self.on_add_files, False),
+            ("s", self.on_report, False),
+            ("f", self.focus_search, True),
+            ("l", self.focus_search, True),
+            ("Return", self.on_scan, True),
+            ("KP_Enter", self.on_scan, True),
+        ]
+        if system != "aqua":
+            shortcuts.append(("comma", self.on_settings, False))
+        if system == "x11":
+            shortcuts.append(("q", self.on_window_close, True))
+        for key, command, mid_scan in shortcuts:
+            keys = {key, key.upper()} if len(key) == 1 else {key}  # for Caps Lock
+            for name in keys:
+                self.bind(f"<{mod}-{name}>", self._shortcut(command, mid_scan))
+        self.bind("<F5>", self._shortcut(self.on_scan, True))
 
-    @property
-    def _is_busy(self) -> bool:
-        return self.is_scanning or self.is_uploading or self.is_clearing_cache or self.is_generating_report
+    def _shortcut(self, command: Callable[[], object], mid_scan: bool) -> Callable[[tk.Event], str]:
+        """Like pressing the button: nothing while a dialog is open, or mid-scan if its button is grayed out."""
 
-    def _close_if_requested(self) -> None:
-        if self.is_closing and not self._is_busy:
-            self.model.close()
-            app = QApplication.instance()
-            if app is not None:
-                app.quit()
+        def run(_event: tk.Event) -> str:
+            if not self.grab_current() and (mid_scan or not self.busy):
+                command()
+            return "break"
 
-    def closeEvent(self, event: QCloseEvent) -> None:
-        if self.is_scanning:
-            self.is_closing = True
-            self._request_cancel("Cancelling scan before close...")
-            event.ignore()
-            return
-        if self.is_uploading:
-            self.is_closing = True
-            self._request_cancel("Cancelling upload before close...")
-            event.ignore()
-            return
-        if self.is_clearing_cache or self.is_generating_report:
-            self.is_closing = True
-            event.ignore()
-            return
-        self.model.close()
-        event.accept()
+        return run
 
-    def on_scan(self) -> None:
-        if self.is_scanning:
-            self._request_cancel("Cancelling scan...")
-            return
-        self._start_scan()
+    def focus_search(self) -> None:
+        self.view.search_entry.focus_set()
+        self.view.search_entry.select_range(0, tk.END)
 
-    def on_upload(self) -> None:
-        self._start_upload_selected()
-
-    def on_set_api_key(self) -> None:
-        if self._is_busy:
-            return
-        value = show_set_api_key_dialog(self, self.model.api_key)
-        if value is None:
-            return
-        if value and not is_valid_api_key(value):
-            self._show_error(
-                "Invalid API Key",
-                "VirusTotal API keys must be 64 hex characters. Please check your key and try again.",
-            )
-            return
-        self.model.set_api_key(value)
-        self._update_api_key_status()
-
-    def on_clear_cache(self) -> None:
-        if self._is_busy:
-            return
-        result = QMessageBox.question(
-            self,
-            "Clear Cache",
-            "Clear local SQLite cache now?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if result != QMessageBox.StandardButton.Yes:
-            return
-
-        self.is_clearing_cache = True
-        self.ui_state.controls_enabled_changed.emit(False)
-        self.ui_state.scan_button_enabled_changed.emit(False)
-        self._set_progress_text("Clearing cache...")
-        self.ui_state.report_button_enabled_changed.emit(False)
-        self._update_upload_action_visibility()
-        self._start_worker(lambda _worker: self.model.clear_cache(), self._finish_clear_cache, self._handle_clear_cache_error)
+    # -- adding items ----------------------------------------------------------
 
     def on_add_files(self) -> None:
-        if self._is_busy:
-            return
-        paths, _ = QFileDialog.getOpenFileNames(self, "Select files to scan")
-        for path in paths:
-            if Path(path).is_file():
-                self._add_item("file", path)
+        self.add_paths(Querybox.get_open_filenames(self, title="Choose files to scan") or ())
 
-    def on_add_hashes(self) -> None:
-        if self._is_busy:
+    def on_add_folder(self) -> None:
+        folder = Querybox.get_directory(self, title="Choose a folder to scan", mustexist=True)
+        if folder:
+            self.add_paths([folder])
+
+    def on_add_items(self) -> None:
+        AddItemsDialog(self, self._add_targets).show()
+
+    def on_drop(self, event: object) -> None:
+        if self.grab_current():  # grabs don't stop drops
             return
-        show_add_hashes_dialog(self, self._add_item)
+        self.add_paths(self.tk.splitlist(getattr(event, "data", "")))
+
+    def add_paths(self, paths: Iterable[str]) -> None:
+        """A folder adds everything inside it."""
+        if self.busy:
+            return
+        files: list[str] = []
+        problems: list[str] = []
+        for path in paths:
+            if Path(path).is_dir():
+                try:
+                    files += list_directory(path, recursive=True)
+                except OSError as exc:
+                    problems.append(f"Couldn't read {path}: {exc.strerror or exc}")
+            elif Path(path).is_file():
+                files.append(path)
+            else:
+                problems.append(f"Skipped {path}: not a file or folder")
+        self._add_targets(ScanTarget.from_file_path(os.path.abspath(path)) for path in files)
+        if problems:  # _add_targets set its status
+            more = f" (and {_plural(len(problems) - 1, 'other problem')})" if len(problems) > 1 else ""
+            self._set_status(problems[0] + more)
+
+    def _add_targets(self, targets: Iterable[ScanTarget]) -> int:
+        rows = [row for row in map(self.items.add, targets) if row is not None]
+        self.view.show_rows(rows)
+        self._set_status(f"{_plural(len(self.items.pending()), 'item')} ready to scan")
+        self._refresh()
+        return len(rows)
+
+    # -- the table -------------------------------------------------------------
+
+    def selected_rows(self) -> list[Row]:
+        return [self.items[iid] for iid in self.view.selected_iids() if iid in self.items]
+
+    def on_select(self) -> None:
+        rows = self.selected_rows()
+        self.view.show_details(rows[0] if len(rows) == 1 else None, len(rows))
 
     def on_remove_selected(self) -> None:
-        if self._is_busy:
+        iids = self.view.selected_iids()
+        if self.busy or not iids:
             return
-        removed_keys = self.view.remove_selected()
-        if removed_keys:
-            self.model.remove_results(removed_keys)
-            self._set_queued_count_text()
-            self._update_upload_action_visibility()
+        self.items.remove(iids)
+        self.view.delete_rows(iids)
+        self._set_status(f"Removed {_plural(len(iids), 'item')}")
+        self._refresh()
 
-    def on_clear_items(self) -> None:
-        if self._is_busy:
+    def on_clear(self) -> None:
+        if self.busy or not len(self.items):
             return
-        self.view.clear_items()
-        self.model.clear_results()
-        self.ui_state.progress_changed.emit(0, 0)
-        self.ui_state.report_button_enabled_changed.emit(False)
-        self._set_progress_text("Ready")
-        self._update_upload_action_visibility()
-
-    def on_advanced(self) -> None:
-        if self._is_busy:
-            return
-        result = show_advanced_dialog(
-            self,
-            self._parse_int(self._rpm, DEFAULT_REQUESTS_PER_MINUTE, minimum=0),
-            self._parse_int(self._workers, DEFAULT_SCAN_WORKERS, minimum=1),
-            self._parse_int(self._upload_timeout, DEFAULT_UPLOAD_TIMEOUT_MINUTES, minimum=0),
-            self.model.upload_mode,
-            self.model.theme_mode,
-        )
-        if result is None:
-            return
-        rpm, workers, upload_timeout, mode, theme_mode = result
-        self._rpm = str(rpm)
-        self._workers = str(workers)
-        self._upload_timeout = str(upload_timeout)
-        self.model.set_advanced(rpm, workers, upload_timeout, mode, theme_mode)
-        apply_theme(theme_mode)
-        self._update_upload_indicator()
-        self._update_upload_action_visibility()
-
-    def on_drop_files(self, paths: list[str]) -> None:
-        if self._is_busy:
-            return
-        for path in paths:
-            if path and Path(path).is_file():
-                self._add_item("file", path)
-
-    def on_generate_report(self) -> None:
-        if self._is_busy:
-            return
-        results_snapshot = self._current_report_results()
-        if not results_snapshot:
-            self._show_info("No Results", "Run a scan first to generate a report.")
-            return
-        request = show_generate_report_dialog(self, self.model.default_report_dir)
-        if request is None:
-            return
-        self.is_generating_report = True
-        self.ui_state.controls_enabled_changed.emit(False)
-        self.ui_state.scan_button_enabled_changed.emit(False)
-        self._update_upload_action_visibility()
-        self.ui_state.report_button_enabled_changed.emit(False)
-        self._set_progress_text("Generating report...")
-        self._start_worker(
-            lambda _worker: asyncio.run(
-                run_report_workflow_async(results_snapshot, request, self.view.separator_width)
-            ),
-            self._finish_report_success,
-            self._finish_report_error,
-        )
-
-    def on_copy_value(self, value: str) -> None:
-        clipboard = QApplication.clipboard()
-        if clipboard is None:
-            self._show_error("Clipboard Error", "System clipboard is unavailable.")
-            return
-        clipboard.setText(value)
-        self._set_progress_text("Copied value to clipboard")
-
-    def _start_scan(self) -> None:
-        if self._is_busy:
-            return
-        if not self.view.item_count():
-            self._show_info("No Items", "Add at least one file or hash to scan.")
-            return
-        if not self.api_key:
-            self._show_error("Missing API Key", "Set an API key before scanning.")
-            return
-
-        self.pending_entries = self.view.collect_pending_entries()
-        if not self.pending_entries:
-            self._show_info("Nothing to Scan", "All items have already been scanned. Add new items to scan.")
-            return
-
-        self.ui_state.progress_changed.emit(0, len(self.pending_entries))
-        for entry in self.pending_entries:
-            self.view.set_row_status(entry.iid, "Scanning...")
-
-        self.is_scanning = True
-        self._begin_busy_state(self.on_scan)
-        self.ui_state.report_button_enabled_changed.emit(False)
-        self._set_progress_text("Scanning...")
-
-        def task(worker: TaskWorker) -> ScanWorkflowResult:
-            rpm, workers, upload_timeout = self._current_limits()
-            scanner = self.model.build_scanner(
-                ScannerConfig(
-                    requests_per_minute=rpm,
-                    max_workers=workers,
-                    upload_timeout_minutes=upload_timeout,
-                    upload_undetected=(self.model.upload_mode == UPLOAD_AUTO),
-                )
+        if self.settings.confirm_clear:
+            dialog = ConfirmDialog(
+                f"Remove all {_plural(len(self.items), 'item')} from the list?",
+                title="Clear list",
+                parent=self,
+                buttons=["Cancel:neutral-outline", "Clear list:danger"],
+                default="Cancel",
             )
+            dialog.show()
+            if dialog.result != "Clear list":
+                return
+            if dialog.dont_ask.get():
+                self._apply_settings(replace(self.settings, confirm_clear=False))
+        self.items.clear()
+        self.view.delete_all()
+        self._set_status("Ready")
+        self._refresh()
 
-            async def run() -> ScanWorkflowResult:
-                def on_result(result: ScanResult, iid: str | None, completed: int, total: int) -> None:
-                    worker.scan_result.emit(result, iid)
-                    worker.progress.emit(completed, total)
-
-                return await run_scan_workflow_async(
-                    scanner=scanner,
-                    ordered_entries=self.pending_entries,
-                    cancel_event=self.cancel_event,
-                    on_result=on_result,
-                )
-
-            try:
-                return asyncio.run(run())
-            finally:
-                scanner.close()
-
-        self._start_worker(task, self._finish_scan_success, self._finish_scan_error, connect_scan=True)
-
-    def _current_report_results(self) -> list[ScanResult]:
-        return self.model.results_for_keys(self.view.result_keys_in_order())
-
-    def _start_upload_selected(self) -> None:
-        if self._is_busy:
+    def on_open_link(self) -> None:
+        rows = self.selected_rows()
+        if len(rows) != 1:
             return
-        if not self.api_key:
-            self._show_error("Missing API Key", "Set an API key before uploading.")
+        if (link := rows[0].link) is None:
+            self._set_status("This file has no VirusTotal page yet: scan it first")
+        else:
+            webbrowser.open(link)
+
+    def can_open_selection(self) -> bool:
+        rows = self.selected_rows()
+        return len(rows) == 1 and rows[0].link is not None
+
+    def on_copy(self) -> None:
+        rows = self.selected_rows()
+        if rows:
+            self.clipboard_clear()
+            self.clipboard_append("\n".join(row.file_hash or row.target.value for row in rows))
+            self._set_status(f"Copied {_plural(len(rows), 'item')}")
+
+    @property
+    def uploads_by_hand(self) -> bool:
+        """Only in manual mode: in auto mode Scan uploads, and otherwise nothing is ever sent."""
+        return self.settings.upload_mode == UPLOAD_MANUAL
+
+    def can_upload_selection(self) -> bool:
+        return self.uploads_by_hand and not self.busy and bool(self.items.submittable(self.view.selected_iids()))
+
+    # -- scanning and uploading ---------------------------------------------------
+
+    def on_scan(self) -> None:
+        if self.busy:
+            self._cancel()
             return
-
-        has_selection = self.view.has_selection()
-        file_entries = self.view.undetected_files(selected_only=has_selection)
-        if not file_entries:
-            return
-
-        entries = [
-            PendingUploadEntry(iid=iid, file_path=fp, file_hash=self.model.get_file_hash(fp))
-            for iid, fp in file_entries
-        ]
-        self.active_upload_entries = entries
-        for entry in entries:
-            self.view.set_row_status(entry.iid, "Uploading...")
-
-        self.is_uploading = True
-        self._begin_busy_state(self._cancel_upload)
-        self.ui_state.progress_changed.emit(0, len(entries))
-        self._set_progress_text("Uploading...")
-
-        def task(worker: TaskWorker) -> UploadWorkflowResult:
-            current_rpm, current_workers, current_upload_timeout = self._current_limits()
-            scanner = self.model.build_scanner(
-                ScannerConfig(
-                    requests_per_minute=current_rpm,
-                    max_workers=max(1, min(current_workers, len(entries))),
-                    upload_timeout_minutes=current_upload_timeout,
-                )
+        rows = self.items.pending()
+        if self.settings.upload_mode == UPLOAD_AUTO:
+            rows += self.items.submittable()  # unknown items from before auto upload
+        if not rows:
+            self._set_status(
+                "Add some items first" if not len(self.items) else "Everything in the list has been checked"
             )
-
-            async def run() -> UploadWorkflowResult:
-                completed = 0
-                total = len(entries)
-
-                def on_result(result: ScanResult, iid: str | None) -> None:
-                    nonlocal completed
-                    completed += 1
-                    worker.upload_result.emit(result, iid)
-                    worker.progress.emit(completed, total)
-
-                return await run_upload_workflow_async(
-                    scanner=scanner,
-                    entries=entries,
-                    cancel_event=self.cancel_event,
-                    on_result=on_result,
-                )
-
-            try:
-                return asyncio.run(run())
-            finally:
-                scanner.close()
-
-        self._start_worker(task, self._finish_upload_success, self._finish_upload_error, connect_upload=True)
-
-    def _cancel_upload(self) -> None:
-        if self.is_uploading:
-            self._request_cancel("Cancelling upload...")
-
-    def _start_worker(
-        self,
-        fn: Callable[[TaskWorker], _TaskResult],
-        on_success: Callable[[_TaskResult], None],
-        on_error: Callable[[Exception], None],
-        *,
-        connect_scan: bool = False,
-        connect_upload: bool = False,
-    ) -> None:
-        thread = QThread(self)
-        worker = TaskWorker(fn)
-        worker.moveToThread(thread)
-        thread.started.connect(worker.run)
-        worker.result.connect(on_success)
-        worker.error.connect(on_error)
-        worker.finished.connect(thread.quit)
-        worker.finished.connect(worker.deleteLater)
-        thread.finished.connect(thread.deleteLater)
-        thread.finished.connect(self._clear_worker_refs)
-        if connect_scan:
-            worker.scan_result.connect(self._handle_scan_result)
-        if connect_upload:
-            worker.upload_result.connect(self._handle_upload_result)
-        worker.progress.connect(self.ui_state.progress_changed.emit)
-
-        self._active_thread = thread
-        self._active_worker = worker
-        thread.start()
-
-    @Slot()
-    def _clear_worker_refs(self) -> None:
-        self._active_worker = None
-        self._active_thread = None
-
-    @Slot(object, object)
-    def _handle_scan_result(self, result: object, iid: object) -> None:
-        scan_result = result if isinstance(result, ScanResult) else None
-        row_iid = iid if isinstance(iid, str) else None
-        if scan_result is None:
             return
-        if row_iid is not None:
-            self.view.set_row_status(row_iid, self.model.result_status(scan_result))
-        self.model.upsert_result(scan_result)
-        self._set_progress_text("Scanning...")
+        self._start(SCANNING, rows)
 
-    @Slot(object, object)
-    def _handle_upload_result(self, result: object, iid: object) -> None:
-        scan_result = result if isinstance(result, ScanResult) else None
-        row_iid = iid if isinstance(iid, str) else None
-        if scan_result is None:
+    def on_upload(self) -> None:
+        if self.busy or not self.uploads_by_hand:
             return
-        if row_iid is not None:
-            self.view.set_row_status(row_iid, self.model.result_status(scan_result))
-        self.model.upsert_result(scan_result)
-        self._set_progress_text("Uploading...")
+        rows = self.items.submittable(self.view.selected_iids()) or self.items.submittable()
+        if rows:
+            self._start(SUBMITTING, rows)
 
-    @Slot(object)
-    def _finish_clear_cache(self, deleted: int) -> None:
-        try:
-            label = f"{deleted} entr{'y' if deleted == 1 else 'ies'}"
-            QMessageBox.information(self, "Cache Cleared", f"Cleared SQLite cache ({label}).")
-            self._set_progress_text(f"Cache cleared ({label})")
-        finally:
-            self.is_clearing_cache = False
-            self._restore_buttons()
-            self._update_upload_action_visibility()
-            self._close_if_requested()
-
-    @Slot(object)
-    def _handle_clear_cache_error(self, exc: Exception) -> None:
-        self._show_error("Cache Error", str(exc))
-        self._finish_clear_cache_error()
-
-    def _finish_clear_cache_error(self) -> None:
-        self.is_clearing_cache = False
-        self._set_progress_text("Cache clear failed")
-        self._restore_buttons()
-        self._update_upload_action_visibility()
-        self._close_if_requested()
-
-    @Slot(object)
-    def _finish_scan_success(self, run_result: ScanWorkflowResult) -> None:
-        try:
-            if self.model.has_results():
-                self.ui_state.report_button_enabled_changed.emit(True)
-            if run_result.cancelled:
-                self.view.mark_rows_status_if_current(run_result.entry_iids, "Scanning...", "Cancelled")
-                self._set_progress_text(
-                    self._status_with_queued_suffix(f"Scan cancelled ({run_result.completed}/{run_result.total})")
-                )
-                self.ui_state.progress_changed.emit(run_result.completed, run_result.total)
-            else:
-                self._set_progress_text(self._status_with_queued_suffix("Scan complete"))
-                self.ui_state.progress_changed.emit(run_result.total, run_result.total)
-        finally:
-            self.is_scanning = False
-            self._restore_buttons()
-            self._close_if_requested()
-
-    @Slot(object)
-    def _finish_scan_error(self, exc: Exception) -> None:
-        try:
-            if self.model.has_results():
-                self.ui_state.report_button_enabled_changed.emit(True)
-            self._mark_entries_as_error(self.pending_entries, "Scanning...")
-            self._show_error("Scan Error", str(exc))
-            self._set_progress_text(self._status_with_queued_suffix("Scan failed"))
-        finally:
-            self.is_scanning = False
-            self._restore_buttons()
-            self._close_if_requested()
-
-    @Slot(object)
-    def _finish_report_success(self, request: ReportRequest) -> None:
-        try:
-            self.model.set_default_report_dir(request.new_dir)
-            self._set_progress_text("Report saved")
-            show_report_saved_dialog(self, request.output_path, self._open_path, self._open_folder)
-        finally:
-            self.is_generating_report = False
-            self._restore_buttons()
-            self._restore_report_button_if_ready()
-            self._close_if_requested()
-
-    @Slot(object)
-    def _finish_report_error(self, exc: Exception) -> None:
-        try:
-            self._show_error("Report Error", str(exc))
-            self._set_progress_text("Report generation failed")
-        finally:
-            self.is_generating_report = False
-            self._restore_buttons()
-            self._restore_report_button_if_ready()
-            self._close_if_requested()
-
-    @Slot(object)
-    def _finish_upload_success(self, run_result: UploadWorkflowResult) -> None:
-        try:
-            if run_result.cancelled:
-                self.view.mark_rows_status_if_current(run_result.entry_iids, "Uploading...", "Cancelled")
-                self._set_progress_text(self._status_with_queued_suffix("Upload cancelled"))
-            else:
-                progress_text, toast_title, toast_message, toast_style = upload_completion_feedback(
-                    run_result.total, run_result.error_count
-                )
-                del toast_title, toast_message, toast_style
-                self._set_progress_text(self._status_with_queued_suffix(progress_text))
-        finally:
-            self.is_uploading = False
-            self.active_upload_entries = []
-            self._restore_buttons()
-            self._close_if_requested()
-
-    @Slot(object)
-    def _finish_upload_error(self, exc: Exception) -> None:
-        try:
-            self._show_error("Upload Error", str(exc))
-            self._set_progress_text(self._status_with_queued_suffix("Upload failed"))
-            self._mark_entries_as_error(self.active_upload_entries, "Uploading...")
-        finally:
-            self.is_uploading = False
-            self.active_upload_entries = []
-            self._restore_buttons()
-            self._close_if_requested()
-
-    def _mark_entries_as_error(self, entries: list, from_status: str) -> None:
-        self.view.mark_rows_status_if_current([e.iid for e in entries], from_status, "Error")
-
-    def _restore_report_button_if_ready(self) -> None:
-        if self.model.has_results() and not self.is_scanning and not self.is_uploading and not self.is_clearing_cache:
-            self.ui_state.report_button_enabled_changed.emit(True)
-
-    def _add_item(self, item_type: str, value: str) -> bool:
-        added = self.view.add_item(item_type, value)
-        if added and not (self.is_scanning or self.is_uploading or self.is_clearing_cache):
-            self._set_queued_count_text()
-        return added
-
-    def _update_api_key_status(self) -> None:
-        self.ui_state.api_status_changed.emit(masked_api_key_text(self.model.api_key))
-
-    def _update_upload_indicator(self) -> None:
-        self.ui_state.upload_indicator_changed.emit(upload_indicator_text(self.model.upload_mode))
-
-    def _update_upload_action_visibility(self) -> None:
-        should_show = self.model.upload_mode == UPLOAD_MANUAL
-        can_upload = should_show and self.view.has_uploadable_undetected() and not self._is_busy
-        self.ui_state.upload_button_visible_changed.emit(should_show)
-        if should_show:
-            self.ui_state.upload_button_enabled_changed.emit(can_upload)
-
-    @Slot(Qt.ColorScheme)
-    def _on_color_scheme_changed(self, _scheme: Qt.ColorScheme) -> None:
-        if self.model.theme_mode == THEME_AUTO:
-            apply_theme(THEME_AUTO)
-
-    def _warn_if_invalid_loaded_api_key(self) -> None:
-        if not self.model.had_invalid_loaded_api_key:
+    def _start(self, kind: str, rows: list[Row]) -> None:
+        if not self.settings.api_key and not self.on_setup(key_page=True):
+            self._set_status("Add an API key to scan" if kind == SCANNING else "Add an API key to upload")
             return
-        self._show_error(
-            "Invalid Saved API Key",
-            "The saved VirusTotal API key is invalid and was ignored. Set a valid API key to scan.",
-        )
-        self.model.had_invalid_loaded_api_key = False
-
-    def _show_info(self, title: str, text: str) -> None:
-        QMessageBox.information(self, title, text)
-
-    def _show_error(self, title: str, text: str) -> None:
-        QMessageBox.critical(self, title, text)
-
-    def _parse_int(self, raw: str, default: int, minimum: int) -> int:
-        return self.model.parse_int(raw, default, minimum)
-
-    def _current_limits(self) -> tuple[int, int, int]:
-        rpm = self._parse_int(self._rpm, DEFAULT_REQUESTS_PER_MINUTE, minimum=0)
-        workers = self._parse_int(self._workers, DEFAULT_SCAN_WORKERS, minimum=1)
-        upload_timeout = self._parse_int(self._upload_timeout, DEFAULT_UPLOAD_TIMEOUT_MINUTES, minimum=0)
-        return rpm, workers, upload_timeout
-
-    def _request_cancel(self, text: str) -> None:
-        self.cancel_event.set()
-        self.ui_state.scan_button_enabled_changed.emit(False)
-        self._set_progress_text(text)
-
-    def _begin_busy_state(self, cancel_handler: Callable[[], None]) -> None:
+        self.busy = kind
         self.cancel_event.clear()
-        self.ui_state.controls_enabled_changed.emit(False)
-        self.view.set_scan_button_cancel(cancel_handler)
-        self._update_upload_action_visibility()
+        for row in rows:
+            row.status = kind
+        self.view.show_rows(rows)
+        self._progress = [0, len(rows)]
+        self.view.set_busy(True)
+        self._show_progress()
+        scanner = self.scanners.get(self.settings.api_key, self.settings.scanner_config())
+        future = self.runner.submit(
+            run_batch(
+                scanner,
+                {row.iid: row.target for row in rows},
+                lambda iid, result: self._inbox.put((self._apply_result, (iid, result))),
+                self.cancel_event,
+                submit=kind == SUBMITTING,
+            )
+        )
+        future.add_done_callback(lambda f: self._inbox.put((self._finish, (f,))))
+        self._refresh()
 
-    def _set_queued_count_text(self) -> None:
-        self._set_progress_text(f"Items queued: {len(self.view.collect_pending_entries())}")
+    def _cancel(self) -> None:
+        self.cancel_event.set()
+        self.view.set_canceling()
+        self._set_status("Stopping…")
 
-    def _status_with_queued_suffix(self, text: str) -> str:
-        queued = len(self.view.collect_pending_entries())
-        if queued <= 0:
-            return text
-        return f"{text} ({queued} queued)"
+    def _apply_result(self, iid: str, result: ScanResult) -> None:
+        row = self.items.apply(iid, result)
+        if row is None:
+            return
+        self.view.show_row(row)
+        if result.status is not ResultStatus.CANCELED:  # items not reached report in too
+            self._progress[0] += 1
+            self._show_progress()
+        self._stale = True
 
-    def _set_progress_text(self, text: str) -> None:
-        if self.view.get_progress_text() != text:
-            self.ui_state.progress_text_changed.emit(text)
+    def _finish(self, future: concurrent.futures.Future[None]) -> None:
+        kind, self.busy = self.busy, None
+        error = None if future.cancelled() else future.exception()
+        self.view.show_rows(self.items.requeue_unfinished())
+        self.view.set_busy(False)
+        self.view.set_progress(0, 0)
+        self._refresh()
+        if self.closing:
+            self.on_window_close()
+            return
+        action = "Scan" if kind == SCANNING else "Upload"
+        if error is not None:
+            self._set_status(f"{action} stopped")
+            Messagebox.show_error(describe_error(error), title=f"{action} stopped", parent=self)
+        elif self.cancel_event.is_set():
+            done, total = self._progress
+            not_done = "not scanned" if kind == SCANNING else "not uploaded"
+            self._set_status(f"{action} canceled; {_plural(total - done, 'item')} {not_done}")
+        else:
+            counts = self.items.counts()
+            summary = summarize(counts)
+            retry = " · press Scan to retry the errors" if counts.get(ThreatLevel.ERROR) else ""
+            self._set_status(f"{action} complete: {summary}{retry}")
+            if self.focus_displayof() is None:  # only in the background
+                self.toast.show(f"{action} complete", summary)
 
-    def _restore_buttons(self) -> None:
-        if not self.is_closing:
-            self.ui_state.controls_enabled_changed.emit(True)
-            self.view.set_scan_button_scan(self.on_scan)
-            self.ui_state.progress_changed.emit(0, 0)
-        self._update_upload_action_visibility()
+    def _drain_inbox(self) -> None:
+        """Run callbacks queued by the scanner thread; Tk may only be used from this thread."""
+        while True:
+            try:
+                callback, args = self._inbox.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                callback(*args)
+            except Exception:  # noqa: BLE001  # one failed update mustn't stop the rest
+                self.report_callback_exception(*sys.exc_info())
+            if self.closing and not self.busy:
+                return  # the window is gone
+        if self._stale:  # once per batch
+            self._stale = False
+            self._refresh()
+        self.after(50, self._drain_inbox)
 
-    def _open_path(self, path: str) -> None:
+    # -- reports, settings, closing ---------------------------------------------
+
+    def on_report(self) -> None:
+        results = self.items.results()
+        if not results:
+            self._set_status("Nothing to report yet: run a scan first")
+            return
+        path = Querybox.get_save_filename(
+            self,
+            title="Save report",
+            initialdir=self._report_dir,
+            initialfile=f"virusprobe_report_{datetime.now():%Y%m%d_%H%M%S}.json",
+            defaultextension=".json",
+            filetypes=_REPORT_TYPES,
+        )
+        if not path:
+            return
+        report_format = format_for_path(path) or ("" if Path(path).suffix else "json")
+        if not report_format:  # e.g., notes.log
+            message = f"Can't tell the report format from {Path(path).name}: use .json, .csv, .md, or .txt"
+            Messagebox.show_error(message, title="Save report", parent=self)
+            return
         try:
-            if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
-                raise RuntimeError(f"Unable to open path: {path}")
-        except Exception as exc:
-            self._show_error("Open Error", str(exc))
+            write_report(results, path, report_format)
+        except OSError as exc:
+            Messagebox.show_error(f"Couldn't save the report:\n{exc.strerror or exc}", title="Save report", parent=self)
+            return
+        self._report_dir = str(Path(path).parent)
+        self._set_status(f"Saved {Path(path).name}")
+        open_it = self.settings.open_report
+        if open_it is None:
+            dialog = ConfirmDialog(
+                f"Saved {Path(path).name}. Open it now?",
+                title="Report saved",
+                parent=self,
+                buttons=["Not now:neutral-outline", "Open:primary"],
+                checkbox="Remember my choice",
+            )
+            dialog.show()
+            if dialog.result is None:  # closed without answering
+                return
+            open_it = dialog.result == "Open"
+            if dialog.dont_ask.get():
+                self._apply_settings(replace(self.settings, open_report=open_it))
+        if open_it:
+            try:
+                open_path(path)
+            except OSError as exc:  # e.g., no app for .md files
+                self._set_status(f"Report saved, but couldn't open it: {exc.strerror or exc}")
 
-    def _open_folder(self, path: str) -> None:
-        self._open_path(str(Path(path).resolve().parent))
+    def on_settings(self) -> None:
+        if self.busy:  # the key/rate line isn't disabled
+            return
+        dialog = SettingsDialog(self, self.settings, self._clear_cache)
+        dialog.show()
+        if dialog.result is not None:
+            self._apply_settings(dialog.result)
+
+    def on_setup(self, note: str = "", *, key_page: bool = False) -> bool:
+        """Where to get a key, then a place to paste it. True once a key is set."""
+        dialog = SetupDialog(self, note, key_page=key_page)
+        dialog.show()
+        if dialog.result:
+            self._apply_settings(replace(self.settings, api_key=dialog.result, setup_done=True))
+        elif dialog.skipped:
+            self._apply_settings(replace(self.settings, setup_done=True))
+        return bool(self.settings.api_key)
+
+    def _apply_settings(self, new: Settings) -> None:
+        if new == self.settings:
+            return
+        old, self.settings = self.settings, new
+        try:
+            new.save()
+        except (OSError, UnicodeDecodeError) as exc:
+            reason = "the .env file isn't UTF-8 text" if isinstance(exc, UnicodeDecodeError) else exc.strerror or exc
+            Messagebox.show_warning(
+                f"These settings will be used until VirusProbe closes, but couldn't be saved:\n{reason}",
+                title="Settings not saved",
+                parent=self,
+            )
+            if self.closing:
+                return
+        if new.theme_mode != old.theme_mode:
+            self._style_title_bars()  # first: isdark reads it on macOS
+            apply_theme(new.theme_mode)
+        self._refresh()
+
+    def _show_about(self) -> None:
+        Messagebox.show_info(f"VirusProbe {TOOL_VERSION}\nA VirusTotal scanner", title="About VirusProbe", parent=self)
+
+    def _clear_cache(self) -> str:
+        try:
+            removed = self.scanners.clear_cache()
+        except (sqlite3.Error, OSError) as exc:
+            return f"Couldn't clear it: {exc}"
+        return f"Removed {_plural(removed, 'saved result')}"
+
+    def on_window_close(self) -> None:
+        self.closing = True
+        if self.busy:
+            self._cancel()  # _finish calls this again
+            return
+        self.runner.close()
+        self.scanners.close()
+        self.destroy()
+
+    # -- helpers -----------------------------------------------------------------
+
+    def _refresh(self) -> None:
+        """Bring the key and rate line, filter counts, details, and Upload button up to date."""
+        rpm = self.settings.requests_per_minute
+        limit = f"{rpm} requests/min" if rpm else "no rate limit"
+        key = "API key set" if self.settings.api_key else "No API key set"
+        self.view.header_var.set(f"{key} · {limit}")
+        self.view.set_has_key(bool(self.settings.api_key))
+        self.view.set_counts(self.items.counts())
+        self.view.set_upload_button(
+            visible=self.uploads_by_hand,
+            enabled=not self.busy and bool(self.items.submittable()),
+        )
+        self.on_select()
+
+    def _show_progress(self) -> None:
+        done, total = self._progress
+        self.view.set_progress(done, total)
+        if not self.cancel_event.is_set():  # keep "Stopping…"
+            verb = "Scanning" if self.busy == SCANNING else "Uploading"
+            self._set_status(f"{verb} {done} of {total}…")
+
+    def _set_status(self, text: str) -> None:
+        self.view.status_var.set(text)
+
+    def _follow_system_theme(self, dark: bool | None) -> None:
+        """The system switched between light and dark: follow it if Settings says System."""
+        if self.settings.theme_mode == THEME_AUTO:
+            apply_theme(THEME_LIGHT if dark is False else THEME_DARK)  # as light_or_dark
+
+    def _style_title_bars(self) -> None:
+        """Restyle every shown window's title bar, dialogs included."""
+        shown = self.tk.splitlist(self.tk.call("wm", "stackorder", self))
+        # Not dropdowns: no tkinter widget.
+        titled = [name for name in shown if not self.tk.getboolean(self.tk.call("wm", "overrideredirect", name))]
+        for window in {self, *map(self.nametowidget, titled)}:  # hidden self isn't listed
+            apply_titlebar_theme(window, self.settings.theme_mode)
+
+    def _style_new_window(self, event: tk.Event) -> None:
+        if isinstance(event.widget, tk.Toplevel):
+            apply_titlebar_theme(event.widget, self.settings.theme_mode)
 
 
 def main() -> None:
-    app = QApplication(sys.argv)
-    app.setStyle("Fusion")
-    icon_path = Path(__file__).resolve().parent / "assets" / "icon.png"
-    if icon_path.exists():
-        app.setWindowIcon(QIcon(str(icon_path)))
-    window = VirusProbeGUI()
-    sys.exit(app.exec())
+    use_env_file_only()
+    VirusProbeGUI().mainloop()
