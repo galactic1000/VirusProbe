@@ -35,6 +35,9 @@ _NO_LIMIT = 1_000_000  # Qt's number boxes need a maximum
 def show_message(parent: QWidget, title: str, text: str, symbol: QMessageBox.Icon | None = None) -> None:
     box = QMessageBox(symbol or QMessageBox.Icon.Critical, title, text, QMessageBox.StandardButton.Ok, parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
+    if symbol == QMessageBox.Icon.Warning:
+        set_kind(box, "warning")
+        box.setIcon(symbol)  # at its new size
     set_kind(box.button(QMessageBox.StandardButton.Ok), "primary")
     box.layout().setContentsMargins(20, 16, 20, 16)
     box.exec()
