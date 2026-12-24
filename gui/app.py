@@ -336,7 +336,7 @@ class VirusProbeGUI(QMainWindow):
             new.save()
         except (OSError, UnicodeDecodeError) as exc:
             reason = "the .env file isn't UTF-8 text" if isinstance(exc, UnicodeDecodeError) else exc.strerror or exc
-            text = f"These settings will be used until VirusProbe closes, but couldn't be saved:\n{reason}"
+            text = f"Couldn't save your settings: {reason}.\nThey'll work until you close VirusProbe."
             show_message(self, "Settings not saved", text, QMessageBox.Icon.Warning)
 
     def _follow_system_theme(self) -> None:

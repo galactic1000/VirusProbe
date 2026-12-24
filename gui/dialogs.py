@@ -46,7 +46,7 @@ def show_message(parent: QWidget, title: str, text: str, symbol: QMessageBox.Ico
 def ask(
     parent: QWidget, title: str, text: str, yes: str, no: str = "Cancel", checkbox: str = "", *, danger: bool = False
 ) -> tuple[bool, bool]:
-    """Whether `yes` was pressed, and whether the checkbox was ticked. Enter picks `yes`, or `no` if it's a danger."""
+    """Whether `yes` was pressed, and whether the checkbox was ticked. Enter picks `yes`, or `no` with `danger`."""
     box = QMessageBox(QMessageBox.Icon.NoIcon, title, text, parent=parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
     yes_button = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
