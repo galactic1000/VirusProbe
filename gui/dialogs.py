@@ -203,7 +203,7 @@ class AddItemsDialog(QDialog):
         load = buttons.addButton("Load from file…", QDialogButtonBox.ButtonRole.ResetRole)  # on the left
         self.add_button = buttons.addButton("Add", QDialogButtonBox.ButtonRole.AcceptRole)
         set_kind(self.add_button, "primary")
-        load.setIcon(icon("file-text"))
+        load.setIcon(icon("file-earmark-text"))
         load.setIconSize(QSize(*ICON_SIZE))
         self.add_button.setShortcut("Ctrl+Return")
         load.clicked.connect(self._on_load)
