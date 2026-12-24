@@ -87,7 +87,7 @@ VirusProbe 1.4.9 · A VirusTotal scanner
                   Network owner: Cloudflare, Inc. · Network: 1.1.1.0/24 · Reputation: 120
 
 [2/2] Hash    SHA-256 275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f
-      Malicious   66/68  66 of 68 engines flag it as malicious; the bar for files is 7
+      Malicious   66/68  66 of 68 engines flag it as malicious; for files, 7 is enough
                   Threat label: virus.eicar/test · File type: Powershell · Name: eicar.com
                   First seen: 2006-05-22
 

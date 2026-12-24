@@ -347,7 +347,8 @@ class ScannerService:
             return canceled_result(kind, value)
         except AnalysisTimeoutError:  # ours, not aiohttp's TimeoutError
             minutes = self.config.upload_timeout_minutes
-            message = f"{submitted}, but VirusTotal had no verdict after {minutes} minute(s): scan it again later"
+            waited = f"{minutes} minute{'' if minutes == 1 else 's'}"
+            message = f"{submitted}, but VirusTotal had no verdict after {waited}: scan it again later"
             return error_result(kind, value, message)
         except Exception as exc:  # noqa: BLE001  # reported on this item
             return self._failed(kind, value, f"{submitted}, but getting the verdict failed", exc)
