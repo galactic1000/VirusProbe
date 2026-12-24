@@ -233,7 +233,10 @@ Both tools share one folder, so you can move or replace the programs without los
 | Linux | `~/.config/VirusProbe` |
 | macOS | `~/Library/Application Support/VirusProbe` |
 
-When run from source, they use the project folder instead. It holds two things:
+For portable use, e.g., on a USB stick, put an empty `.env` file next to the program, and everything
+stays there instead. On a Mac, move the desktop app out of Downloads first, or it may not see the file.
+
+When run from source, they use the project folder. The folder holds two things:
 
 - `.env`: your settings.
 - `.cache/vt_cache.db`: past results, so a rescan doesn't use your quota. Results are kept for

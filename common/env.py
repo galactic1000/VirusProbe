@@ -11,9 +11,15 @@ lazy from .defaults import DEFAULT_REQUESTS_PER_MINUTE, DEFAULT_UPLOAD_TIMEOUT_M
 
 
 def _find_base_dir() -> Path:
-    """Where the settings and cache go. Both built programs share one folder per user."""
+    """Where the settings and cache go. Both built programs share one folder per user, unless there's a .env beside
+    them (portable mode)."""
     if not getattr(sys, "frozen", False):
         return Path(__file__).resolve().parents[1]
+    program = Path(sys.executable).resolve()
+    if program.match("*.app/Contents/MacOS/*"):
+        program = program.parents[2]  # the .app
+    if program.with_name(".env").is_file():
+        return program.parent
     if sys.platform == "win32":
         parent = os.environ.get("LOCALAPPDATA") or "~/AppData/Local"
     elif sys.platform == "darwin":
@@ -205,13 +211,11 @@ def remove_api_key_from_env() -> bool:
 
 
 def _remove_env(var: str) -> bool:
-    """Take a setting out of .env (deleting the file once it's empty) and out of this process."""
+    """Take a setting out of .env and this process. An empty .env stays: it may mark portable mode."""
     removed = False
     if DOTENV_PATH.exists():
         _drop_byte_order_mark()  # else the first setting is missed
         if var in dotenv.dotenv_values(DOTENV_PATH):
             removed, _ = dotenv.unset_key(DOTENV_PATH, var)
-        if not DOTENV_PATH.read_text(encoding="utf-8").strip():
-            DOTENV_PATH.unlink()
     os.environ.pop(var, None)
     return bool(removed)

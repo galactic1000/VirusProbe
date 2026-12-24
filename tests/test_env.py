@@ -88,11 +88,11 @@ def test_remove_api_key_success(monkeypatch, env_file) -> None:
     assert API_KEY_ENV_VAR not in os.environ
 
 
-def test_remove_api_key_deletes_empty_file(monkeypatch, env_file) -> None:
+def test_remove_api_key_keeps_the_empty_file(monkeypatch, env_file) -> None:
     env_file.write_text(f"{API_KEY_ENV_VAR}={_OLD_KEY}\n", encoding="utf-8")
     monkeypatch.setenv(API_KEY_ENV_VAR, _OLD_KEY)
     remove_api_key_from_env()
-    assert not env_file.exists()
+    assert env_file.read_text(encoding="utf-8") == ""
 
 
 # -- .env files saved by Windows tools ------------------------------------------
@@ -184,3 +184,11 @@ def test_built_programs_share_a_settings_folder(monkeypatch, platform, parent) -
     for var in ("LOCALAPPDATA", "XDG_CONFIG_HOME"):
         monkeypatch.delenv(var, raising=False)
     assert env._find_base_dir() == Path.home() / parent / "VirusProbe"
+
+
+@pytest.mark.parametrize("program", ["VirusProbe", "VirusProbe.app/Contents/MacOS/VirusProbe"])
+def test_a_settings_file_beside_the_program_makes_it_portable(monkeypatch, tmp_path, program) -> None:
+    (tmp_path / ".env").touch()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / program))
+    assert env._find_base_dir() == tmp_path.resolve()

@@ -58,6 +58,6 @@ def test_settings_survive_a_restart_and_defaults_write_nothing() -> None:
     env.use_env_file_only()  # as the next start does
     assert Settings.load() == (changed, False)
     Settings().save()
-    assert not env.DOTENV_PATH.exists()
+    assert not env.DOTENV_PATH.read_text(encoding="utf-8")
     env.use_env_file_only()
     assert Settings.load() == (Settings(), False)
