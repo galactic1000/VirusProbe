@@ -8,8 +8,8 @@ lazy from pathlib import Path
 lazy from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QLineEdit, QWidget, QWizard, QWizardPage
 lazy from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox,
-    QPlainTextEdit, QPushButton, QRadioButton, QSizePolicy, QSpinBox, QVBoxLayout
+    QCheckBox, QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
+    QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QSizePolicy, QSpinBox, QVBoxLayout
 )
 
 from common import API_KEY_RULE, THEME_AUTO, THEME_DARK, THEME_LIGHT, UPLOAD_AUTO, UPLOAD_MANUAL, UPLOAD_NEVER
@@ -90,9 +90,15 @@ class SetupWizard(QWizard):
         self.skipped = False
         self.setWindowTitle("Set up VirusProbe")
         self.setWizardStyle(QWizard.WizardStyle.ClassicStyle)
-        self.setOptions(QWizard.WizardOption.NoCancelButton | QWizard.WizardOption.HaveCustomButton1)
-        self.setButtonText(QWizard.WizardButton.CustomButton1, "Skip")
-        self.setButtonText(QWizard.WizardButton.FinishButton, "Save")
+        self.setOptions(
+            QWizard.WizardOption.NoCancelButton | QWizard.WizardOption.HaveCustomButton1
+            | QWizard.WizardOption.NoBackButtonOnStartPage
+        )
+        for button, text in (
+            (QWizard.WizardButton.CustomButton1, "Skip"), (QWizard.WizardButton.BackButton, "Back"),
+            (QWizard.WizardButton.NextButton, "Next"), (QWizard.WizardButton.FinishButton, "Save"),
+        ):
+            self.setButtonText(button, text)
         for button in (QWizard.WizardButton.NextButton, QWizard.WizardButton.FinishButton):
             set_kind(self.button(button), "primary")
         self.customButtonClicked.connect(self._skip)
@@ -106,18 +112,28 @@ class SetupWizard(QWizard):
             "VirusProbe looks things up on VirusTotal, so it needs a VirusTotal API key. "
             "A free key works: it allows 4 lookups a minute."
         ))
+        steps = QGridLayout(horizontalSpacing=10, verticalSpacing=10)
+        steps.setColumnStretch(1, 1)
+        for row, (step, link, url) in enumerate((
+            ("Create a free VirusTotal account.", "Sign up ↗", _SIGN_UP),
+            ("Sign in, then copy your key from your API key page.", "Open the API key page ↗", _API_KEY_PAGE),
+            ("Press Next and paste it in.", "", ""),
+        )):
+            steps.addWidget(QLabel(f"{row + 1}."), row, 0, Qt.AlignmentFlag.AlignTop)
+            steps.addWidget(_label(f'{step}<br><a href="{url}">{link}</a>' if link else step), row, 1)
+        layout.addLayout(steps)
+        layout.addStretch()
         layout.addWidget(_label(
-            f'<ol><li><a href="{_SIGN_UP}">Create a free VirusTotal account</a>.</li>'
-            f'<li>Sign in, then copy your key from <a href="{_API_KEY_PAGE}">your API key page</a>.</li>'
-            "<li>Press Next and paste it in.</li></ol>"
+            "Not now? Skip, and it won't open by itself again: Scan brings it back, or add the key in Settings.",
+            "muted",
         ))
-        layout.addWidget(_label("Not now? Skip, and add it later in Settings.", "muted"))
+        layout.setSpacing(12)
         self.addPage(guide)
         self.key = _KeyPage()
         self.addPage(self.key)
         if key_page:
             self.setStartId(1)
-        self.resize(540, 340)
+        self.resize(540, 400 if note else 350)
 
     def _skip(self) -> None:
         self.skipped = True
