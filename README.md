@@ -287,4 +287,4 @@ The programs land in `dist/`.
 
 MIT; see [LICENSE](LICENSE).
 
-The desktop app is made with [Qt and PySide6](https://doc.qt.io/qtforpython-6/), used under the [GNU LGPL, version 3](gui/assets/licenses/LGPL-3.0.txt), which builds on the [GPL](gui/assets/licenses/GPL-3.0.txt). You can change them and build the app with your own copies, as shown above. **About** in Settings links to their source code.
+The desktop app uses Qt and PySide6 under the LGPL. [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) has their licenses, where to get their source code, and the other libraries' notices.

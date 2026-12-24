@@ -28,7 +28,7 @@ analysis = Analysis(
         (icon, "gui/assets"),
         (str(assets / "theme.qss"), "gui/assets"),
         (str(assets / "icons"), "gui/assets/icons"),
-        (str(assets / "licenses"), "gui/assets/licenses"),
+        (str(ROOT / "THIRD-PARTY-NOTICES.txt"), "."),
         DOMAINS,
     ],
     excludes=["PySide6.QtNetwork", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets"],  # PySide6 runs without them

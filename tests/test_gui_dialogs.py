@@ -1,6 +1,5 @@
 """The setup wizard, Settings, and Add items."""
 
-import os
 import re
 from pathlib import Path
 
@@ -68,11 +67,11 @@ def test_key_shows_only_when_asked(qtbot) -> None:
     assert edit.echoMode() is QLineEdit.EchoMode.Normal
 
 
-def test_about_links_to_the_licenses_that_qt_needs(parent, mocker) -> None:
+def test_about_links_to_the_notices_that_qt_needs(parent, mocker) -> None:
     show = mocker.patch.object(dialogs, "show_message")
     dialogs.show_about(parent)
-    files = [QUrl(url).toLocalFile() for url in re.findall(r'"(file:[^"]+)"', show.call_args.args[2])]
-    assert [Path(file).stem for file in files] == ["LGPL-3.0", "GPL-3.0"] and all(map(os.path.exists, files))
+    notices = Path(QUrl(re.search(r'"(file:[^"]+)"', show.call_args.args[2])[1]).toLocalFile()).read_text("utf-8")
+    assert "GNU LESSER GENERAL PUBLIC LICENSE\n" in notices and "GNU GENERAL PUBLIC LICENSE\n" in notices
 
 
 # -- setup -----------------------------------------------------------------------------
